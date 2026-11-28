@@ -66,7 +66,7 @@
           <div class="card"><b>🗺 Battlemap</b><span>Karten mit Nebel des Krieges, Wänden, Türen und Sichtlinien, für Bildschirm oder Beamer.</span></div>
           <div class="card"><b>🧙 Charaktererstellung</b><span>Spieler bauen ihre Charaktere Schritt für Schritt über einen persönlichen Link.</span></div>
         </div>
-        <p>Kampagnenbuch, Combat Tracker und Battlemap teilen sich eine Datenbank. Ein Charakter, der im Tracker Schaden nimmt, hat diesen Schaden auch auf seinem Charakterblatt und auf der Karte. Oben in jeder Kopfzeile wechselst du mit <b>📖 Kampagnenbuch · ⚔ Kampf · 🗺 Karte</b> zwischen den drei Teilen. Die gewählte Kampagne ist in allen dreien dieselbe.</p>
+        <p>Kampagnenbuch, Combat Tracker und Battlemap teilen sich eine Datenbank. Ein Charakter, der im Tracker Schaden nimmt, hat diesen Schaden auch auf seinem Charakterblatt und auf der Karte. Oben in jeder Kopfzeile wechselst du mit <b>📖 Kampagnenbuch · ⚔ Kampf · 🗺 Karte</b> zwischen den drei Teilen. Die gewählte Kampagne ist in allen dreien dieselbe. Kommst du in einen Teil zurück, bist du wieder dort, wo du ihn verlassen hast: im Kampagnenbuch beim selben Eintrag mit derselben Liste und Bildlaufstelle, im Tracker beim selben Encounter, auf der Karte bei derselben Szene und demselben Ausschnitt. Ist das Fenster schmal, rückt die Kopfzeile zusammen: Zuerst fällt der Titel weg, dann zeigen Knöpfe wie Einrichtung, Beamer oder das Datum nur noch ihr Symbol; die volle Beschriftung steht im Tooltip.</p>
         <p>Es gibt zwei Arten von Seiten:</p>
         <ul>
           <li><b>Seiten für die Spielleitung</b>: alles, was du vorbereitest und steuerst. Hier stehen auch Geheimnisse und Notizen.</li>
@@ -250,7 +250,7 @@
 
         <h3 id="karte-tracker">Kampf auf der Karte</h3>
         <p>Der Bereich <b>Tracker</b> bringt den Combat Tracker in die Karte: Initiative, nächster Zug, Trefferpunkte und Zustände. Ein Klick auf einen Kämpfer klappt TP und Zustände auf und springt zu seinem Token. Spielercharaktere tragen ein kleines Figur-Symbol hinter dem Namen. Auf der Karte zeigt jeder Token seine Position in der Reihenfolge.</p>
-        <p>Darunter liegen die <b>Zauberbereiche</b>: Kegel, Kreis, Würfel und Linie, auf Wunsch direkt aus einem Zauber (z. B. Fireball).</p>
+        <p>Darunter liegen die <b>Zauberbereiche</b>: Kegel, Kreis, Würfel und Linie, auf Wunsch direkt aus einem Zauber (z. B. Fireball). Nach dem Setzen ist wieder die <b>Auswahl</b> aktiv, der neue Bereich bleibt markiert zum Verschieben, Drehen oder Ändern der Grösse; für einen weiteren Bereich das Werkzeug erneut wählen.</p>
         <figure>
           <a href="img/map-tracker.webp"><img src="img/map-tracker.webp" alt="Tracker in der Battlemap mit aufgeklapptem Kämpfer, Trefferpunkten und Zuständen" loading="lazy" /></a>
           <figcaption>Kämpfer mit TP und Zuständen direkt in der Karte.</figcaption>
@@ -267,6 +267,8 @@
           <li><b>Drehung</b>, wenn der Beamer von der Seite projiziert.</li>
           <li><b>Kalibrieren</b>: Der Beamer zeigt ein 10 × 10 cm großes Quadrat. Nachmessen und <b>Pixel pro Zoll</b> anpassen, bis ein Feld genau 1 Zoll (2,54 cm) groß ist, passend für Miniaturen.</li>
           <li><b>Trapezkorrektur</b>: Die Ecken des Beamer-Bilds lassen sich mit der Maus verschieben.</li>
+          <li><b>📝 Notiz</b> (Taste <kbd>K</kbd>, unter Werkzeuge) setzt eine Notiz auf die Karte, nur für dich, nie auf dem Beamer. Das 📝 anklicken öffnet und schliesst sie, ziehen verschiebt sie; der Text wird beim Tippen gespeichert. <b>Notizen sichtbar</b> (<kbd>Shift</kbd>+<kbd>K</kbd>) blendet alle aus und wieder ein. Notizen gehören zur Szene und gehen mit Vorlagen und Kampagnendateien mit.</li>
+          <li><b>Titelbild</b> zeigt auf dem Beamer gross das Wyrmdesk-Logo mit aufsteigender Glut. Es läuft nach jedem Start, bis du eine Szene oder ein Beamer-Bild zeigst, und lässt sich jederzeit wieder einschalten (auch per Stream Deck, Adresse in der Einrichtung). Handouts aus dem Kampagnenbuch erscheinen darüber, das Titelbild verschwimmt dahinter.</li>
           <li><b>Blackout</b> (Taste <kbd>B</kbd>) schaltet den Beamer schwarz.</li>
           <li><b>Bild statt Battlemap</b>: ein eigenes Bild, z. B. für Pausen.</li>
         </ul>
@@ -345,6 +347,7 @@
           <tr><td>Battlemap</td><td><kbd>B</kbd></td><td>Beamer schwarz schalten</td></tr>
           <tr><td>Battlemap</td><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Nächster / vorheriger Zug</td></tr>
           <tr><td>Battlemap</td><td><kbd>V</kbd> <kbd>T</kbd> <kbd>R</kbd> <kbd>P</kbd> <kbd>W</kbd> <kbd>D</kbd></td><td>Auswahl, Token, Rechteck, Pinsel, Wand, Tür</td></tr>
+          <tr><td>Battlemap</td><td><kbd>K</kbd> / <kbd>Shift</kbd>+<kbd>K</kbd></td><td>Notiz setzen / alle Notizen aus- und einblenden</td></tr>
           <tr><td>Battlemap</td><td><kbd>Strg</kbd>+<kbd>Z</kbd></td><td>Nebel: letzten Schritt zurück</td></tr>
           <tr><td>Beamer</td><td><kbd>F11</kbd> / Klick</td><td>Vollbild</td></tr>
           <tr><td>Kampagnenbuch</td><td><code>[[</code></td><td>Verweis auf einen Eintrag einfügen</td></tr>

@@ -75,7 +75,80 @@ body.fullscreen #hint, body.idle #hint { opacity: 0; }
 }
 #handout[hidden] { display: none; }
 
-#view, #tracker-strip, #beamer-image { transition: filter 0.4s; }
-body.handout-shown #view, body.handout-shown #tracker-strip, body.handout-shown #beamer-image {
+#view, #tracker-strip, #beamer-image, #title-screen { transition: filter 0.4s; }
+body.handout-shown #view, body.handout-shown #tracker-strip, body.handout-shown #beamer-image,
+body.handout-shown #title-screen {
   filter: blur(14px) brightness(0.75);
 }
+
+/* ---------- Wyrmdesk title screen, until a map is started (like the hero of wyrmdesk.ch) ---------- */
+
+@font-face { font-family: "Cinzel"; src: url("kb/shared/fonts/cinzel-latin-wght.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+
+#title-screen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  background: #0b0807;
+}
+#title-screen[hidden] { display: none; }
+/* Turned 90° to the left like the handouts (HANDOUT_ROTATION in app.js), so it reads upright on a
+   beamer in portrait: the box takes the screen with width and height swapped, glow and embers
+   included, so they rise towards the top of the picture. */
+.title-turn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100vh;
+  height: 100vw;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  background:
+    radial-gradient(circle at 50% 42%, rgb(232 197 126 / 0.16), transparent 32%),
+    radial-gradient(ellipse at 50% 110%, rgb(142 42 32 / 0.6), transparent 62%),
+    linear-gradient(180deg, #0b0807 0%, #1a110d 55%, #2a1610 100%);
+}
+/* Over the map and the beamer image, under the handout. */
+body.title-mode #view, body.title-mode #beamer-image { visibility: hidden; }
+/* No fight before the first map: the tracker strip waits too. */
+body.title-mode #tracker-strip { display: none; }
+#title-embers { position: absolute; inset: 0; width: 100%; height: 100%; }
+.title-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4vmin;
+}
+.title-medallion {
+  display: grid;
+  place-items: center;
+  width: 30vmin;
+  height: 30vmin;
+  border-radius: 50%;
+  border: 0.35vmin solid rgb(216 174 90 / 0.55);
+  background: radial-gradient(circle at 35% 30%, #5a3324, #14100d);
+  box-shadow: 0 0 0 1.4vmin rgb(13 10 8 / 0.6), 0 0 9vmin -1vmin rgb(216 174 90 / 0.5);
+  animation: title-glow 4.5s ease-in-out infinite;
+}
+.title-medallion img { width: 74%; height: 74%; }
+.title-name {
+  font-family: "Cinzel", Georgia, serif;
+  font-weight: 900;
+  font-size: 9vmin;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #fff3d6 0%, #e8c57e 45%, #b8892e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0.6vmin 3vmin rgb(0 0 0 / 0.6)) drop-shadow(0 0 5vmin rgb(224 112 95 / 0.3));
+}
+@keyframes title-glow {
+  0%, 100% { box-shadow: 0 0 0 1.4vmin rgb(13 10 8 / 0.6), 0 0 7vmin -1vmin rgb(216 174 90 / 0.4); }
+  50% { box-shadow: 0 0 0 1.4vmin rgb(13 10 8 / 0.6), 0 0 12vmin 0 rgb(224 112 95 / 0.55); }
+}
+@media (prefers-reduced-motion: reduce) { .title-medallion { animation: none; } }

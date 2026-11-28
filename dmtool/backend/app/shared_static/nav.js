@@ -37,15 +37,42 @@
       margin-left: -2px; border-radius: 50%; flex-shrink: 0; font-weight: 700; font-size: 14px; line-height: 1;
       color: var(--leather-text, #f3dca0); background: rgba(0, 0, 0, 0.18); text-decoration: none; opacity: 0.8; }
     .kb-help:hover { opacity: 1; background: rgba(255, 255, 255, 0.12); text-decoration: none; }
-    @media (max-width: 900px) { .kb-nav a span { display: none; } header h1 { width: auto; } }`;
+    /* Too little room (fitHeader below): step by step the title goes, labels give way to their
+       symbol (data-icon, full text as tooltip), the fields get narrower. */
+    header.fit-1 h1 { display: none; }
+    header.fit-3 .kb-nav a:not(.on) span, header.fit-5 .kb-nav a span { display: none; }
+    header[class*="fit-"] .kb-nav a span::after { display: none; }
+    header .fit-icon { font-size: 0 !important; letter-spacing: 0; }
+    header .fit-icon::before { content: attr(data-icon); font-size: 15px; line-height: 1; }
+    header.fit-4 #scene-title { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+    header.fit-5 #campaign, header.fit-5 #campaign-select { width: 150px; max-width: 150px; }
+    header.fit-5 #search-wrap { min-width: 90px; }`;
   document.head.append(style);
+
+  // Back to where each part was left: its last address (the Kampagnenbuch's entry in the #hash and
+  // so on), kept per window for this session. The parts restore the rest (scroll, encounter, scene).
+  const LAST_KEY = "wyrmdesk.last.";
+  const lastOf = (href) => {
+    try {
+      const last = sessionStorage.getItem(LAST_KEY + href);
+      return last && last.startsWith("/" + href) ? last : null;
+    } catch { return null; }
+  };
+  const remember = () => {
+    if (!onKb) return;
+    try { sessionStorage.setItem(LAST_KEY + current, location.pathname + location.search + location.hash); } catch { /* private mode */ }
+  };
+  remember();
+  window.addEventListener("hashchange", remember);
+  window.addEventListener("pagehide", remember);
 
   const nav = document.createElement("nav");
   nav.className = "kb-nav";
   nav.setAttribute("aria-label", t("Bereiche"));
   for (const [href, icon, label] of PARTS) {
     const a = document.createElement("a");
-    a.href = base + href;
+    const last = onKb && href !== current ? lastOf(href) : null;
+    a.href = last || base + href;
     a.innerHTML = `${icon} <span data-label="${label}">${label}</span>`;
     a.title = label;
     if (href === current) {
@@ -83,4 +110,61 @@
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", place);
   else place();
+
+  // ---------- header fitting ----------
+
+  // Wide enough: everything as it is. Otherwise the levels fit-1 … fit-5 one after the other until
+  // nothing sticks out; [data-icon][data-fit="n"] shows only its symbol from level n on. Measured
+  // again when the window changes and when a text in the header does (date, scene, tracker).
+  const MAX_FIT = 5;
+  const baseTitles = new WeakMap();
+  let header = null;
+  let busy = false;
+
+  function setLevel(level) {
+    for (let i = 1; i <= MAX_FIT; i++) header.classList.toggle(`fit-${i}`, i <= level);
+    for (const el of header.querySelectorAll("[data-icon][data-fit]")) {
+      if (!baseTitles.has(el)) baseTitles.set(el, el.getAttribute("title") || "");
+      const compact = level >= Number(el.dataset.fit);
+      el.classList.toggle("fit-icon", compact);
+      const base = baseTitles.get(el);
+      const text = el.textContent.replace(el.dataset.icon, "").trim();
+      // A shown value (date, encounter) goes into the tooltip, in front of what the button does.
+      const full = el.hasAttribute("data-fit-text") ? [text, base].filter(Boolean).join(" · ") : base || text;
+      if (compact) el.setAttribute("title", full);
+      else if (base) el.setAttribute("title", base);
+      else el.removeAttribute("title");
+    }
+  }
+
+  function fitHeader() {
+    if (!header || busy) return;
+    busy = true;
+    let level = 0;
+    setLevel(0);
+    while (level < MAX_FIT && header.scrollWidth > header.clientWidth + 1) setLevel(++level);
+    busy = false;
+  }
+
+  let queued = false;
+  const queueFit = () => {
+    if (queued) return;
+    queued = true;
+    // A timeout, not requestAnimationFrame: that one waits while the window is in the background.
+    setTimeout(() => { queued = false; fitHeader(); }, 30);
+  };
+
+  function startFitting() {
+    header = document.querySelector("header");
+    if (!header) return;
+    new ResizeObserver(queueFit).observe(header);
+    window.addEventListener("resize", queueFit);
+    new MutationObserver(() => { if (!busy) queueFit(); }).observe(header,
+      { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+    window.addEventListener("load", queueFit);  // web fonts change the widths
+    if (document.fonts) document.fonts.ready.then(queueFit);
+    queueFit();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startFitting);
+  else startFitting();
 })();

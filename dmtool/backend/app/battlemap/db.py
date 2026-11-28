@@ -39,7 +39,13 @@ DEFAULT_SETTINGS = {
     "tracker_strip_px": 200,
     # Handouts shown in the Kampagnenbuch appear over the blurred map.
     "handout_overlay": True,
+    # The Wyrmdesk title screen on the beamer: on at every start, off once a scene or a beamer image
+    # is put up (set_setting), and on and off by hand (button, Stream Deck).
+    "title_screen": True,
 }
+
+# Putting one of these up ends the title screen.
+STARTS_SHOW = {"active_scene_id", "active_beamer_image_id"}
 
 
 # Columns added after the initial release. CREATE TABLE IF NOT EXISTS won't
@@ -52,6 +58,8 @@ MIGRATIONS = {
         ("templates", "TEXT NOT NULL DEFAULT '[]'"),
         ("fog_base", "TEXT"),
         ("campaign_id", "INTEGER"),
+        # The DM's notes on the map {id, x, y, text, open}; never sent to the beamer (live.player_state).
+        ("notes", "TEXT NOT NULL DEFAULT '[]'"),
     ],
     "tokens": [
         ("vision", "INTEGER NOT NULL DEFAULT 0"),
@@ -75,6 +83,8 @@ def init_db() -> None:
         if scenes:
             conn.execute("DELETE FROM tokens WHERE vision = 1 AND combatant_id IS NULL")
             conn.executemany("UPDATE scenes SET vision_polys = '[]' WHERE id = ?", [(s,) for s in scenes])
+        # Every start begins with the title screen, until a map is started.
+        set_setting(conn, "title_screen", True)
 
 
 @contextmanager
@@ -114,3 +124,5 @@ def set_setting(conn, key: str, value) -> None:
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (SETTING_PREFIX + key, json.dumps(value)),
     )
+    if key in STARTS_SHOW and value is not None:
+        set_setting(conn, "title_screen", False)

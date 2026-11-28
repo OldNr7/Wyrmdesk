@@ -30,6 +30,7 @@ def scene_detail(conn, scene_id: int) -> dict | None:
     scene["walls"] = json.loads(scene["walls"])
     scene["vision_polys"] = json.loads(scene["vision_polys"])
     scene["templates"] = json.loads(scene["templates"])
+    scene["notes"] = json.loads(scene.get("notes") or "[]")
     scene["map_url"] = f"/maps/{scene['map_file']}" if scene["map_file"] else None
     scene["fog_base_url"] = f"/maps/{scene['fog_base']}" if scene["fog_base"] else None
     tokens = conn.execute("SELECT * FROM tokens WHERE scene_id = ? ORDER BY id", (scene_id,)).fetchall()
@@ -97,6 +98,7 @@ def player_payload(conn) -> dict:
         # The custom image replaces the battlemap and its tracker strip, not just the map.
         "tracker_strip_url": tracker.TRACKER_DISPLAY_URL if settings["tracker_strip"] and not image_url else None,
         "tracker_strip_px": settings["tracker_strip_px"],
+        "title": settings["title_screen"],
         "handout_url": HANDOUT_URL if HANDOUT_URL and settings["handout_overlay"] else None,
     }
 

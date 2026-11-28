@@ -1084,5 +1084,18 @@
   "Datei wird eingelesen…": "Reading the file…",
   "Die Datei konnte nicht eingelesen werden.": "The file could not be read.",
   "Vorlage „{name}“ eingelesen: {counts}.": "Template “{name}” read in: {counts}.",
-  "⇧ Vorlage aus Datei…": "⇧ Template from file…"
+  "⇧ Vorlage aus Datei…": "⇧ Template from file…",
+  "Wyrmdesk": "Wyrmdesk",
+  "Titelbild an/aus": "Title screen on/off",
+  "Wyrmdesk-Titelbild auf dem Beamer, bis eine Szene gezeigt wird": "Wyrmdesk title screen on the beamer, until a scene is shown",
+  "Titelbild": "Title screen",
+  "Notiz öffnen oder schliessen, ziehen zum Verschieben": "Open or close the note, drag to move it",
+  "Notiz (nur für dich)": "Note (only for you)",
+  "Einklappen": "Collapse",
+  "Diese Notiz löschen?": "Delete this note?",
+  "Notiz setzen, nur für dich, nie auf dem Beamer (K)": "Place a note, only for you, never on the beamer (K)",
+  "📝 Notiz": "📝 Note",
+  "Alle Notizen auf der Karte zeigen oder ausblenden (Shift+K)": "Show or hide all notes on the map (Shift+K)",
+  "📝 Notizen sichtbar": "📝 Notes visible",
+  "Klicken setzt eine Notiz, nur für dich · 📝 anklicken öffnet und schliesst, ziehen verschiebt": "Click to place a note, only for you · click 📝 to open and close it, drag to move it"
 }

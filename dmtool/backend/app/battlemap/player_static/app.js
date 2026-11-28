@@ -1,3 +1,4 @@
+import { embers } from "./embers.js";
 import { FogMask, SightDim, TiledMap, connectSocket, drawGrid, drawTemplate, drawToken, keystoneMatrix } from "./shared/scene.js";
 
 const stage = document.getElementById("stage");
@@ -28,6 +29,7 @@ const socket = connectSocket(
     }
     applyKeystone();
     applyBeamerImage();
+    applyTitle();
     applyTrackerStrip();
     applyHandout();
     renderHandles();
@@ -52,6 +54,7 @@ function resize() {
   canvas.height = window.innerHeight;
   applyKeystone();
   applyBeamerImage();
+  applyTitle();
   applyTrackerStrip();
   applyHandout();
   renderHandles();
@@ -75,6 +78,23 @@ function applyBeamerImage() {
   }
   beamerImage.style.width = `${window.innerWidth}px`;
   beamerImage.style.height = `${window.innerHeight}px`;
+}
+
+// ---------- Wyrmdesk title screen ----------
+
+// From the start until a scene or beamer image is put up, and whenever the DM turns it on (button,
+// Stream Deck /title). Covers map and beamer image; tracker strip and handout stay on top of it.
+const titleScreen = document.getElementById("title-screen");
+const titleEmbers = embers(document.getElementById("title-embers"));
+
+function applyTitle() {
+  const on = !!(state && state.title && !state.blackout && !state.calibrate);
+  titleScreen.hidden = !on;
+  document.body.classList.toggle("title-mode", on);
+  if (!on) return titleEmbers.stop();
+  titleScreen.style.width = `${window.innerWidth}px`;
+  titleScreen.style.height = `${window.innerHeight}px`;
+  titleEmbers.start();
 }
 
 // ---------- tracker strip ----------

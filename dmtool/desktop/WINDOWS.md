@@ -6,6 +6,16 @@ gebaut. Ergebnis: `dist\packages\Wyrmdesk-Setup-<Version>.exe`, ein Installer oh
 
 ## Stand (bitte nachführen)
 
+**28.11.2026, Version 0.3.0** (Tag `v0.3.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
+`wyrmdesk.spec` und den Requirements:
+
+1. ✅ `build-windows.bat` baut `dist\packages\Wyrmdesk-Setup-0.3.0.exe` (26 MB), ProductVersion „0.3.0“.
+   Titelbild (`battlemap/player_static/embers.js`), Kopfzeilen-Anpassung (`nav.js`) und Notizen sind im Build.
+2. ✅ Die Neuerungen vorher in der App aus dem Quellcode (`launcher.py`) getestet: Titelbild hochkant auf
+   dem Beamer, Rückkehr an die letzte Stelle, Kopfzeile in schmalen Fenstern, Notizen, Auswahl nach dem
+   Zauberbereich.
+3. ✅ Installer von Hand getestet: Installation über 0.2.0, Start über das Startmenü, alles in Ordnung.
+
 **28.11.2026, Version 0.2.0** (Tag `v0.2.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
 `wyrmdesk.spec` und den Requirements:
 

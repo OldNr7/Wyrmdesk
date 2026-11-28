@@ -1,0 +1,57 @@
+// Embers slowly rising, as on wyrmdesk.ch (charcreator/backend/app/player_static/embers.js), here for
+// the beamer's title screen: runs only while it is shown, off with "reduce motion".
+export function embers(canvas) {
+  const ctx = canvas.getContext && canvas.getContext("2d");
+  const still = !ctx || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let w = 0, h = 0, sparks = [], running = false;
+
+  function spark(anywhere) {
+    return {
+      x: Math.random() * w,
+      y: anywhere ? Math.random() * h : h + 10,
+      r: 0.8 + Math.random() * 2.4,
+      vy: 0.3 + Math.random() * 0.9,
+      drift: Math.random() * Math.PI * 2,
+      life: 0.4 + Math.random() * 0.6,
+    };
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = canvas.clientWidth; h = canvas.clientHeight;
+    canvas.width = w * dpr; canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const count = Math.round(Math.min(90, (w * h) / 20000));
+    sparks = Array.from({ length: count }, () => spark(true));
+  }
+
+  function frame() {
+    if (!running) return;
+    ctx.clearRect(0, 0, w, h);
+    for (const s of sparks) {
+      s.y -= s.vy;
+      s.drift += 0.012;
+      s.x += Math.sin(s.drift) * 0.35;
+      const fade = Math.max(0, Math.min(1, s.y / h)) * s.life;
+      if (s.y < -10) Object.assign(s, spark(false));
+      const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r * 4);
+      g.addColorStop(0, `rgba(255, 200, 140, ${0.9 * fade})`);
+      g.addColorStop(0.4, `rgba(224, 112, 95, ${0.45 * fade})`);
+      g.addColorStop(1, "rgba(224, 112, 95, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  return {
+    start() {
+      if (still) return;
+      if (canvas.clientWidth !== w || canvas.clientHeight !== h) resize();
+      if (!running) { running = true; requestAnimationFrame(frame); }
+    },
+    stop() { running = false; },
+  };
+}

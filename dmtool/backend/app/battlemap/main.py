@@ -82,6 +82,20 @@ class TemplateIn(BaseModel):
     label: Optional[str] = None  # spell name, shown to the DM only
 
 
+class NoteIn(BaseModel):
+    x: float
+    y: float
+    text: str = ""
+    open: bool = True
+
+
+class NotePatch(BaseModel):
+    x: Optional[float] = None
+    y: Optional[float] = None
+    text: Optional[str] = None
+    open: Optional[bool] = None
+
+
 class TemplatePatch(BaseModel):
     x: Optional[float] = None
     y: Optional[float] = None
@@ -126,6 +140,7 @@ class SettingsPatch(BaseModel):
     tracker_strip: Optional[bool] = None
     tracker_strip_px: Optional[int] = None
     handout_overlay: Optional[bool] = None
+    title_screen: Optional[bool] = None
 
 
 class BeamerImagePatch(BaseModel):
@@ -499,6 +514,52 @@ async def reveal_area(scene_id: int, area_id: str):
     return {"ok": True}
 
 
+# ---------- notes (DM only) ----------
+
+NOTE_MAX = 5000  # characters per note
+
+
+def _save_notes(conn, scene_id: int, notes: list) -> None:
+    conn.execute("UPDATE scenes SET notes = ? WHERE id = ?", (json.dumps(notes), scene_id))
+
+
+@app.post("/api/scenes/{scene_id}/notes")
+async def add_note(scene_id: int, body: NoteIn):
+    note = {"id": uuid4().hex[:8], **body.model_dump()}
+    note["text"] = note["text"][:NOTE_MAX]
+    with get_conn() as conn:
+        notes = _scene_or_404(conn, scene_id)["notes"]
+        notes.append(note)
+        _save_notes(conn, scene_id, notes)
+    await live.notify(scene_id=scene_id)
+    return note
+
+
+@app.patch("/api/scenes/{scene_id}/notes/{note_id}")
+async def patch_note(scene_id: int, note_id: str, body: NotePatch):
+    fields = body.model_dump(exclude_none=True)
+    if "text" in fields:
+        fields["text"] = fields["text"][:NOTE_MAX]
+    with get_conn() as conn:
+        notes = _scene_or_404(conn, scene_id)["notes"]
+        note = next((n for n in notes if n["id"] == note_id), None)
+        if note is None:
+            raise HTTPException(404, "note not found")
+        note.update(fields)
+        _save_notes(conn, scene_id, notes)
+    await live.notify(scene_id=scene_id)
+    return {"ok": True}
+
+
+@app.delete("/api/scenes/{scene_id}/notes/{note_id}")
+async def delete_note(scene_id: int, note_id: str):
+    with get_conn() as conn:
+        notes = [n for n in _scene_or_404(conn, scene_id)["notes"] if n["id"] != note_id]
+        _save_notes(conn, scene_id, notes)
+    await live.notify(scene_id=scene_id)
+    return {"ok": True}
+
+
 # ---------- spell areas ----------
 
 def _save_templates(conn, scene_id: int, templates: list) -> None:
@@ -846,6 +907,13 @@ async def _remote_done(**extra) -> dict:
 async def remote_blackout():
     with get_conn() as conn:
         set_setting(conn, "blackout", not get_settings(conn)["blackout"])
+    return await _remote_done()
+
+
+@app.api_route("/api/remote/title", methods=["GET", "POST"])
+async def remote_title():
+    with get_conn() as conn:
+        set_setting(conn, "title_screen", not get_settings(conn)["title_screen"])
     return await _remote_done()
 
 

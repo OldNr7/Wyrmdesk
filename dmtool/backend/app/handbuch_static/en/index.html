@@ -66,7 +66,7 @@
           <div class="card"><b>🗺 Battlemap</b><span>Maps with fog of war, walls, doors and lines of sight, for screen or projector.</span></div>
           <div class="card"><b>🧙 Character creation</b><span>Players build their characters step by step through a personal link.</span></div>
         </div>
-        <p>Campaign book, combat tracker and battlemap share one database. A character who takes damage in the tracker has that damage on their character sheet and on the map as well. In every header, <b>📖 Campaign book · ⚔ Combat · 🗺 Map</b> switches between the three parts. The chosen campaign is the same in all of them.</p>
+        <p>Campaign book, combat tracker and battlemap share one database. A character who takes damage in the tracker has that damage on their character sheet and on the map as well. In every header, <b>📖 Campaign book · ⚔ Combat · 🗺 Map</b> switches between the three parts. The chosen campaign is the same in all of them. Coming back to a part takes you to where you left it: the same entry, list and scroll position in the campaign book, the same encounter in the tracker, the same scene and view on the map. In a narrow window the header moves closer together: first the title goes, then buttons such as setup, beamer or the date show only their symbol; the full label is in the tooltip.</p>
         <p>There are two kinds of pages:</p>
         <ul>
           <li><b>Game master pages</b>: everything you prepare and control. Secrets and notes are shown here.</li>
@@ -250,7 +250,7 @@
 
         <h3 id="map-combat">Combat on the map</h3>
         <p>The <b>Tracker</b> section brings the combat tracker into the map: initiative, next turn, hit points and conditions. Clicking a combatant opens HP and conditions and jumps to their token. Player characters carry a small figure icon after their name. On the map, every token shows its place in the turn order.</p>
-        <p>Below are the <b>spell areas</b>: cone, circle, cube and line, optionally straight from a spell (e.g. Fireball).</p>
+        <p>Below are the <b>spell areas</b>: cone, circle, cube and line, optionally straight from a spell (e.g. Fireball). Once an area is placed, <b>Select</b> is active again and the new area stays selected to move, turn or resize it; pick the tool again for another area.</p>
         <figure>
           <a href="img/map-tracker.webp"><img src="img/map-tracker.webp" alt="Tracker in the battlemap with an open combatant, hit points and conditions" loading="lazy" /></a>
           <figcaption>A combatant's HP and conditions right in the map.</figcaption>
@@ -267,6 +267,8 @@
           <li><b>Rotation</b>, if the projector shines from the side.</li>
           <li><b>Calibrate</b>: the beamer shows a 10 × 10 cm square. Measure it and adjust <b>pixels per inch</b> until one grid cell is exactly 1 inch (2.54 cm), to match miniatures.</li>
           <li><b>Keystone correction</b>: drag the corners of the beamer image with the mouse.</li>
+          <li><b>📝 Note</b> (key <kbd>K</kbd>, under tools) places a note on the map, only for you, never on the beamer. Click the 📝 to open and close it, drag it to move it; the text is saved as you type. <b>Notes visible</b> (<kbd>Shift</kbd>+<kbd>K</kbd>) hides and shows them all. Notes belong to the scene and travel with templates and campaign files.</li>
+          <li><b>Title screen</b> shows the large Wyrmdesk logo with rising embers on the beamer. It runs after every start until you show a scene or a beamer image, and can be turned on again at any time (also from a Stream Deck, address in the setup). Handouts from the campaign book appear on top, the title screen blurs behind them.</li>
           <li><b>Blackout</b> (key <kbd>B</kbd>) turns the beamer black.</li>
           <li><b>Image instead of battlemap</b>: a picture of your own, e.g. for breaks.</li>
         </ul>
@@ -345,6 +347,7 @@
           <tr><td>Battlemap</td><td><kbd>B</kbd></td><td>Turn the beamer black</td></tr>
           <tr><td>Battlemap</td><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Next / previous turn</td></tr>
           <tr><td>Battlemap</td><td><kbd>V</kbd> <kbd>T</kbd> <kbd>R</kbd> <kbd>P</kbd> <kbd>W</kbd> <kbd>D</kbd></td><td>Select, token, rectangle, brush, wall, door</td></tr>
+          <tr><td>Battlemap</td><td><kbd>K</kbd> / <kbd>Shift</kbd>+<kbd>K</kbd></td><td>Place a note / hide and show all notes</td></tr>
           <tr><td>Battlemap</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Fog: undo the last step</td></tr>
           <tr><td>Beamer</td><td><kbd>F11</kbd> / click</td><td>Full screen</td></tr>
           <tr><td>Campaign book</td><td><code>[[</code></td><td>Insert a link to an entry</td></tr>

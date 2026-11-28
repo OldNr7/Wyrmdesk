@@ -214,8 +214,20 @@ function renderEncounterSidebar() {
   }
 }
 
+// The encounter open when this window last left the tracker (per session, see nav.js).
+const LAST_ENCOUNTER_KEY = "tracker.encounter";
+function lastEncounterId() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(LAST_ENCOUNTER_KEY) || "null");
+    return v && v.campaign === state.currentCampaignId && state.encounters.some((e) => e.id === v.id) ? v.id : null;
+  } catch { return null; }
+}
+
 async function selectEncounter(id) {
   state.currentEncounterId = id;
+  try {
+    sessionStorage.setItem(LAST_ENCOUNTER_KEY, JSON.stringify({ campaign: state.currentCampaignId, id }));
+  } catch { /* private mode */ }
   document.getElementById("encounter-select").value = id || "";
   await refreshEncounter();
   renderEncounterSidebar();
@@ -882,7 +894,7 @@ document.addEventListener("keydown", (e) => {
   await loadEncounters();
   refreshAddRefUI();
   if (state.encounters.length > 0) {
-    await selectEncounter(state.encounters[0].id);
+    await selectEncounter(lastEncounterId() || state.encounters[0].id);
   }
 })();
 

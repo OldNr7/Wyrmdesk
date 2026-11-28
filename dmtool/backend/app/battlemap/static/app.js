@@ -74,8 +74,10 @@ connectSocket((msg) => {
     renderSceneList();
     loadCampaigns();  // another campaign may have been chosen elsewhere (Kampagnenbuch, tracker)
     if (!scene) {
-      // Start on the scene the beamer shows, so the DM sees what the table sees.
-      const id = (settings && settings.active_scene_id) || (scenes[0] && scenes[0].id);
+      // Start on the scene this window was on when it left the map (per session, see nav.js),
+      // otherwise on the one the beamer shows, so the DM sees what the table sees.
+      const last = lastView && scenes.some((x) => x.id === lastView.scene) ? lastView.scene : null;
+      const id = last || (settings && settings.active_scene_id) || (scenes[0] && scenes[0].id);
       if (id) openScene(id);
     }
   } else if (msg.type === "scene") {
@@ -110,6 +112,17 @@ async function compactFog() {
   }
 }
 
+// Scene and view of the map when this window last left it, restored once on the way back.
+const VIEW_KEY = "map.view";
+let lastView = null;
+try { lastView = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null"); } catch { /* private mode */ }
+window.addEventListener("pagehide", () => {
+  if (!scene) return;
+  try {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({ scene: scene.id, cam: { x: cam.x, y: cam.y, scale: cam.scale } }));
+  } catch { /* private mode */ }
+});
+
 async function openScene(id) {
   const s = await api("GET", `api/scenes/${id}`);
   setScene(s, true);
@@ -121,13 +134,16 @@ function setScene(s, fit) {
   fog.update(scene);
   compactFog();
   if (sightActive()) sightDim.update(scene, scene.vision_polys.map((p) => p.points));
-  if (fit || !previous || previous.id !== s.id || previous.map_url !== s.map_url) fitCamera();
+  if (lastView && lastView.scene === s.id && !previous) Object.assign(cam, lastView.cam);
+  else if (fit || !previous || previous.id !== s.id || previous.map_url !== s.map_url) fitCamera();
+  lastView = null;
   if (selectedTokenId && !scene.tokens.some((t) => t.id === selectedTokenId)) selectedTokenId = null;
   if (selectedTemplateId && !scene.templates.some((t) => t.id === selectedTemplateId)) selectedTemplateId = null;
   document.body.classList.toggle("no-scene", !scene);
   renderSceneList();
   renderSceneFields();
   renderAreas();
+  syncNotes();
   renderTokens();
   renderTemplateEditor();
   renderSettings();
@@ -531,6 +547,7 @@ function frame() {
   if (dirty) {
     dirty = false;
     render();
+    placeNotes();
   }
   requestAnimationFrame(frame);
 }
@@ -555,6 +572,7 @@ const TOOL_HINTS = {
   "tpl-circle": t("Klicken setzt den Mittelpunkt · Bereich ziehen zum Verschieben"),
   "tpl-square": t("Klicken setzt den Mittelpunkt · Bereich ziehen zum Verschieben"),
   "tpl-line": t("Klicken setzt den Anfang, ziehen richtet aus · roter Griff: drehen · Shift: 15°-Schritte"),
+  note: t("Klicken setzt eine Notiz, nur für dich · 📝 anklicken öffnet und schliesst, ziehen verschiebt"),
 };
 
 function setTool(name) {
@@ -623,6 +641,8 @@ canvas.addEventListener("pointerdown", (ev) => {
       selectTemplate(null);
       gesture = { kind: "tpl-new", tpl: t };
     }
+  } else if (tool === "note") {
+    createNote(p);
   } else if (tool === "token") {
     createToken(p);
   } else if (tool === "wall" || tool === "door") {
@@ -714,6 +734,9 @@ canvas.addEventListener("pointerup", async (ev) => {
     // Keep it on screen until the server's scene update arrives.
     scene.templates.push(t);
     const created = await api("POST", `api/scenes/${scene.id}/templates`, t);
+    // One area per click: back to "Auswahl", so a second click doesn't set another one by mistake.
+    // The new area stays selected, to move, turn or resize it.
+    setTool("select");
     selectTemplate(created.id);
   } else if ((g.kind === "tpl-move" || g.kind === "tpl-rotate") && g.moved) {
     const t = roundTemplate(g.tpl);
@@ -799,8 +822,9 @@ document.addEventListener("keydown", (ev) => {
   else if (ev.key.toLowerCase() === "b") $("btn-blackout").click();
   else if (ev.key.toLowerCase() === "n" && trackerState.encounter) $(ev.shiftKey ? "btn-turn-prev" : "btn-turn-next").click();
   else {
+    if (ev.key.toLowerCase() === "k" && ev.shiftKey) return toggleNotesVisible();
     const map = { v: "select", t: "token", r: "reveal-rect", p: "reveal-brush", o: "reveal-poly", a: "area", m: "measure",
-      w: "wall", d: "door", x: "wall-erase" };
+      w: "wall", d: "door", x: "wall-erase", k: "note" };
     const name = map[ev.key.toLowerCase()];
     if (name && scene) setTool(ev.shiftKey && (name === "reveal-rect" || name === "reveal-brush") ? name.replace("reveal", "hide") : name);
   }
@@ -1328,6 +1352,7 @@ function renderSettings() {
   const active = scenes.find((s) => s.id === settings.active_scene_id);
   $("beamer-scene").textContent = live ? "" : t("Auf dem Beamer: {name}", { name: active ? active.name : t("nichts") });
   $("btn-blackout").classList.toggle("on", settings.blackout);
+  $("btn-title").classList.toggle("on", settings.title_screen);
   $("btn-calibrate").classList.toggle("on", settings.calibrate);
   $("rot-label").textContent = `${settings.rotation}°`;
   if (document.activeElement !== $("ppi")) $("ppi").value = settings.ppi;
@@ -1391,6 +1416,7 @@ $("new-beamer-images").addEventListener("change", async (ev) => {
 
 $("btn-show-scene").addEventListener("click", () => scene && patchSettings({ active_scene_id: scene.id }));
 $("btn-blackout").addEventListener("click", () => patchSettings({ blackout: !settings.blackout }));
+$("btn-title").addEventListener("click", () => patchSettings({ title_screen: !settings.title_screen }));
 $("btn-calibrate").addEventListener("click", () => patchSettings({ calibrate: !settings.calibrate }));
 $("btn-reset-keystone").addEventListener("click", () => patchSettings({ reset_keystone: true }));
 $("rot-left").addEventListener("click", () => patchSettings({ rotation: settings.rotation - 90 }));
@@ -1670,12 +1696,154 @@ $("btn-tracker-reset").addEventListener("click", () => {
   if (confirm(t("Runde und Zugreihenfolge zurücksetzen?"))) api("POST", "api/tracker/reset");
 });
 
+// ---------- notes on the map (DM only, never on the beamer) ----------
+
+// A pin per note over the map; a click opens or closes its card, dragging moves it. The text is
+// saved while typing. All of them can be hidden (per browser, Shift+K).
+const notesLayer = $("notes-layer");
+const NOTES_VISIBLE_KEY = "battlemap.notesVisible";
+let notesVisible = true;
+try { notesVisible = localStorage.getItem(NOTES_VISIBLE_KEY) !== "0"; } catch {}
+
+function toggleNotesVisible() {
+  notesVisible = !notesVisible;
+  try { localStorage.setItem(NOTES_VISIBLE_KEY, notesVisible ? "1" : "0"); } catch {}
+  syncNotes();
+}
+$("btn-notes-visible").addEventListener("click", toggleNotesVisible);
+
+async function createNote(p) {
+  const note = await api("POST", `api/scenes/${scene.id}/notes`, { x: Math.round(p[0]), y: Math.round(p[1]), text: "", open: true });
+  // One note per click, as with spell areas; the new one is open to type into.
+  setTool("select");
+  if (!notesVisible) toggleNotesVisible();
+  scene.notes = [...(scene.notes || []).filter((n) => n.id !== note.id), note];
+  syncNotes();
+  notesLayer.querySelector(`[data-id="${note.id}"] textarea`)?.focus();
+}
+
+function noteElement(note) {
+  const el = document.createElement("div");
+  el.className = "note";
+  el.dataset.id = note.id;
+  el.innerHTML = `<button class="note-pin" title="${t("Notiz öffnen oder schliessen, ziehen zum Verschieben")}">📝</button>
+    <div class="note-card">
+      <textarea rows="4" placeholder="${t("Notiz (nur für dich)")}"></textarea>
+      <div class="note-actions">
+        <button class="note-close ghost">▾ ${t("Einklappen")}</button>
+        <button class="note-delete ghost danger" title="${t("Notiz löschen")}">🗑</button>
+      </div>
+    </div>`;
+  const pin = el.querySelector(".note-pin");
+  const area = el.querySelector("textarea");
+  const url = () => `api/scenes/${scene.id}/notes/${note.id}`;
+  const current = () => (scene.notes || []).find((x) => x.id === note.id);
+
+  pin.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const n = current();
+    if (!n) return;
+    pin.setPointerCapture(ev.pointerId);
+    const start = [ev.clientX, ev.clientY];
+    const from = [n.x, n.y];
+    let moved = false;
+    const move = (e) => {
+      const dx = e.clientX - start[0];
+      const dy = e.clientY - start[1];
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+      moved = true;
+      n.x = from[0] + dx / cam.scale;
+      n.y = from[1] + dy / cam.scale;
+      placeNotes();
+    };
+    const up = () => {
+      pin.removeEventListener("pointermove", move);
+      pin.removeEventListener("pointerup", up);
+      if (moved) {
+        api("PATCH", url(), { x: Math.round(n.x), y: Math.round(n.y) });
+      } else {
+        n.open = !n.open;
+        syncNotes();
+        api("PATCH", url(), { open: n.open });
+        if (n.open) area.focus();
+      }
+    };
+    pin.addEventListener("pointermove", move);
+    pin.addEventListener("pointerup", up);
+  });
+
+  let saveTimer = null;
+  const save = () => {
+    clearTimeout(saveTimer);
+    const n = current();
+    if (n && n.saved !== area.value) {
+      n.saved = area.value;
+      api("PATCH", url(), { text: area.value });
+    }
+  };
+  area.addEventListener("input", () => {
+    const n = current();
+    if (n) n.text = area.value;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 500);
+  });
+  area.addEventListener("blur", save);
+  area.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") el.querySelector(".note-close").click();
+  });
+  el.querySelector(".note-close").addEventListener("click", () => {
+    save();
+    const n = current();
+    if (!n) return;
+    n.open = false;
+    syncNotes();
+    api("PATCH", url(), { open: false });
+  });
+  el.querySelector(".note-delete").addEventListener("click", () => {
+    if (!area.value.trim() || confirm(t("Diese Notiz löschen?"))) api("DELETE", url());
+  });
+  // Scrolling inside the card scrolls the text, not the map.
+  el.addEventListener("wheel", (ev) => ev.stopPropagation());
+  return el;
+}
+
+// Brings the pins in line with scene.notes without rebuilding them, so a card being typed in keeps
+// its focus and caret when the server's update arrives.
+function syncNotes() {
+  const notes = scene && scene.map_url ? scene.notes || [] : [];
+  notesLayer.hidden = !notesVisible;
+  $("btn-notes-visible").classList.toggle("on", notesVisible);
+  const ids = new Set(notes.map((n) => n.id));
+  for (const el of [...notesLayer.children]) if (!ids.has(el.dataset.id)) el.remove();
+  for (const note of notes) {
+    let el = notesLayer.querySelector(`[data-id="${note.id}"]`);
+    if (!el) notesLayer.append(el = noteElement(note));
+    el.classList.toggle("open", !!note.open);
+    const area = el.querySelector("textarea");
+    if (document.activeElement !== area && area.value !== note.text) area.value = note.text;
+  }
+  placeNotes();
+}
+
+function placeNotes() {
+  if (!scene || notesLayer.hidden || !notesLayer.children.length) return;
+  const rect = canvas.getBoundingClientRect();
+  for (const el of notesLayer.children) {
+    const n = (scene.notes || []).find((x) => x.id === el.dataset.id);
+    if (!n) continue;
+    el.style.left = `${(n.x - cam.x) * cam.scale + rect.width / 2}px`;
+    el.style.top = `${(n.y - cam.y) * cam.scale + rect.height / 2}px`;
+  }
+}
+
 // ---------- stream deck ----------
 
 function renderRemoteList() {
   const base = new URL("api/remote", location.href).href;
   const entries = [
     [t("Blackout an/aus"), "/blackout"],
+    [t("Titelbild an/aus"), "/title"],
     [t("Nächste Szene"), "/scene/next"],
     [t("Vorherige Szene"), "/scene/prev"],
     [t("Bereich 1 aufdecken (Nummer anpassen)"), "/area/1"],

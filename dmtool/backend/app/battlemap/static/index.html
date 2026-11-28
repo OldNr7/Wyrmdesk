@@ -15,10 +15,11 @@
     <select id="campaign-select" title="Kampagne"></select>
     <div id="scene-title" class="muted">Keine Szene gewählt</div>
     <div class="spacer"></div>
-    <span id="tracker-badge" class="badge">Tracker: –</span>
-    <button id="btn-blackout" class="toggle" title="Beamer schwarz schalten (B)">Blackout</button>
-    <a id="player-link" class="button" target="_blank">Beamer-Ansicht ↗</a>
-    <button id="btn-setup" title="Einrichtung: Beamer, Tisch, Raster, Stream Deck">⚙ Einrichtung</button>
+    <span id="tracker-badge" class="badge" data-icon="⚔" data-fit="4" data-fit-text>Tracker: –</span>
+    <button id="btn-title" class="toggle" data-icon="🐉" data-fit="2" title="Wyrmdesk-Titelbild auf dem Beamer, bis eine Szene gezeigt wird">Titelbild</button>
+    <button id="btn-blackout" class="toggle" data-icon="🌑" data-fit="2" title="Beamer schwarz schalten (B)">Blackout</button>
+    <a id="player-link" class="button" target="_blank" data-icon="📽" data-fit="2">Beamer-Ansicht ↗</a>
+    <button id="btn-setup" data-icon="⚙" data-fit="2" title="Einrichtung: Beamer, Tisch, Raster, Stream Deck">⚙ Einrichtung</button>
   </header>
 
   <main>
@@ -71,6 +72,8 @@
           <button data-tool="hide-brush" title="Mit Pinsel verdecken (Shift+P)">🖌 Verdecken</button>
           <button data-tool="reveal-poly" title="Polygon aufdecken: klicken, Doppelklick schliesst (O)">⬠ Aufdecken</button>
           <button data-tool="area" title="Raum als Bereich definieren: klicken, Doppelklick schliesst (A)">⬠ Bereich</button>
+          <button data-tool="note" title="Notiz setzen, nur für dich, nie auf dem Beamer (K)">📝 Notiz</button>
+          <button id="btn-notes-visible" class="toggle on" title="Alle Notizen auf der Karte zeigen oder ausblenden (Shift+K)">📝 Notizen sichtbar</button>
         </div>
         <label class="row">Pinsel <input type="range" id="brush-size" min="0.25" max="4" step="0.25" value="1" /> <span id="brush-size-label">1 Feld</span></label>
         <div class="row buttons">
@@ -167,6 +170,7 @@
 
     <div id="canvas-wrap">
       <canvas id="map"></canvas>
+      <div id="notes-layer"></div>
       <div id="empty-hint" class="muted">Unter „Szenen" eine Szene wählen oder ein Kartenbild hochladen.</div>
       <div id="tool-hint"></div>
     </div>

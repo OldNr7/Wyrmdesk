@@ -931,7 +931,38 @@ async function route() {
   $("#content").scrollTop = 0;
   renderPanel();
   renderDisplayBadge();
+  restoreView();
 }
+
+// ---------- back to where it was left ----------
+
+// Coming back from the tracker or the map (nav.js links to the last address): the same page, list
+// and scroll position as before. Kept per window for this session.
+const VIEW_KEY = "kb.view";
+let pendingView = null;
+try { pendingView = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null"); } catch { /* private mode */ }
+
+function restoreView() {
+  const v = pendingView;
+  pendingView = null;
+  if (!v || v.hash !== location.hash) return;
+  const apply = () => {
+    $("#content").scrollTop = v.content || 0;
+    $("#panel").scrollTop = v.panel || 0;
+  };
+  apply();
+  // Pictures still loading make the page taller; once more when they are in.
+  setTimeout(apply, 400);
+}
+
+window.addEventListener("pagehide", () => {
+  try {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify({
+      hash: location.hash, topic: S.topic, panelHidden: $("#panel").hidden,
+      content: $("#content").scrollTop, panel: $("#panel").scrollTop,
+    }));
+  } catch { /* private mode */ }
+});
 
 window.addEventListener("hashchange", () => {
   S.editing = S.editNext;
@@ -2369,10 +2400,16 @@ async function init() {
   wireStatic();
   S.settings = await api("GET", "/api/settings");
   renderSetup();
+  const view = pendingView;
   const id = await loadCampaigns();
   connectSocket();
   await openCampaign(id);
-  if (!S.topic) setTopic(libraryRoute() || "sessions");
+  if (!S.topic) {
+    // The list open when this window last left the Kampagnenbuch, closed again if it was closed.
+    const topic = view && view.topic && !LIBRARY_TOPICS.includes(view.topic) ? view.topic : null;
+    setTopic(libraryRoute() || topic || "sessions");
+    if (topic && view.panelHidden && !libraryRoute()) setTopic(topic, { toggle: true });
+  }
 }
 
 init();

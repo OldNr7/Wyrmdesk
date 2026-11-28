@@ -12,6 +12,21 @@ Neue Einträge kommen laufend unter „Unveröffentlicht“; beim Release bekomm
 
 ## Unveröffentlicht
 
+## 0.3.0 – Titelbild, Notizen auf der Karte, Kopfzeile
+
+- **Karte:** Notizen direkt auf der Karte, nur für die Spielleitung: Werkzeug „Notiz“ (K), einklappbar,
+  verschiebbar, alle auf einmal ausblendbar (Shift+K), nie auf dem Beamer. Sie gehen mit Vorlagen und
+  Kampagnendateien mit.
+- **Beamer:** Titelbild mit grossem Wyrmdesk-Logo und Glut im Stil von wyrmdesk.ch. Es läuft nach jedem Start,
+  bis eine Szene oder ein Beamer-Bild gezeigt wird; Knopf „Titelbild“ auf der Karte und Stream-Deck-Adresse
+  `/title`. Handouts erscheinen darüber, das Titelbild verschwimmt dahinter.
+- **Kopfzeile:** In schmalen Fenstern zeigen Knöpfe wie Einrichtung, Beamer, Blackout oder das Datum nur noch
+  ihr Symbol (volle Beschriftung als Tooltip), statt aus dem Fenster zu ragen; breit bleibt alles wie bisher.
+- **Kampagnenbuch, Tracker und Karte:** Beim Wechsel zurück in einen Teil geht es dort weiter, wo du ihn
+  verlassen hast: derselbe Eintrag mit Liste und Bildlaufstelle, derselbe Encounter, dieselbe Szene mit Ausschnitt.
+- **Karte:** Nach dem Setzen eines Zauberbereichs ist wieder die Auswahl aktiv, damit ein zweiter Klick nicht
+  aus Versehen einen weiteren setzt.
+
 ## 0.2.0 – Wyrmdesk-Look und Kampagnen als Datei
 
 - **Kampagnenbuch:** Vorlagen als Datei weitergeben und einspielen (Einrichtung → Vorlagen): eine ZIP-Datei

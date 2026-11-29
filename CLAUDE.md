@@ -76,7 +76,9 @@ Betrieb (URLs, Start/Stop, Backups, lokale vs. Server-Instanz): [LIESMICH.md](LI
 - Das Handbuch (DE/EN mit Screenshots) liegt in `dmtool/backend/app/handbuch_static`, in der App unter
   `/handbuch/` (Knopf „?“ aus `shared_static/nav.js`, springt zum Kapitel des aktuellen Teils). Die
   Website (Repo `wyrmdesk-webseite`) holt es per `sh tools/sync-handbuch.sh` und liefert es unter
-  `/handbuch/` aus. Kapitel-Anker (`kampagnenbuch`/`campaign-book`, `tracker`, `karte`/`map`) nicht
+  `/handbuch/` aus. Die Screenshots (DE/EN, auch auf der Website) baut `tools/handbuch-bilder.py`
+  neu: Demo-Kampagne in leeren Testinstanzen, Aufnahme mit Edge; nach Stiländerungen laufen lassen und
+  die Bilder ansehen. Kapitel-Anker (`kampagnenbuch`/`campaign-book`, `tracker`, `karte`/`map`) nicht
   umbenennen, ohne `nav.js` anzupassen.
 - Trennung Charakterblatt (`max_hp`/`ac`/`notes`/`stat_block`, mit `updated_at`-Versionsprüfung) vs.
   Spielzustand (`current_hp`/`temp_hp`/`play_state`, ändert sich während des Spiels) ist Absicht, nicht

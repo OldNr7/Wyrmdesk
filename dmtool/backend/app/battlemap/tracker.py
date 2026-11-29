@@ -62,7 +62,10 @@ async def _fetch() -> dict:
                 "current_combatant_id": None, "combatants": []}
     combatants = [
         {
-            "id": c["id"], "name": c["name"], "kind": c["kind"], "current_hp": c["current_hp"],
+            "id": c["id"], "name": c["name"], "kind": c["kind"],
+            # The Kampagnenbuch's character behind a party member: the same in every encounter.
+            "character_id": c.get("ref_id") if c.get("source") == "roster" else None,
+            "current_hp": c["current_hp"],
             "max_hp": c["max_hp"], "temp_hp": c.get("temp_hp", 0), "ac": c.get("ac"),
             "initiative": c.get("initiative"), "initiative_bonus": c.get("initiative_bonus"),
             "status_effects": c.get("status_effects") or [],

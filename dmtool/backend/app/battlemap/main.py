@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .. import internal
-from . import kb, live, spells, tracker, vision
+from . import kb, links, live, spells, tracker, vision
 from .common import APP_DIR, setup_common
 from .db import (
     BEAMER_IMG_DIR, IMAGE_EXTS, MAP_DIR, TOKEN_DIR, current_campaign, get_conn, get_settings, row_to_dict,
@@ -625,11 +625,12 @@ async def clear_templates(scene_id: int):
 async def create_token(scene_id: int, body: TokenIn):
     with get_conn() as conn:
         _scene_or_404(conn, scene_id)
+        link = links.link_fields(conn, body.combatant_id)
         token_id = conn.execute(
-            "INSERT INTO tokens (scene_id, name, x, y, size, color, image, combatant_id, on_player) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tokens (scene_id, name, x, y, size, color, image, combatant_id, on_player, character_id, "
+            "encounter_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (scene_id, body.name, body.x, body.y, body.size, body.color, body.image,
-             body.combatant_id, int(body.on_player)),
+             body.combatant_id, int(body.on_player), link["character_id"], link["encounter_id"]),
         ).lastrowid
         token = row_to_dict(conn.execute("SELECT * FROM tokens WHERE id = ?", (token_id,)).fetchone())
     await live.notify(scene_id=scene_id)
@@ -638,8 +639,10 @@ async def create_token(scene_id: int, body: TokenIn):
 
 @app.post("/api/scenes/{scene_id}/tokens/from-tracker")
 async def tokens_from_tracker(scene_id: int):
-    """One token per combatant in the tracker's displayed encounter that has none here yet."""
+    """One token per combatant in the tracker's displayed encounter that has none here yet. The party's
+    tokens from an earlier encounter are taken over where they stand."""
     with get_conn() as conn:
+        links.follow_encounter(conn)
         scene = _scene_or_404(conn, scene_id)
         linked = {t["combatant_id"] for t in scene["tokens"]}
         missing = [c for c in tracker.state["combatants"] if c["id"] not in linked]
@@ -651,11 +654,12 @@ async def tokens_from_tracker(scene_id: int):
             x = scene["grid_ox"] + (math.floor((scene["view_x"] - scene["grid_ox"]) / g) + col + 0.5) * g
             y = scene["grid_oy"] + (math.floor((scene["view_y"] - scene["grid_oy"]) / g) + row + 0.5) * g
             conn.execute(
-                "INSERT INTO tokens (scene_id, name, x, y, color, image, combatant_id, on_player) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO tokens (scene_id, name, x, y, color, image, combatant_id, on_player, character_id, "
+                "encounter_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (scene_id, c["name"], x, y, "#2e86c1" if c["kind"] == "pc" else "#c0392b", c["avatar"], c["id"],
                  # PCs usually stand on the table as miniatures.
-                 0 if c["kind"] == "pc" else 1),
+                 0 if c["kind"] == "pc" else 1, c.get("character_id") if c["kind"] == "pc" else None,
+                 None if c["kind"] == "pc" else tracker.state["encounter_id"]),
             )
     await live.notify(scene_id=scene_id)
     return {"added": len(missing)}
@@ -668,6 +672,19 @@ async def clear_tokens(scene_id: int):
         _scene_or_404(conn, scene_id)
         removed = conn.execute("DELETE FROM tokens WHERE scene_id = ?", (scene_id,)).rowcount
     await update_vision(scene_id)
+    await live.notify(scene_id=scene_id)
+    return {"removed": removed}
+
+
+@app.delete("/api/scenes/{scene_id}/tokens/encounter")
+async def clear_encounter_tokens(scene_id: int):
+    """After a fight: the monsters of the encounter the tracker shows go, the party and the fights set
+    up for later stay."""
+    encounter_id = _tracker_encounter_id()
+    with get_conn() as conn:
+        _scene_or_404(conn, scene_id)
+        removed = conn.execute("DELETE FROM tokens WHERE scene_id = ? AND encounter_id = ?",
+                               (scene_id, encounter_id)).rowcount
     await live.notify(scene_id=scene_id)
     return {"removed": removed}
 
@@ -685,6 +702,8 @@ async def patch_token(token_id: int, body: TokenPatch):
         # Linked to someone else: the token keeps its sight only if that is a player character too.
         if "combatant_id" in fields and row["vision"] and "vision" not in fields and not _is_player(combatant_id):
             fields["vision"] = False
+        if "combatant_id" in fields:
+            fields.update(links.link_fields(conn, combatant_id))
         for key, value in fields.items():
             if key in ("on_player", "vision"):
                 value = int(value)

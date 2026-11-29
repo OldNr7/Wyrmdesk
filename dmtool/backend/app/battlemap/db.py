@@ -63,6 +63,8 @@ MIGRATIONS = {
     ],
     "tokens": [
         ("vision", "INTEGER NOT NULL DEFAULT 0"),
+        ("character_id", "INTEGER"),
+        ("encounter_id", "INTEGER"),
     ],
 }
 

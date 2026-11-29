@@ -6,6 +6,19 @@ gebaut. Ergebnis: `dist\packages\Wyrmdesk-Setup-<Version>.exe`, ein Installer oh
 
 ## Stand (bitte nachführen)
 
+**29.11.2026, Version 0.4.0** (Tag `v0.4.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
+`wyrmdesk.spec` und den Requirements:
+
+1. ✅ `build-windows.bat` baut `dist\packages\Wyrmdesk-Setup-0.4.0.exe` (27 MB), ProductVersion „0.4.0“.
+   Das neue Modul `battlemap/links.py` ist im Build (normaler Import, kein `hiddenimports` nötig).
+2. ✅ Die Neuerungen vorher in der App aus dem Quellcode (`launcher.py`) mit echten Daten getestet:
+   Spielertokens bleiben beim Encounter-Wechsel stehen, vorbereitete Kämpfe, „Tokens dieses Kampfes entfernen“.
+3. ✅ Installer von Hand getestet: Installation über 0.3.0, alles in Ordnung.
+
+Aus PowerShell heraus `build-windows.bat` mit vollem Pfad aufrufen
+(`cmd /c "cd /d …\dmtool\desktop && call .venv\Scripts\activate.bat && call …\build-windows.bat"`),
+sonst findet `cmd` die Datei nicht.
+
 **28.11.2026, Version 0.3.0** (Tag `v0.3.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
 `wyrmdesk.spec` und den Requirements:
 

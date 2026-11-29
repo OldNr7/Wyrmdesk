@@ -48,7 +48,12 @@ CREATE TABLE IF NOT EXISTS tokens (
     -- Off for creatures standing on the table as a miniature.
     on_player INTEGER NOT NULL DEFAULT 1,
     -- Player token that sees: line of sight is computed from here (switched on per token, off by default).
-    vision INTEGER NOT NULL DEFAULT 0
+    vision INTEGER NOT NULL DEFAULT 0,
+    -- Party member: the Kampagnenbuch's character, so the token follows it from encounter to encounter.
+    character_id INTEGER,
+    -- Monster: the encounter it belongs to. Prepared on the map, it stays off the beamer until the
+    -- tracker shows that encounter.
+    encounter_id INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_tokens_scene ON tokens(scene_id);

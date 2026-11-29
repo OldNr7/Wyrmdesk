@@ -308,7 +308,8 @@ export function drawGrid(ctx, scene, lineWidth, color) {
 
 // ---------- tokens ----------
 
-// opts: { current, dead, selected, ghost (hidden on beamer, DM only), label, pxPerUnit, onLoad }
+// opts: { current, dead, selected, ghost (hidden on beamer, DM only), prepared (a fight set up for
+// later, DM only), label, pxPerUnit, onLoad }
 const TOKEN_ROTATION = -Math.PI / 2;
 
 export function drawToken(ctx, t, gridSize, opts = {}) {
@@ -369,6 +370,16 @@ export function drawToken(ctx, t, gridSize, opts = {}) {
     ctx.moveTo(t.x + d, t.y - d);
     ctx.lineTo(t.x - d, t.y + d);
     ctx.stroke();
+  }
+
+  if (opts.prepared) {
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, r * 0.96, 0, Math.PI * 2);
+    ctx.lineWidth = 2.5 / px;
+    ctx.setLineDash([4 / px, 4 / px]);
+    ctx.strokeStyle = "#e8c15a";
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   if (opts.selected) {

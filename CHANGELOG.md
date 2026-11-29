@@ -12,6 +12,18 @@ Neue Einträge kommen laufend unter „Unveröffentlicht“; beim Release bekomm
 
 ## Unveröffentlicht
 
+## 0.4.0 – Mehrere Kämpfe auf einer Karte
+
+- **Karte:** Die Tokens der Gruppe bleiben stehen, wenn im Tracker ein anderer Encounter läuft. Sie gehören
+  zum Charakter, nicht mehr zum Kämpfer eines einzelnen Encounters; „Tokens aus Tracker-Encounter“ holt
+  danach nur noch die neuen Monster dazu.
+- **Karte:** Mehrere Kämpfe auf einer Karte vorbereiten. Monster-Tokens gehören zu ihrem Encounter: Solange
+  der Tracker einen anderen zeigt, sind sie auf dem Beamer unsichtbar und für dich blass mit gestricheltem
+  Rand (in der Liste mit ⏳ und dem Namen des Encounters). Kommt ihr Encounter dran, erscheinen sie.
+  „Tokens dieses Kampfes entfernen“ räumt nach dem Kampf nur dessen Monster weg.
+- **Karte, Fehlerbehebung:** Kam man zurück zur Karte, nachdem das Fenster minimiert oder ganz schmal war,
+  blieb die Karte schwarz (Ausschnitt mit Zoom 0 gemerkt). Jetzt wird sie in diesem Fall neu eingepasst.
+
 ## 0.3.0 – Titelbild, Notizen auf der Karte, Kopfzeile
 
 - **Karte:** Notizen direkt auf der Karte, nur für die Spielleitung: Werkzeug „Notiz“ (K), einklappbar,

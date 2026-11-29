@@ -117,7 +117,7 @@ const VIEW_KEY = "map.view";
 let lastView = null;
 try { lastView = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null"); } catch { /* private mode */ }
 window.addEventListener("pagehide", () => {
-  if (!scene) return;
+  if (!scene || !(cam.scale > 0)) return;
   try {
     sessionStorage.setItem(VIEW_KEY, JSON.stringify({ scene: scene.id, cam: { x: cam.x, y: cam.y, scale: cam.scale } }));
   } catch { /* private mode */ }
@@ -134,7 +134,9 @@ function setScene(s, fit) {
   fog.update(scene);
   compactFog();
   if (sightActive()) sightDim.update(scene, scene.vision_polys.map((p) => p.points));
-  if (lastView && lastView.scene === s.id && !previous) Object.assign(cam, lastView.cam);
+  // A view kept while the window had no size (hidden, minimised) has zoom 0: fit the map instead.
+  const kept = lastView && lastView.scene === s.id && !previous && lastView.cam.scale > 0 ? lastView.cam : null;
+  if (kept) Object.assign(cam, kept);
   else if (fit || !previous || previous.id !== s.id || previous.map_url !== s.map_url) fitCamera();
   lastView = null;
   if (selectedTokenId && !scene.tokens.some((t) => t.id === selectedTokenId)) selectedTokenId = null;
@@ -229,7 +231,19 @@ function tokenAt(p) {
 
 // ---------- rendering ----------
 
+// A monster of another encounter than the tracker's: set up for later, off the beamer (links.py).
+const isPrepared = (t) => t.encounter_id != null && t.encounter_id !== trackerState.encounter_id;
+
+function encounterName(id) {
+  for (const camp of trackerEncounters || []) {
+    const e = camp.encounters.find((e) => e.id === id);
+    if (e) return e.name;
+  }
+  return `Encounter ${id}`;
+}
+
 function trackerStatus(t) {
+  if (isPrepared(t)) return { prepared: true };
   if (t.combatant_id == null) return {};
   const c = trackerState.combatants.find((c) => c.id === t.combatant_id);
   if (!c) return {};
@@ -256,7 +270,8 @@ function render() {
     const st = trackerStatus(t);
     drawToken(ctx, t, scene.grid_size, {
       current: st.current, dead: st.dead, selected: t.id === selectedTokenId,
-      ghost: !t.on_player || st.hidden, label: t.name, pxPerUnit: s, onLoad: () => (dirty = true),
+      ghost: !t.on_player || st.hidden || st.prepared, prepared: st.prepared,
+      label: t.name, pxPerUnit: s, onLoad: () => (dirty = true),
     });
   }
 
@@ -1231,6 +1246,9 @@ function selectToken(id) {
 function renderTokens() {
   const ul = $("token-list");
   ul.innerHTML = "";
+  // .wide sets display, which would override the hidden attribute.
+  $("btn-tokens-clear-encounter").style.display =
+    scene && scene.tokens.some((tok) => tok.encounter_id != null && tok.encounter_id === trackerState.encounter_id) ? "" : "none";
   if (!scene) return;
   for (const tok of scene.tokens) {
     const st = trackerStatus(tok);
@@ -1241,9 +1259,12 @@ function renderTokens() {
     li.innerHTML = `<span class="dot"></span><span class="name"></span><span class="muted small"></span>`;
     li.querySelector(".dot").style.background = tok.color;
     li.querySelector(".name").textContent = tok.name;
-    li.querySelector(".small").textContent = [tok.vision ? "👁" : "", !tok.on_player ? t("Miniatur") : st.hidden ? t("versteckt") : ""]
-      .filter(Boolean).join(" ");
-    if (tok.vision) li.querySelector(".small").title = t("Sicht an");
+    li.querySelector(".small").textContent = st.prepared
+      ? `⏳ ${encounterName(tok.encounter_id)}`
+      : [tok.vision ? "👁" : "", !tok.on_player ? t("Miniatur") : st.hidden ? t("versteckt") : ""].filter(Boolean).join(" ");
+    if (st.prepared) li.querySelector(".small").title = t("Vorbereitet für diesen Encounter, auf dem Beamer erst, wenn er läuft");
+    else if (tok.vision) li.querySelector(".small").title = t("Sicht an");
+    li.classList.toggle("prepared", !!st.prepared);
     li.addEventListener("click", () => {
       selectToken(tok.id);
       cam.x = tok.x;
@@ -1335,6 +1356,13 @@ $("tok-delete").addEventListener("click", async () => {
 $("btn-tokens-from-tracker").addEventListener("click", async () => {
   const res = await api("POST", `api/scenes/${scene.id}/tokens/from-tracker`);
   if (res.added === 0) alert(t("Alle Kämpfer des Tracker-Encounters haben schon einen Token."));
+});
+$("btn-tokens-clear-encounter").addEventListener("click", async () => {
+  if (!scene || trackerState.encounter_id == null) return;
+  if (!confirm(t("Die Monster-Tokens von „{name}“ entfernen? Die Gruppe und vorbereitete Kämpfe bleiben.",
+    { name: trackerState.encounter }))) return;
+  selectedTokenId = null;
+  await api("DELETE", `api/scenes/${scene.id}/tokens/encounter`);
 });
 $("btn-tokens-clear").addEventListener("click", async () => {
   if (!scene || !confirm(t("Alle Tokens dieser Szene entfernen?"))) return;
@@ -1480,6 +1508,7 @@ async function loadTrackerEncounters() {
     encountersLoading = false;
   }
   renderEncounterSelect();
+  renderTokens();  // prepared tokens are listed with their encounter's name
 }
 
 function renderEncounterSelect() {

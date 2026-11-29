@@ -185,9 +185,11 @@ def instantiate(conn, data: dict, name: str, with_characters: bool, reset: bool)
             row.update(fog_ops="[]", vision_polys="[]")
         sid = _insert(conn, "scenes", row, cols)
         for t in tokens:
-            if t.get("combatant_id") in left_out:
+            if t.get("combatant_id") in left_out or (t.get("character_id") is not None and t["character_id"] not in char_ids):
                 continue
-            _insert(conn, "tokens", {**t, "scene_id": sid, "combatant_id": combatant_ids.get(t.get("combatant_id"))}, cols)
+            _insert(conn, "tokens", {**t, "scene_id": sid, "combatant_id": combatant_ids.get(t.get("combatant_id")),
+                                     "character_id": char_ids.get(t.get("character_id")),
+                                     "encounter_id": encounter_ids.get(t.get("encounter_id"))}, cols)
     return cid
 
 

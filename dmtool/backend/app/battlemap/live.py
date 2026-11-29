@@ -8,7 +8,7 @@ import os
 
 from fastapi import WebSocket
 
-from . import tracker, vision
+from . import links, tracker, vision
 from .db import current_campaign, get_conn, get_settings, row_to_dict
 
 # The Kampagnenbuch's handout display, laid over the map by the beamer browser itself.
@@ -69,7 +69,7 @@ def player_payload(conn) -> dict:
         sight = [p["points"] for p in scene["vision_polys"]] if scene["vision_enabled"] else []
         tokens = []
         for t in scene["tokens"]:
-            if not t["on_player"]:
+            if not t["on_player"] or links.prepared(t):
                 continue
             status = tracker.combatant_status(t["combatant_id"])
             # Lurking monsters stay off the table until the DM reveals them in the tracker.
@@ -136,5 +136,11 @@ async def notify(scene_id: int | None = None, settings: bool = False, scenes: bo
 
 
 async def notify_tracker() -> None:
+    # Another encounter shown: the party's tokens go with it (links.py).
+    with get_conn() as conn:
+        changed = links.follow_encounter(conn)
+        scenes = [s for s in (scene_detail(conn, sid) for sid in changed) if s is not None]
     await _send_all(dm_sockets, {"type": "tracker", "tracker": tracker.state})
+    for scene in scenes:
+        await _send_all(dm_sockets, {"type": "scene", "scene": scene})
     await push_player()

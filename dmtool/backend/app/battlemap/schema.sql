@@ -14,13 +14,15 @@ CREATE TABLE IF NOT EXISTS scenes (
     fog_ops TEXT NOT NULL DEFAULT '[]',
     -- Older fog ops flattened into a mask image in the maps folder; fog_ops apply on top of it.
     fog_base TEXT,
-    -- Named polygons (rooms) that can be revealed with one click or Stream Deck button.
+    -- Named polygons (rooms) that can be revealed with one click or Stream Deck button; from Wyrmforge
+    -- also with outdoor (weather and daylight reach in) and darkness (the room's own, or null).
     areas TEXT NOT NULL DEFAULT '[]',
     -- Player viewport: centre in map pixels plus zoom on top of the 1-inch-per-cell scale.
     view_x REAL NOT NULL DEFAULT 0,
     view_y REAL NOT NULL DEFAULT 0,
     view_zoom REAL NOT NULL DEFAULT 1,
-    -- Wall segments {id, a, b, kind: wall|door, open}; closed doors and walls block sight.
+    -- Wall segments {id, a, b, kind: wall|door|secret|window, open, side}; walls and closed doors (also
+    -- secret ones, drawn as wall) block sight, windows don't; side ±1: blocks from one side only (vision.py).
     walls TEXT NOT NULL DEFAULT '[]',
     vision_enabled INTEGER NOT NULL DEFAULT 0,
     -- Current visibility polygons, one per vision token, recomputed whenever they can change.
@@ -28,6 +30,20 @@ CREATE TABLE IF NOT EXISTS scenes (
     -- Spell areas {id, shape: cone|circle|square|line, x, y, size, width, angle, on_player}.
     -- Sizes in feet; (x, y) is the cone tip, the line start or the circle/square centre.
     templates TEXT NOT NULL DEFAULT '[]',
+    -- Battlemaps from Wyrmforge (wyrmforge field of the .uvtt): lights {id, x, y, bright, dim (feet),
+    -- color, intensity, effect, on, obj}; lighting {darkness, indoorDarkness, tint, baked};
+    -- weather {fog, fogColor, rain, snow, windFrom, wind, baked}; hidden_objects {id, name, x, y, w, h, rotation,
+    -- image (file in the maps folder), iw, ih (its size), revealed}: left out of the map picture (traps), shown
+    -- to the DM, on the beamer only once revealed; links {id, kind, x, y, to_floor, to_scene, tx, ty} stairs to another
+    -- floor. building groups the floors of one map (floor_index 0 = lowest).
+    lights TEXT NOT NULL DEFAULT '[]',
+    lighting TEXT NOT NULL DEFAULT '{}',
+    weather TEXT NOT NULL DEFAULT '{}',
+    hidden_objects TEXT NOT NULL DEFAULT '[]',
+    links TEXT NOT NULL DEFAULT '[]',
+    building TEXT,
+    floor_index INTEGER,
+    floor_name TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
     -- The campaign the scene belongs to (campaigns.id); NULL: not assigned yet, shown in every one.
     campaign_id INTEGER,
@@ -53,7 +69,9 @@ CREATE TABLE IF NOT EXISTS tokens (
     character_id INTEGER,
     -- Monster: the encounter it belongs to. Prepared on the map, it stays off the beamer until the
     -- tracker shows that encounter.
-    encounter_id INTEGER
+    encounter_id INTEGER,
+    -- Darkvision in feet; NULL: as the character sheet says (senses, e.g. "Dunkelsicht 18 m").
+    darkvision INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_tokens_scene ON tokens(scene_id);

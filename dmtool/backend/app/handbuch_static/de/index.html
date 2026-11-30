@@ -39,6 +39,7 @@
             <li><a href="#karte-szenen">Szenen</a></li>
             <li><a href="#karte-nebel">Nebel des Krieges</a></li>
             <li><a href="#karte-sicht">Wände, Türen, Sicht</a></li>
+            <li><a href="#karte-wyrmforge">Karten aus Wyrmforge</a></li>
             <li><a href="#karte-tokens">Tokens</a></li>
             <li><a href="#karte-tracker">Kampf auf der Karte</a></li>
             <li><a href="#karte-beamer">Beamer</a></li>
@@ -222,7 +223,7 @@
         <p>Eine Szene ist eine Karte. Du legst sie an mit</p>
         <ul>
           <li><b>+ Neue Szene aus Bild</b>: ein beliebiges Kartenbild. Das Raster stellst du unter <b>⚙ Einrichtung → Raster</b> ein oder misst es mit 📏 auf der Karte.</li>
-          <li><b>+ Szene aus Dungeondraft (.dd2vtt)</b>: Karte, Raster, Wände und Türen kommen fertig mit (Dungeondraft: Datei → Exportieren → Universal VTT).</li>
+          <li><b>+ Szene aus Wyrmforge oder Dungeondraft (.uvtt, .zip)</b>: Karte, Raster, Wände und Türen kommen fertig mit (Dungeondraft: Datei → Exportieren → Universal VTT). Karten aus Wyrmforge bringen noch mehr mit, siehe <a href="#karte-wyrmforge">Karten aus Wyrmforge</a>.</li>
         </ul>
         <p>Szenen gehören zur gewählten Kampagne. <b>Diese Szene auf Beamer zeigen</b> (in der Einrichtung) schickt sie auf den Beamer.</p>
 
@@ -239,6 +240,18 @@
           <a href="img/map-sight.webp"><img src="img/map-sight.webp" alt="Karte mit eingeblendeten Wänden in Orange und Türen" loading="lazy" /></a>
           <figcaption>Wände (orange) und Türen. Zwei Türen stehen offen.</figcaption>
         </figure>
+
+        <h3 id="karte-wyrmforge">Karten aus Wyrmforge</h3>
+        <p>Wyrmforge ist der Battlemap-Editor zu Wyrmdesk. Exportiere die Karte dort als Universal VTT, ohne „Licht ins Bild einbacken“ und „Wetter ins Bild einbacken“, und importiere sie hier unter <b>Szenen</b>. Hat die Karte mehrere Stockwerke, entsteht ein ZIP; jedes Stockwerk wird eine eigene Szene.</p>
+        <ul>
+          <li><b>Wandarten:</b> Geheimtüren sind für die Spieler eine Wand; du siehst sie violett und öffnest sie wie eine Tür. Fenster lassen die Sicht durch. Einseitige Wände (Klippenkanten) halten die Sicht nur von einer Seite auf, kurze Striche zeigen welche.</li>
+          <li><b>Räume</b> werden zu Bereichen, die du mit einem Klick aufdeckst.</li>
+          <li><b>Licht:</b> Fackeln und Kerzen leuchten auf dem Beamer mit Schatten und flackern. Unter <b>Sicht → Licht</b> stellst du ein, wie dunkel es draußen (Tageszeit) und drinnen ist, und schaltest eine Vorschau wie am Beamer ein. Ein Klick mit dem Auswahl-Werkzeug auf ein Licht löscht es oder zündet es wieder an.</li>
+          <li><b>Dunkelsicht:</b> Ein Spieler-Token mit Sicht sieht im Dunkeln in Reichweite grau. Die Reichweite steht im Charakterblatt unter Sinne („Dunkelsicht 18 m“) oder du trägst sie beim Token ein.</li>
+          <li><b>Wetter:</b> Unter <b>Sicht → Wetter</b> stellst du Nebel, Regen, Schnee und Wind ein, für jede Szene. Räume, die drinnen liegen, bleiben trocken. <b>⚡ Blitz</b> lässt den Beamer kurz aufleuchten (Stream Deck: <code>/map/api/remote/lightning</code>).</li>
+          <li><b>Stockwerke:</b> Die Stockwerke eines Gebäudes stehen in der Szenenliste zusammen. Treppen, Leitern und Falltüren zeigen ↑ oder ↓ und ihr Ziel. Ein Klick darauf bringt die Tokens an der Treppe aufs andere Stockwerk; zeigt der Beamer das Stockwerk, folgt er mit demselben Ausschnitt.</li>
+          <li><b>Versteckte Objekte</b> wie Fallen fehlen im Kartenbild. Du siehst sie blass, als gestricheltes rotes Feld mit durchgestrichenem Auge. Ein Klick mit dem Auswahl-Werkzeug auf das Auge an der Ecke deckt das Objekt für die Spieler auf (grün), ein zweiter verdeckt es wieder.</li>
+        </ul>
 
         <h3 id="karte-tokens">Tokens</h3>
         <p><b>Tokens aus Tracker-Encounter</b> setzt für jeden Kämpfer des laufenden Encounters einen Token auf die Karte, mit Porträt. Ein ausgewählter Token hat Name, Größe, Farbe, Bild und eine Verknüpfung zum Tracker. <b>Auf Beamer zeigen</b> ausgeschaltet bedeutet: Auf dem Tisch steht eine echte Miniatur, der Beamer zeigt den Token nicht.</p>

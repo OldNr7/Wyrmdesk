@@ -420,6 +420,9 @@ header button.toggle.on { background: var(--warn); border-color: var(--warn); co
   font-family: var(--font-head); font-size: 12px; color: var(--muted); background: transparent;
 }
 #scene-list li.scene-group-head:first-child { margin-top: 0; border-top: none; }
+/* The floors of a building from Wyrmforge, top floor first, under the building's name. */
+#scene-list li.building-head { cursor: default; color: var(--muted); font-size: 12px; padding: 6px 6px 2px; background: transparent; }
+#scene-list li.floor { margin-left: 14px; }
 
 /* ---------- notes on the map (DM only) ---------- */
 

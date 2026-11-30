@@ -56,6 +56,9 @@ Betrieb (URLs, Start/Stop, Backups, lokale vs. Server-Instanz): [LIESMICH.md](LI
   für die Platzhalter-Portraits pro Klasse (`shared_static/class-portraits`, beim Charakter-Import gesetzt)
   und das Logo (`shared_static/brand`, erzeugt von `logo/build.py` im Website-Repo; `wyrmdesk.ico` der
   Desktop-App liegt in `dmtool/desktop`).
+- `battlemap/shared_static/light.js` und `weather.js` (Licht und Wetter auf dem Beamer) sind Kopien aus dem
+  Battlemap-Editor Wyrmforge (eigenes Repo, `backend/app/static/`). Geändert wird dort, dann hierher kopiert,
+  damit Editor und Spieltisch gleich aussehen.
 - UI-Texte: Deutsch steht im Code und ist selbst der Schlüssel, `t("Gespeichert.")` bzw.
   `t("Stufe {n} erreicht.", { n })`, gezählte Wörter mit `tn(n, "{n} Fertigkeit", "{n} Fertigkeiten")`
   (`shared_static/i18n.js`, Python `i18n.py`). Statisches HTML braucht kein Markup. Englisch in

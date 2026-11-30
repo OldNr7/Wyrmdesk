@@ -16,11 +16,25 @@ RAY_BATCH = 256
 
 
 def blocking_segments(walls: list[dict]) -> list[tuple]:
+    """(ax, ay, bx, by, side) of everything that can stop sight.
+
+    Kinds as in Wyrmforge: wall, door and secret (a door drawn as wall) block while closed, a window
+    never. side 1 / -1: a one-sided wall (a cliff edge) blocks only what looks at it from the left (1)
+    or right (-1) of a -> b in map coordinates; 0 or missing: both sides.
+    """
     return [
-        (w["a"][0], w["a"][1], w["b"][0], w["b"][1])
+        (w["a"][0], w["a"][1], w["b"][0], w["b"][1], w.get("side") or 0)
         for w in walls
-        if w["kind"] == "wall" or (w["kind"] == "door" and not w.get("open"))
+        if w["kind"] == "wall" or (w["kind"] in ("door", "secret") and not w.get("open"))
     ]
+
+
+def _blocks_from(seg: tuple, ox: float, oy: float) -> bool:
+    ax, ay, bx, by, side = seg
+    if not side:
+        return True
+    c = (bx - ax) * (oy - ay) - (by - ay) * (ox - ax)
+    return c != 0 and (c > 0) == (side > 0)
 
 
 def visibility_polygon(origin: tuple[float, float], segments: list[tuple], width: float, height: float,
@@ -28,7 +42,9 @@ def visibility_polygon(origin: tuple[float, float], segments: list[tuple], width
     ox, oy = origin
     # The map border closes the polygon, so every ray hits something.
     border = [(0, 0, width, 0), (width, 0, width, height), (width, height, 0, height), (0, height, 0, 0)]
-    segs = np.array(segments + border, dtype=np.float64)
+    # One-sided walls only count when seen from their blocking side.
+    seen = [s[:4] for s in segments if len(s) < 5 or _blocks_from(s, ox, oy)]
+    segs = np.array(seen + border, dtype=np.float64)
     ax, ay, bx, by = segs[:, 0], segs[:, 1], segs[:, 2], segs[:, 3]
     sx, sy = bx - ax, by - ay
     qx, qy = ax - ox, ay - oy

@@ -1,4 +1,6 @@
-import { FogMask, SightDim, connectSocket, drawGrid, drawMap, drawTemplate, drawToken, feetToPx, templatePath } from "./shared/scene.js";
+import { FogMask, SightDim, connectSocket, drawGrid, drawMap, drawTemplate, drawToken, feetToPx, loadImage, templatePath } from "./shared/scene.js";
+import { Lighting, animated } from "./shared/light.js";
+import { Weather } from "./shared/weather.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("map");
@@ -27,6 +29,13 @@ const sightDim = new SightDim();
 let dirty = true;
 let showWalls = false;
 try { showWalls = localStorage.getItem("battlemap.showWalls") === "1"; } catch {}
+// Light of maps from Wyrmforge: preview as on the beamer (per browser).
+const lighting = new Lighting();
+let lightPreview = false;
+try { lightPreview = localStorage.getItem("battlemap.lightPreview") === "1"; } catch {}
+const weather = new Weather();
+let weatherPreview = false;
+try { weatherPreview = localStorage.getItem("battlemap.weatherPreview") === "1"; } catch {}
 
 // In-progress gesture (drag, brush stroke, polygon).
 let gesture = null;
@@ -265,6 +274,27 @@ function render() {
 
   drawMap(ctx, scene, () => (dirty = true));
   drawGrid(ctx, scene, px, scene.show_grid ? "rgba(255,255,255,0.45)" : "rgba(255,255,255,0.18)");
+  // Hidden objects' pictures: faint while hidden (only you see them), full once revealed.
+  for (const o of scene.hidden_objects || []) {
+    const img = o.image ? loadImage(`/maps/${o.image}`, () => (dirty = true)) : null;
+    if (!img) continue;
+    ctx.save();
+    ctx.globalAlpha = o.revealed ? 1 : 0.4;
+    ctx.drawImage(img, o.x - o.iw / 2, o.y - o.ih / 2, o.iw, o.ih);
+    ctx.restore();
+  }
+  if (scene.weather_live && weatherPreview) {
+    weather.draw(ctx, { width: scene.map_w, height: scene.map_h, cell: scene.grid_size, weather: scene.weather_live,
+      time: performance.now() / 1000, shelter: scene.weather_live.shelter });
+  }
+  if (scene.light && lightPreview) {
+    const l = scene.light;
+    lighting.draw(ctx, {
+      width: scene.map_w, height: scene.map_h, walls: l.walls, lights: l.lights, feetPx: scene.grid_size / 5,
+      darkness: l.darkness, indoorDarkness: l.indoorDarkness, tint: l.tint, areas: l.areas, viewers: l.viewers,
+      time: performance.now() / 1000, blurPx: scene.grid_size * 0.08 * s,
+    });
+  }
 
   for (const t of scene.tokens) {
     const st = trackerStatus(t);
@@ -278,6 +308,7 @@ function render() {
   if (sightActive()) sightDim.draw(ctx, scene, 0.25);
   if (scene.fog_enabled) fog.draw(ctx, scene, 0.5);
   if (wallsVisible()) drawWalls(px);
+  if (lightsVisible()) drawLightMarks(px);
   // Spell areas above the fog, so the DM can always grab them; faint when kept off the beamer.
   for (const t of scene.templates) {
     ctx.save();
@@ -291,6 +322,8 @@ function render() {
   }
   drawTurnNumbers();
   drawSightBadges();
+  drawHiddenObjects(px);
+  drawLinks(px);
 
   // Areas with their Stream Deck numbers.
   scene.areas.forEach((a, i) => {
@@ -358,19 +391,51 @@ function drawWalls(px) {
     ctx.lineTo(w.b[0], w.b[1]);
   }
   ctx.stroke();
+  // Windows (from Wyrmforge): sight and light pass, only walking is stopped.
+  ctx.beginPath();
   for (const w of scene.walls) {
-    if (w.kind !== "door") continue;
+    if (w.kind !== "window") continue;
+    ctx.moveTo(w.a[0], w.a[1]);
+    ctx.lineTo(w.b[0], w.b[1]);
+  }
+  ctx.setLineDash([4 * px, 4 * px]);
+  ctx.strokeStyle = "#a5f3fc";
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // One-sided walls (cliff edges): short ticks on the side they block from.
+  ctx.lineWidth = 2 * px;
+  ctx.strokeStyle = "#e67e22";
+  ctx.beginPath();
+  for (const w of scene.walls) {
+    if (!w.side) continue;
+    const dx = w.b[0] - w.a[0], dy = w.b[1] - w.a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    // Side 1 blocks from where cross(b - a, p - a) > 0, i.e. towards (-dy, dx), as in Wyrmforge.
+    const nx = (-dy / len) * w.side * 8 * px, ny = (dx / len) * w.side * 8 * px;
+    const n = Math.max(1, Math.floor(len / (24 * px)));
+    for (let i = 0; i < n; i++) {
+      const f = (i + 0.5) / n;
+      const x = w.a[0] + dx * f, y = w.a[1] + dy * f;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + nx, y + ny);
+    }
+  }
+  ctx.stroke();
+  for (const w of scene.walls) {
+    if (w.kind !== "door" && w.kind !== "secret") continue;
+    // Secret doors look like wall to the players; here purple, to find them.
+    const closed = w.kind === "secret" ? "#8e44ad" : "#3498db";
     ctx.beginPath();
     ctx.moveTo(w.a[0], w.a[1]);
     ctx.lineTo(w.b[0], w.b[1]);
     ctx.lineWidth = 5 * px;
     ctx.setLineDash(w.open ? [6 * px, 6 * px] : []);
-    ctx.strokeStyle = w.open ? "#27ae60" : "#3498db";
+    ctx.strokeStyle = w.open ? "#27ae60" : closed;
     ctx.stroke();
     ctx.setLineDash([]);
     // Handle in the middle: click it with the select tool to open or close.
     const [mx, my] = doorCenter(w);
-    ctx.fillStyle = w.open ? "#27ae60" : "#3498db";
+    ctx.fillStyle = w.open ? "#27ae60" : closed;
     ctx.fillRect(mx - 6 * px, my - 6 * px, 12 * px, 12 * px);
     ctx.strokeStyle = "#fff";
     ctx.lineWidth = 1.5 * px;
@@ -404,11 +469,192 @@ function drawSightBadges() {
   }
 }
 
+// ---------- lights (maps from Wyrmforge) ----------
+
+// Only with dynamic light: a map with the light baked into its picture has nothing to switch.
+function lightsVisible() {
+  return !!(scene && scene.light && scene.lights.length && (lightPreview || wallsVisible()));
+}
+
+// A dot per light: its colour when burning, grey when out; click it with "Auswahl" to switch.
+function drawLightMarks(px) {
+  ctx.save();
+  for (const l of scene.lights) {
+    ctx.beginPath();
+    ctx.arc(l.x, l.y, 7 * px, 0, Math.PI * 2);
+    ctx.fillStyle = l.on === false ? "#555" : l.color || "#ffb35c";
+    ctx.fill();
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = "#000";
+    ctx.stroke();
+    if (l.on === false) {
+      ctx.beginPath();
+      ctx.moveTo(l.x - 5 * px, l.y - 5 * px);
+      ctx.lineTo(l.x + 5 * px, l.y + 5 * px);
+      ctx.strokeStyle = "#ddd";
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function lightAt(p) {
+  if (!lightsVisible()) return null;
+  const tol = 10 / cam.scale;
+  return scene.lights.find((l) => Math.hypot(p[0] - l.x, p[1] - l.y) <= tol) || null;
+}
+
+// ---------- hidden objects (maps from Wyrmforge) ----------
+
+// Traps and the like, left out of the map picture: for the DM a dashed outline with a crossed-out eye
+// and the name, above the fog; green with an open eye once revealed. Click the eye with "Auswahl" to
+// reveal or hide it. The beamer only gets the revealed ones' pictures (live.player_payload).
+// Where the eye sits: at the object's top left corner (turned with it), never right on its centre,
+// where a lantern's light dot is.
+function hiddenEye(o) {
+  const rad = ((o.rotation || 0) * Math.PI) / 180;
+  let dx = (-o.w / 2) * Math.cos(rad) + (o.h / 2) * Math.sin(rad);
+  let dy = (-o.w / 2) * Math.sin(rad) - (o.h / 2) * Math.cos(rad);
+  const d = Math.hypot(dx, dy) || 1;
+  const min = 26 / cam.scale;
+  if (d < min) { dx = (dx / d) * min; dy = (dy / d) * min; }
+  return [o.x + dx, o.y + dy];
+}
+
+function drawHiddenObjects(px) {
+  if (!scene.hidden_objects || !scene.hidden_objects.length) return;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const o of scene.hidden_objects) {
+    ctx.save();
+    ctx.translate(o.x, o.y);
+    ctx.rotate(((o.rotation || 0) * Math.PI) / 180);
+    const color = o.revealed ? "39,174,96" : "224,112,95";
+    ctx.setLineDash([6 * px, 4 * px]);
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = `rgba(${color},0.9)`;
+    ctx.fillStyle = `rgba(${color},${o.revealed ? 0 : 0.12})`;
+    ctx.fillRect(-o.w / 2, -o.h / 2, o.w, o.h);
+    ctx.strokeRect(-o.w / 2, -o.h / 2, o.w, o.h);
+    ctx.restore();
+    // Crossed-out eye in a dark disc.
+    const [x, y] = hiddenEye(o);
+    const r = 10 * px, ex = 6.5 * px, ey = 3.5 * px;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(13,10,8,0.85)";
+    ctx.fill();
+    ctx.lineWidth = 1.5 * px;
+    ctx.strokeStyle = o.revealed ? "#27ae60" : "#e0705f";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - ex, y);
+    ctx.quadraticCurveTo(x, y - ey * 2, x + ex, y);
+    ctx.quadraticCurveTo(x, y + ey * 2, x - ex, y);
+    ctx.moveTo(x + 2 * px, y);
+    ctx.arc(x, y, 2 * px, 0, Math.PI * 2);
+    if (!o.revealed) {
+      ctx.moveTo(x - ex, y + ex);
+      ctx.lineTo(x + ex, y - ex);
+    }
+    ctx.strokeStyle = "#f5efe4";
+    ctx.stroke();
+    if (o.name) {
+      ctx.font = `600 ${11 * px}px system-ui, sans-serif`;
+      const tw = ctx.measureText(o.name).width + 8 * px;
+      ctx.fillStyle = "rgba(13,10,8,0.75)";
+      ctx.fillRect(x - tw / 2, y + r + 2 * px, tw, 15 * px);
+      ctx.fillStyle = o.revealed ? "#9be0b4" : "#f3a39a";
+      ctx.fillText(o.name, x, y + r + 10 * px);
+    }
+  }
+  ctx.restore();
+}
+
+function hiddenAt(p) {
+  if (!scene || !scene.hidden_objects || tool !== "select") return null;
+  const tol = 12 / cam.scale;
+  return scene.hidden_objects.find((o) => { const [x, y] = hiddenEye(o); return Math.hypot(p[0] - x, p[1] - y) <= tol; }) || null;
+}
+
+async function toggleHidden(o) {
+  if (!o.image) {
+    alert(t("Für dieses Objekt fehlt das Bild. Die Karte in Wyrmforge neu exportieren und importieren."));
+    return;
+  }
+  const q = o.revealed ? t("„{name}“ wieder vor den Spielern verbergen?", { name: o.name || "?" })
+    : t("„{name}“ für die Spieler aufdecken?", { name: o.name || "?" });
+  if (confirm(q)) await api("POST", `api/scenes/${scene.id}/hidden/${o.id}/toggle`);
+}
+
+// ---------- stairs between floors (maps from Wyrmforge) ----------
+
+const LINK_KINDS = { stairs: t("Treppe"), ladder: t("Leiter"), trapdoor: t("Falltür"), other: t("Durchgang") };
+
+function floorIndexOf(id) {
+  const s = scenes.find((x) => x.id === id);
+  return s ? s.floor_index ?? 0 : 0;
+}
+
+// A badge per stair: arrow up or down and where it leads; click it with "Auswahl" to go there.
+function drawLinks(px) {
+  if (!scene.links || !scene.links.length || tool !== "select") return;
+  const here = scene.floor_index ?? 0;
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const l of scene.links) {
+    const up = floorIndexOf(l.to_scene) > here;
+    const r = 11 * px;
+    ctx.beginPath();
+    ctx.arc(l.x, l.y, r, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(13,10,8,0.85)";
+    ctx.fill();
+    ctx.lineWidth = 2 * px;
+    ctx.strokeStyle = l.to_scene == null ? "#777" : "#8fd6ff";
+    ctx.stroke();
+    ctx.font = `700 ${15 * px}px system-ui, sans-serif`;
+    ctx.fillStyle = "#8fd6ff";
+    ctx.fillText(up ? "↑" : "↓", l.x, l.y + px);
+    const text = `${LINK_KINDS[l.kind] || LINK_KINDS.other} → ${l.to_name || "?"}`;
+    ctx.font = `600 ${12 * px}px system-ui, sans-serif`;
+    const tw = ctx.measureText(text).width + 8 * px;
+    ctx.fillStyle = "rgba(13,10,8,0.75)";
+    ctx.fillRect(l.x - tw / 2, l.y + r + 2 * px, tw, 17 * px);
+    ctx.fillStyle = "#cfeaff";
+    ctx.fillText(text, l.x, l.y + r + 11 * px);
+  }
+  ctx.restore();
+}
+
+function linkAt(p) {
+  if (!scene || !scene.links || tool !== "select") return null;
+  const tol = 12 / cam.scale;
+  return scene.links.find((l) => Math.hypot(p[0] - l.x, p[1] - l.y) <= tol) || null;
+}
+
+// Tokens at the stair go to the other floor; the DM view (and the beamer, if it shows this floor) follow.
+async function goLink(l) {
+  if (l.to_scene == null) { alert(t("Das Stockwerk, zu dem dieser Übergang führt, gibt es nicht mehr.")); return; }
+  const reach = 1.5 * scene.grid_size;
+  const n = scene.tokens.filter((tk) => Math.hypot(tk.x - l.x, tk.y - l.y) <= reach).length;
+  const what = `${LINK_KINDS[l.kind] || LINK_KINDS.other} → ${l.to_name || "?"}`;
+  const ask = n
+    ? tn(n, "{what}: {n} Token an der Treppe geht mit, der Beamer folgt, wenn er dieses Stockwerk zeigt. Weiter?",
+      "{what}: {n} Tokens an der Treppe gehen mit, der Beamer folgt, wenn er dieses Stockwerk zeigt. Weiter?", { what })
+    : t("{what}: das andere Stockwerk öffnen? (Keine Tokens an der Treppe.)", { what });
+  if (!confirm(ask)) return;
+  const res = await api("POST", `api/scenes/${scene.id}/links/${l.id}/go`);
+  await openScene(res.scene_id);
+}
+
 const doorCenter = (w) => [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2];
 
 function doorAt(p) {
   const tol = 10 / cam.scale;
-  return scene.walls.find((w) => w.kind === "door" && Math.hypot(p[0] - doorCenter(w)[0], p[1] - doorCenter(w)[1]) <= tol);
+  return scene.walls.find((w) => (w.kind === "door" || w.kind === "secret") && Math.hypot(p[0] - doorCenter(w)[0], p[1] - doorCenter(w)[1]) <= tol);
 }
 
 function wallAt(p) {
@@ -559,6 +805,8 @@ function templateLabelPoint(t) {
 }
 
 function frame() {
+  if (scene && !document.hidden && ((scene.light && lightPreview && animated(scene.light.lights))
+    || (scene.weather_live && weatherPreview))) dirty = true;
   if (dirty) {
     dirty = false;
     render();
@@ -630,7 +878,16 @@ canvas.addEventListener("pointerdown", (ev) => {
     const door = wallsVisible() || scene.walls.length ? doorAt(p) : null;
     const t = tokenAt(p);
     const tpl = t ? null : templateAt(p);
-    if (door && (showWalls || !t)) {
+    const light = t ? null : lightAt(p);
+    const link = linkAt(p);
+    const hidden = link ? null : hiddenAt(p);
+    if (link) {
+      goLink(link);
+    } else if (hidden) {
+      toggleHidden(hidden);
+    } else if (light) {
+      api("POST", `api/scenes/${scene.id}/lights/${light.id}/toggle`);
+    } else if (door && (showWalls || !t)) {
       api("POST", `api/scenes/${scene.id}/walls/${door.id}/toggle`);
     } else if (t) {
       selectToken(t.id);
@@ -880,7 +1137,38 @@ function renderSceneList() {
   const ul = $("scene-list");
   ul.innerHTML = "";
   let unassignedHead = false;
+  // The floors of a building stay together, top floor first, where the first of them comes in the list.
+  const buildings = new Map();
   for (const s of scenes) {
+    if (!s.building) continue;
+    if (!buildings.has(s.building)) buildings.set(s.building, []);
+    buildings.get(s.building).push(s);
+  }
+  const listed = [];
+  for (const s of scenes) {
+    if (!s.building) { listed.push(s); continue; }
+    const floors = buildings.get(s.building);
+    if (!floors) continue;
+    buildings.delete(s.building);
+    listed.push({ head: true, s, name: s.name.includes(" – ") ? s.name.slice(0, s.name.lastIndexOf(" – ")) : s.name });
+    listed.push(...[...floors].sort((a, b) => (b.floor_index ?? 0) - (a.floor_index ?? 0)));
+  }
+  for (const s of listed) {
+    if (s.head) {
+      if (s.s.campaign_id == null && !unassignedHead) {
+        unassignedHead = true;
+        const un = document.createElement("li");
+        un.className = "scene-group-head";
+        un.textContent = t("Ohne Kampagne");
+        un.title = t("Aus der Zeit vor der Zuordnung; erscheinen in jeder Kampagne, bis du sie einer zuordnest.");
+        ul.appendChild(un);
+      }
+      const head = document.createElement("li");
+      head.className = "building-head";
+      head.textContent = `🏰 ${s.name}`;
+      ul.appendChild(head);
+      continue;
+    }
     if (s.campaign_id == null && !unassignedHead) {
       unassignedHead = true;
       const head = document.createElement("li");
@@ -891,9 +1179,11 @@ function renderSceneList() {
     }
     const li = document.createElement("li");
     li.classList.toggle("selected", scene && scene.id === s.id);
+    li.classList.toggle("floor", !!s.building);
     const live = settings && settings.active_scene_id === s.id;
     li.innerHTML = `<span class="name"></span>${live ? `<span class="live">${t("● Beamer")}</span>` : `<button title="${t("Auf Beamer zeigen")}">▶</button>`}<button title="${t("Umbenennen")}">✎</button><button class="danger" title="${t("Löschen")}">✕</button>`;
-    li.querySelector(".name").textContent = s.name;
+    li.querySelector(".name").textContent = s.building && s.floor_name ? s.floor_name : s.name;
+    li.title = s.name;
     li.addEventListener("click", () => openScene(s.id));
     if (s.campaign_id == null && currentCampaignId != null) {
       const assign = document.createElement("button");
@@ -965,7 +1255,14 @@ $("new-scene-uvtt").addEventListener("change", async (ev) => {
   try {
     const res = await api("POST", `api/scenes/import-uvtt?filename=${encodeURIComponent(file.name)}`, file, true);
     await openScene(res.id);
-    alert(t("Importiert: {walls} Wandstücke, {doors} Türen.\nUnter „Tokens\" bei Spieler-Tokens die Sicht einschalten.", { walls: res.walls, doors: res.doors }));
+    const extra = [
+      res.floors > 1 ? tn(res.floors, "{n} Stockwerk", "{n} Stockwerke") : "",
+      res.areas ? tn(res.areas, "{n} Bereich", "{n} Bereiche") : "",
+      res.lights ? tn(res.lights, "{n} Licht", "{n} Lichter") : "",
+      res.links ? tn(res.links, "{n} Übergang", "{n} Übergänge") : "",
+    ].filter(Boolean).join(", ");
+    alert(t("Importiert: {walls} Wandstücke, {doors} Türen.\nUnter „Tokens\" bei Spieler-Tokens die Sicht einschalten.", { walls: res.walls, doors: res.doors })
+      + (extra ? `\n${t("Dazu: {list}.", { list: extra })}` : ""));
   } finally {
     setTool(tool);
   }
@@ -982,14 +1279,83 @@ function renderSceneFields() {
   $("fog-enabled").checked = !!scene.fog_enabled;
   $("vision-enabled").checked = !!scene.vision_enabled;
   $("show-walls").checked = showWalls;
-  const doors = scene.walls.filter((w) => w.kind === "door").length;
+  const doors = scene.walls.filter((w) => w.kind === "door" || w.kind === "secret").length;
   $("wall-info").textContent = `${tn(scene.walls.length - doors, "{n} Wandstück", "{n} Wandstücke")} · ${tn(doors, "{n} Tür", "{n} Türen")}`;
   const viewers = scene.tokens.filter((t) => t.vision).length;
   $("vision-info").textContent = !scene.vision_enabled ? ""
     : viewers ? tn(viewers, "{n} Token sieht", "{n} Tokens sehen")
     : t("Bei einem Spieler-Token „Sicht\" einschalten, damit die Sicht wirkt.");
   $("zoom-label").textContent = `${Math.round(scene.view_zoom * 100)}%`;
+  renderLightBox();
+  renderWeatherBox();
 }
+
+// Weather on the beamer, for any scene (from Wyrmforge it brings its own settings).
+const WIND_DIRS = [[0, t("Norden")], [45, t("Nordosten")], [90, t("Osten")], [135, t("Südosten")],
+  [180, t("Süden")], [225, t("Südwesten")], [270, t("Westen")], [315, t("Nordwesten")]];
+$("weather-wind-from").innerHTML = WIND_DIRS.map(([v, n]) => `<option value="${v}">${n}</option>`).join("");
+const WEATHER_DEFAULT = { fog: 0, fogColor: "#c9ced4", rain: 0, snow: 0, windFrom: 315, wind: 0.3 };
+
+function renderWeatherBox() {
+  const w = { ...WEATHER_DEFAULT, ...(scene.weather || {}) };
+  $("weather-preview").checked = weatherPreview;
+  for (const k of ["fog", "rain", "snow", "wind"]) {
+    if (document.activeElement !== $(`weather-${k}`)) $(`weather-${k}`).value = Math.round(w[k] * 100);
+  }
+  $("weather-fog-color").value = w.fogColor;
+  $("weather-wind-from").value = String((Math.round(w.windFrom / 45) * 45) % 360);
+}
+
+function patchWeather(fields) {
+  return api("PATCH", `api/scenes/${scene.id}/weather`, fields);
+}
+for (const k of ["fog", "rain", "snow", "wind"]) {
+  $(`weather-${k}`).addEventListener("change", () => patchWeather({ [k]: Number($(`weather-${k}`).value) / 100 }));
+}
+$("weather-fog-color").addEventListener("change", () => patchWeather({ fogColor: $("weather-fog-color").value }));
+$("weather-wind-from").addEventListener("change", () => patchWeather({ windFrom: Number($("weather-wind-from").value) }));
+$("weather-preview").addEventListener("change", () => {
+  weatherPreview = $("weather-preview").checked;
+  try { localStorage.setItem("battlemap.weatherPreview", weatherPreview ? "1" : "0"); } catch {}
+  dirty = true;
+});
+$("btn-lightning").addEventListener("click", () => api("POST", "api/lightning"));
+
+// Time of day on the table: darkness outdoors and indoors (maps from Wyrmforge with light).
+const DARKNESS_PRESETS = [[0, t("Tag")], [0.45, t("Dämmerung")], [0.75, t("Nacht")], [0.92, t("Höhle")]];
+$("light-outdoor-preset").innerHTML = `<option value="">–</option>`
+  + DARKNESS_PRESETS.map(([v, n]) => `<option value="${v}">${n}</option>`).join("");
+
+function renderLightBox() {
+  const l = scene.light;
+  const baked = !!(scene.lighting && scene.lighting.baked);
+  $("light-box").hidden = !l && !baked;
+  $("light-baked").hidden = !baked;
+  $("light-controls").hidden = !l;
+  if (!l) return;
+  $("light-preview").checked = lightPreview;
+  if (document.activeElement !== $("light-outdoor")) $("light-outdoor").value = Math.round(l.darkness * 100);
+  if (document.activeElement !== $("light-indoor")) $("light-indoor").value = Math.round(l.indoorDarkness * 100);
+  $("light-indoor-value").textContent = `${Math.round(l.indoorDarkness * 100)} %`;
+  const p = DARKNESS_PRESETS.find(([v]) => Math.abs(v - l.darkness) < 0.005);
+  $("light-outdoor-preset").value = p ? String(p[0]) : "";
+  const on = scene.lights.filter((x) => x.on !== false).length;
+  $("light-info").textContent = `${tn(scene.lights.length, "{n} Licht", "{n} Lichter")}, ${t("{n} brennen", { n: on })}`;
+}
+
+function patchLighting(fields) {
+  return api("PATCH", `api/scenes/${scene.id}/lighting`, fields);
+}
+$("light-preview").addEventListener("change", () => {
+  lightPreview = $("light-preview").checked;
+  try { localStorage.setItem("battlemap.lightPreview", lightPreview ? "1" : "0"); } catch {}
+  dirty = true;
+});
+$("light-outdoor").addEventListener("change", () => patchLighting({ darkness: Number($("light-outdoor").value) / 100 }));
+$("light-indoor").addEventListener("change", () => patchLighting({ indoorDarkness: Number($("light-indoor").value) / 100 }));
+$("light-outdoor-preset").addEventListener("change", () => {
+  if ($("light-outdoor-preset").value !== "") patchLighting({ darkness: Number($("light-outdoor-preset").value) });
+});
 
 for (const [id, key] of [["grid-size", "grid_size"], ["grid-ox", "grid_ox"], ["grid-oy", "grid_oy"]]) {
   $(id).addEventListener("change", () => {
@@ -1292,6 +1658,11 @@ function renderTokenEditor() {
   // .row sets display:flex, which would override the hidden attribute.
   $("tok-vision-row").style.display = player || tok.vision ? "" : "none";
   $("tok-vision").checked = !!tok.vision;
+  // Darkvision matters for tokens that see; empty field: from the character sheet.
+  $("tok-darkvision-row").style.display = tok.vision ? "" : "none";
+  if (document.activeElement !== $("tok-darkvision")) $("tok-darkvision").value = tok.darkvision ?? "";
+  const auto = scene.light ? scene.light.viewers.find((v) => v.id === tok.id) : null;
+  $("tok-darkvision-auto").textContent = tok.darkvision == null && auto ? t("(Charakterblatt: {n} ft)", { n: auto.range }) : "";
   const sel = $("tok-combatant");
   sel.innerHTML = `<option value="">${t("– nicht verknüpft –")}</option>`;
   const options = [...trackerState.combatants];
@@ -1322,6 +1693,10 @@ $("tok-size").addEventListener("change", () => {
 });
 $("tok-color").addEventListener("change", () => patchToken({ color: $("tok-color").value }));
 $("tok-on-player").addEventListener("change", () => patchToken({ on_player: $("tok-on-player").checked }));
+$("tok-darkvision").addEventListener("change", () => {
+  const v = $("tok-darkvision").value.trim();
+  patchToken({ darkvision: v === "" ? null : Math.max(0, Math.round(Number(v) || 0)) });
+});
 $("tok-vision").addEventListener("change", async () => {
   try {
     await patchToken({ vision: $("tok-vision").checked });

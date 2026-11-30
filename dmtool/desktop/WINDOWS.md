@@ -6,6 +6,17 @@ gebaut. Ergebnis: `dist\packages\Wyrmdesk-Setup-<Version>.exe`, ein Installer oh
 
 ## Stand (bitte nachführen)
 
+**30.11.2026, Version 0.5.0** (Tag `v0.5.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
+`wyrmdesk.spec` und den Requirements:
+
+1. ✅ `build-windows.bat` baut `dist\packages\Wyrmdesk-Setup-0.5.0.exe` (27 MB), ProductVersion „0.5.0“.
+   Die neuen Dateien `battlemap/shared_static/light.js` und `weather.js` (Kopien aus Wyrmforge) sind im
+   Build; der Ordner stand schon in `datas`.
+2. ✅ Die Neuerungen vorher mit dem Quellcode in einer Testinstanz geprüft (Import aus Wyrmforge, Licht,
+   Dunkelsicht, Wetter, Blitz, Stockwerke, Aufdecken von Fallen), nicht in der App.
+3. ⬜ Installer von Hand testen: Installation über 0.4.0, Start über das Startmenü, eine Wyrmforge-Karte
+   importieren und auf dem Beamer-Fenster ansehen.
+
 **29.11.2026, Version 0.4.0** (Tag `v0.4.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
 `wyrmdesk.spec` und den Requirements:
 

@@ -42,10 +42,11 @@
           <input type="file" id="new-scene-file" accept="image/*" hidden />
         </label>
         <label class="button file-button">
-          + Szene aus Dungeondraft (.dd2vtt)
-          <input type="file" id="new-scene-uvtt" accept=".dd2vtt,.uvtt,.df2vtt,application/json" hidden />
+          + Szene aus Wyrmforge oder Dungeondraft (.uvtt, .zip)
+          <input type="file" id="new-scene-uvtt" accept=".dd2vtt,.uvtt,.df2vtt,.zip,application/json,application/zip" hidden />
         </label>
         <div class="muted small">Dungeondraft: Datei → Exportieren → Universal VTT. Karte, Raster, Wände und Türen werden übernommen.</div>
+        <div class="muted small">Wyrmforge: Export als Universal VTT; dazu kommen Geheimtüren, Fenster, Räume als Bereiche, Lichter, Wetter und Stockwerke (ZIP).</div>
       </section>
 
       <section data-panel="sight">
@@ -59,6 +60,27 @@
         <div id="wall-info" class="muted small"></div>
         <button id="btn-clear-walls" class="wide danger">Alle Wände löschen</button>
         <div class="muted small" style="margin-top:8px">Türen mit „Auswahl" anklicken zum Öffnen und Schliessen. Sichtlinien und welche Spieler-Tokens sehen, stellst du unter „Tokens" ein.</div>
+        <div id="light-box" hidden>
+          <h2 style="margin-top:14px">Licht</h2>
+          <div id="light-baked" class="muted small" hidden>Das Licht ist ins Kartenbild eingebacken (Export in Wyrmforge mit „Licht ins Bild einbacken“). Für Licht am Spieltisch – Fackeln löschen, Tageszeit, Dunkelsicht – die Karte ohne diese Option exportieren und neu importieren.</div>
+          <div id="light-controls">
+          <label class="row"><input type="checkbox" id="light-preview" /> Vorschau wie am Beamer</label>
+          <label class="row">Draussen <input type="range" id="light-outdoor" min="0" max="100" step="1" /> <select id="light-outdoor-preset" aria-label="Tageszeit"></select></label>
+          <label class="row">Drinnen <input type="range" id="light-indoor" min="0" max="100" step="1" /> <span id="light-indoor-value" class="muted small"></span></label>
+          <div id="light-info" class="muted small"></div>
+          <div class="muted small">Lichter mit „Auswahl" anklicken zum Löschen und Entzünden. Dunkelsicht kommt aus dem Charakterblatt (Sinne) oder wird beim Token eingestellt.</div>
+          </div>
+        </div>
+        <div id="weather-box">
+          <h2 style="margin-top:14px">Wetter</h2>
+          <label class="row"><input type="checkbox" id="weather-preview" /> Vorschau wie am Beamer</label>
+          <label class="row">Nebel <input type="range" id="weather-fog" min="0" max="100" step="1" /> <input type="color" id="weather-fog-color" aria-label="Farbe des Nebels" /></label>
+          <label class="row">Regen <input type="range" id="weather-rain" min="0" max="100" step="1" /></label>
+          <label class="row">Schnee <input type="range" id="weather-snow" min="0" max="100" step="1" /></label>
+          <label class="row">Wind <input type="range" id="weather-wind" min="0" max="100" step="1" /> <select id="weather-wind-from" aria-label="Wind aus"></select></label>
+          <button id="btn-lightning" class="wide" title="Ein Blitz auf dem Beamer (Stream Deck: /map/api/remote/lightning)">⚡ Blitz</button>
+          <div class="muted small">Räume aus Wyrmforge, die drinnen liegen, bleiben trocken und klar.</div>
+        </div>
       </section>
 
       <section data-panel="tools">
@@ -113,6 +135,7 @@
           <label class="row">Tracker <select id="tok-combatant"></select></label>
           <label class="row"><input type="checkbox" id="tok-on-player" /> Auf Beamer zeigen (aus = Miniatur)</label>
           <label class="row" id="tok-vision-row" title="Sichtlinien werden von diesem Token aus berechnet (nur Spieler-Tokens)"><input type="checkbox" id="tok-vision" /> 👁 Sicht</label>
+          <label class="row" id="tok-darkvision-row" title="Leer: wie im Charakterblatt unter Sinne">Dunkelsicht <input type="number" id="tok-darkvision" min="0" max="300" step="5" style="width:5em" /> ft <span id="tok-darkvision-auto" class="muted small"></span></label>
           <div class="row buttons">
             <label class="button file-button">Bild…<input type="file" id="tok-image" accept="image/*" hidden /></label>
             <button id="tok-image-clear">Bild entfernen</button>

@@ -39,6 +39,7 @@
             <li><a href="#map-scenes">Scenes</a></li>
             <li><a href="#map-fog">Fog of war</a></li>
             <li><a href="#map-vision">Walls, doors, vision</a></li>
+            <li><a href="#map-wyrmforge">Maps from Wyrmforge</a></li>
             <li><a href="#map-tokens">Tokens</a></li>
             <li><a href="#map-combat">Combat on the map</a></li>
             <li><a href="#map-beamer">Beamer</a></li>
@@ -222,7 +223,7 @@
         <p>A scene is one map. Create it with</p>
         <ul>
           <li><b>+ New scene from image</b>: any map image. Set up the grid under <b>⚙ Setup → Grid</b>, or measure it on the map with 📏.</li>
-          <li><b>+ Scene from Dungeondraft (.dd2vtt)</b>: map, grid, walls and doors come in ready to use (Dungeondraft: File → Export → Universal VTT).</li>
+          <li><b>+ Scene from Wyrmforge or Dungeondraft (.uvtt, .zip)</b>: map, grid, walls and doors come in ready to use (Dungeondraft: File → Export → Universal VTT). Maps from Wyrmforge bring more, see <a href="#map-wyrmforge">Maps from Wyrmforge</a>.</li>
         </ul>
         <p>Scenes belong to the chosen campaign. <b>Show this scene on the beamer</b> (in the setup) sends it to the beamer.</p>
 
@@ -239,6 +240,18 @@
           <a href="img/map-sight.webp"><img src="img/map-sight.webp" alt="Map with walls shown in orange and doors" loading="lazy" /></a>
           <figcaption>Walls (orange) and doors. Two doors are open.</figcaption>
         </figure>
+
+        <h3 id="map-wyrmforge">Maps from Wyrmforge</h3>
+        <p>Wyrmforge is Wyrmdesk's battlemap editor. Export the map there as Universal VTT, without “Bake light into the image” and “Bake weather into the image”, and import it here under <b>Scenes</b>. A map with several floors becomes a ZIP; every floor becomes a scene of its own.</p>
+        <ul>
+          <li><b>Wall kinds:</b> secret doors are a wall to the players; you see them in purple and open them like a door. Windows let sight through. One-sided walls (cliff edges) block sight from one side only, short ticks show which.</li>
+          <li><b>Rooms</b> become areas you reveal with one click.</li>
+          <li><b>Light:</b> torches and candles shine on the beamer with shadows and flicker. Under <b>Vision → Light</b> you set how dark it is outdoors (time of day) and indoors, and switch on a preview as on the beamer. A click with the select tool on a light puts it out or lights it again.</li>
+          <li><b>Darkvision:</b> a player token with vision sees in the dark in grey within its range. The range comes from the character sheet's senses (“darkvision 60 ft”) or you enter it on the token.</li>
+          <li><b>Weather:</b> under <b>Vision → Weather</b> you set fog, rain, snow and wind, for any scene. Rooms that are indoors stay dry. <b>⚡ Lightning</b> lights up the beamer for a moment (Stream Deck: <code>/map/api/remote/lightning</code>).</li>
+          <li><b>Floors:</b> the floors of a building stay together in the scene list. Stairs, ladders and trapdoors show ↑ or ↓ and where they lead. A click takes the tokens at the stairs to the other floor; if the beamer shows that floor, it follows with the same view.</li>
+          <li><b>Hidden objects</b> such as traps are left out of the map picture. You see them faintly, as a dashed red box with a crossed-out eye. A click on the eye at its corner with the select tool reveals the object to the players (green), a second one hides it again.</li>
+        </ul>
 
         <h3 id="map-tokens">Tokens</h3>
         <p><b>Tokens from the tracker encounter</b> places a token with portrait for every combatant of the running encounter. A selected token has a name, size, colour, picture and a link to the tracker. With <b>Show on the beamer</b> switched off, a real miniature stands on the table and the beamer leaves the token out.</p>

@@ -1,5 +1,7 @@
 import { embers } from "./embers.js";
-import { FogMask, SightDim, TiledMap, connectSocket, drawGrid, drawTemplate, drawToken, keystoneMatrix } from "./shared/scene.js";
+import { FogMask, SightDim, TiledMap, connectSocket, drawGrid, drawTemplate, drawToken, keystoneMatrix, loadImage } from "./shared/scene.js";
+import { Lighting, animated } from "./shared/light.js";
+import { Weather } from "./shared/weather.js";
 
 const stage = document.getElementById("stage");
 const canvas = document.getElementById("view");
@@ -9,6 +11,11 @@ const handlesEl = document.getElementById("handles");
 const fog = new FogMask(() => (dirty = true));
 const sightDim = new SightDim();
 const mapTiles = new TiledMap(() => (dirty = true));
+// Dynamic light of maps from Wyrmforge (scene.light), shared with the DM view's preview.
+const lighting = new Lighting();
+const weather = new Weather();
+// Lightning (from the DM view or the Stream Deck): when the last flash started.
+let flashAt = -1;
 let state = null;
 // Displayed view eases towards the target, so Stream Deck pans don't jump.
 let view = null;
@@ -16,6 +23,10 @@ let dirty = true;
 
 const socket = connectSocket(
   (msg) => {
+    if (msg.type === "flash") {
+      flashAt = performance.now();
+      return;
+    }
     if (msg.type !== "state") return;
     state = msg.state;
     if (state.scene) {
@@ -231,6 +242,18 @@ function render() {
   const ey = (Math.abs(Math.sin(rot)) * w + Math.abs(Math.cos(rot)) * h) / 2 / scale;
   mapTiles.draw(ctx, [view.x - ex, view.y - ey, view.x + ex, view.y + ey]);
   if (scene.show_grid) drawGrid(ctx, scene, 1.5 / scale, "rgba(255,255,255,0.35)");
+  // Objects from Wyrmforge the DM revealed (traps): part of the ground, so under weather, light and fog.
+  for (const o of scene.revealed || []) {
+    const img = loadImage(o.url, () => (dirty = true));
+    if (img) ctx.drawImage(img, o.x - o.w / 2, o.y - o.h / 2, o.w, o.h);
+  }
+  // Weather and light over the map, under the tokens: the minis stay readable. Weather under the light,
+  // so at night rain and fog show where a torch shines.
+  if (scene.weather) {
+    weather.draw(ctx, { width: scene.map_w, height: scene.map_h, cell: scene.grid_size, weather: scene.weather,
+      time: performance.now() / 1000, shelter: scene.weather.shelter });
+  }
+  if (scene.light) drawLight(ctx, scene, scale);
   for (const t of scene.tokens) {
     drawToken(ctx, t, scene.grid_size, { current: t.current, dead: t.dead, pxPerUnit: scale, onLoad: () => (dirty = true) });
   }
@@ -239,6 +262,28 @@ function render() {
   if (scene.sight.length) sightDim.draw(ctx, scene, 0.55);
   if (scene.fog_enabled) fog.draw(ctx, scene, 1);
   if (!mapTiles.tiles.length) renderMapStatus(w, h, rot);
+  drawFlash(w, h);
+}
+
+// Lightning: two quick flashes, then fading out, over the whole picture.
+const FLASH_MS = 900;
+function drawFlash(w, h) {
+  if (flashAt < 0) return;
+  const t = (performance.now() - flashAt) / FLASH_MS;
+  if (t >= 1) { flashAt = -1; return; }
+  const a = t < 0.08 ? 0.85 : t < 0.16 ? 0.15 : t < 0.26 ? 0.7 : 0.7 * (1 - (t - 0.26) / 0.74);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = `rgba(235,242,255,${Math.max(0, a)})`;
+  ctx.fillRect(0, 0, w, h);
+}
+
+function drawLight(c, scene, scale) {
+  const l = scene.light;
+  lighting.draw(c, {
+    width: scene.map_w, height: scene.map_h, walls: l.walls, lights: l.lights, feetPx: scene.grid_size / 5,
+    darkness: l.darkness, indoorDarkness: l.indoorDarkness, tint: l.tint, areas: l.areas, viewers: l.viewers,
+    time: performance.now() / 1000, blurPx: scene.grid_size * 0.08 * scale,
+  });
 }
 
 // Instead of a black screen while a big map loads, or when it failed.
@@ -312,6 +357,9 @@ function frame() {
       dirty = true;
     }
   }
+  // Flickering torches need a new picture all the time.
+  const sc = state && state.scene;
+  if (sc && !document.hidden && ((sc.light && animated(sc.light.lights)) || sc.weather || flashAt >= 0)) dirty = true;
   if (dirty) {
     dirty = false;
     render();

@@ -1,7 +1,9 @@
 import asyncio
 import base64
+import io
 import json
 import math
+import zipfile
 from typing import Optional
 from uuid import uuid4
 
@@ -126,6 +128,7 @@ class TokenPatch(BaseModel):
     combatant_id: Optional[int] = None
     on_player: Optional[bool] = None
     vision: Optional[bool] = None  # player tokens only (linked to a combatant of kind pc)
+    darkvision: Optional[int] = None  # feet; null: as the character sheet says
 
 
 class SettingsPatch(BaseModel):
@@ -141,6 +144,20 @@ class SettingsPatch(BaseModel):
     tracker_strip_px: Optional[int] = None
     handout_overlay: Optional[bool] = None
     title_screen: Optional[bool] = None
+
+
+class LightingPatch(BaseModel):
+    darkness: Optional[float] = None
+    indoorDarkness: Optional[float] = None
+
+
+class WeatherPatch(BaseModel):
+    fog: Optional[float] = None
+    fogColor: Optional[str] = None
+    rain: Optional[float] = None
+    snow: Optional[float] = None
+    windFrom: Optional[float] = None
+    wind: Optional[float] = None
 
 
 class BeamerImagePatch(BaseModel):
@@ -292,7 +309,7 @@ async def delete_scene(scene_id: int):
         conn.execute("DELETE FROM scenes WHERE id = ?", (scene_id,))
         if get_settings(conn)["active_scene_id"] == scene_id:
             set_setting(conn, "active_scene_id", None)
-    for name in (scene["map_file"], scene["fog_base"]):
+    for name in (scene["map_file"], scene["fog_base"], *(h.get("image") for h in scene["hidden_objects"])):
         if name:
             (MAP_DIR / name).unlink(missing_ok=True)
     await live.notify(scenes=True, settings=True)
@@ -332,11 +349,16 @@ def _sniff_image_ext(data: bytes) -> str:
     raise HTTPException(400, "Unbekanntes Bildformat in der .dd2vtt-Datei.")
 
 
-@app.post("/api/scenes/import-uvtt")
-async def import_uvtt(filename: str, request: Request):
-    """New scene from a Universal VTT export (Dungeondraft .dd2vtt): map image, grid, walls and doors."""
+WALL_KINDS = {"wall", "door", "secret", "window"}
+
+
+def _parse_uvtt(data: dict) -> dict:
+    """One Universal VTT file (Dungeondraft .dd2vtt, Wyrmforge .uvtt) as the columns of a scene.
+
+    Wyrmforge's extra field "wyrmforge" carries what Universal VTT can't: all wall kinds, rooms,
+    switchable lights, darkness indoors/outdoors, weather, hidden objects and its floor with the stairs.
+    """
     try:
-        data = json.loads(await request.body())
         res = data["resolution"]
         ppg = float(res["pixels_per_grid"])
         origin = res.get("map_origin") or {"x": 0, "y": 0}
@@ -344,38 +366,154 @@ async def import_uvtt(filename: str, request: Request):
         image = base64.b64decode(data["image"])
     except (ValueError, KeyError, TypeError):
         raise HTTPException(400, _t("Keine gültige .dd2vtt/.uvtt-Datei."))
-    ext = _sniff_image_ext(image)
     width, height = round(size["x"] * ppg), round(size["y"] * ppg)
 
     def px(p):
         # UVTT coordinates are in grid units from the map origin.
         return [round((p["x"] - origin["x"]) * ppg, 1), round((p["y"] - origin["y"]) * ppg, 1)]
 
-    walls = []
-    for line in (data.get("line_of_sight") or []) + (data.get("objects_line_of_sight") or []):
-        for p, q in zip(line, line[1:]):
-            walls.append({"id": uuid4().hex[:8], "a": px(p), "b": px(q), "kind": "wall", "open": False})
-    for portal in data.get("portals") or []:
-        bounds = portal.get("bounds") or []
-        if len(bounds) == 2:
-            walls.append({"id": uuid4().hex[:8], "a": px(bounds[0]), "b": px(bounds[1]), "kind": "door",
-                          "open": not portal.get("closed", True)})
+    def new_id():
+        return uuid4().hex[:8]
 
-    name = filename.rsplit(".", 1)[0].replace("_", " ").replace("-", " ") or "Dungeondraft-Karte"
+    wf = data.get("wyrmforge") if isinstance(data.get("wyrmforge"), dict) else {}
+    walls = []
+    if isinstance(wf.get("walls"), list):
+        for w in wf["walls"]:
+            kind = w.get("kind") if w.get("kind") in WALL_KINDS else "wall"
+            wall = {"id": new_id(), "a": px(w["a"]), "b": px(w["b"]), "kind": kind, "open": bool(w.get("open"))}
+            if w.get("side") in (1, -1):
+                wall["side"] = w["side"]
+            walls.append(wall)
+    else:
+        for line in (data.get("line_of_sight") or []) + (data.get("objects_line_of_sight") or []):
+            for p, q in zip(line, line[1:]):
+                walls.append({"id": new_id(), "a": px(p), "b": px(q), "kind": "wall", "open": False})
+        for portal in data.get("portals") or []:
+            bounds = portal.get("bounds") or []
+            if len(bounds) == 2:
+                walls.append({"id": new_id(), "a": px(bounds[0]), "b": px(bounds[1]), "kind": "door",
+                              "open": not portal.get("closed", True)})
+
+    areas = [{"id": new_id(), "name": a.get("name") or _t("Bereich {n}", n=i + 1), "points": [px(p) for p in a["points"]],
+              "outdoor": bool(a.get("outdoor")), "darkness": a.get("darkness")}
+             for i, a in enumerate(wf.get("areas") or []) if len(a.get("points") or []) >= 3]
+    lights = []
+    for l in wf.get("lights") or []:
+        x, y = px(l["position"])
+        lights.append({"id": l.get("id") or new_id(), "x": x, "y": y, "bright": l.get("bright", 20), "dim": l.get("dim", 20),
+                       "color": l.get("color", "#ffb35c"), "intensity": l.get("intensity", 1),
+                       "effect": l.get("effect", "none"), "on": l.get("on", True) is not False, "obj": bool(l.get("obj"))})
+    lighting = {}
+    if "darkness" in wf:
+        lighting = {"darkness": wf.get("darkness", 0), "indoorDarkness": wf.get("indoorDarkness", 0),
+                    "tint": wf.get("tint", "#141a2e"), "baked": bool(wf.get("baked"))}
+    weather = wf.get("weather") if isinstance(wf.get("weather"), dict) else {}
+    hidden = []
+    for h in wf.get("hidden") or []:
+        x, y = px(h["position"])
+        sz = h.get("size") or {"x": 1, "y": 1}
+        obj = {"id": new_id(), "name": h.get("name", ""), "x": x, "y": y, "w": round(sz["x"] * ppg, 1),
+               "h": round(sz["y"] * ppg, 1), "rotation": h.get("rotation", 0), "revealed": False}
+        # The object's own picture (Wyrmforge 0.1 and later), saved in _insert_scene.
+        if h.get("image") and h.get("imageSize"):
+            try:
+                obj["_png"] = base64.b64decode(h["image"])
+                obj["iw"], obj["ih"] = round(h["imageSize"]["x"] * ppg, 1), round(h["imageSize"]["y"] * ppg, 1)
+            except (ValueError, KeyError, TypeError):
+                obj.pop("_png", None)
+        hidden.append(obj)
+    floor = wf.get("floor") if isinstance(wf.get("floor"), dict) else {}
+    links = []
+    for l in floor.get("links") or []:
+        x, y = px(l["position"])
+        to = l.get("to") or {}
+        tx, ty = px(to["position"]) if to.get("position") else (x, y)
+        links.append({"id": l.get("id") or new_id(), "kind": l.get("kind", "stairs"), "x": x, "y": y,
+                      "to_floor": to.get("floor"), "to_name": to.get("name", ""), "to_scene": None, "tx": tx, "ty": ty})
+    return {
+        "image": image, "width": width, "height": height, "ppg": ppg, "walls": walls, "areas": areas,
+        "lights": lights, "lighting": lighting, "weather": weather, "hidden": hidden, "links": links,
+        "map_name": wf.get("name") or "", "floor_id": floor.get("id"), "floor_name": floor.get("name"),
+        "floor_index": floor.get("index"),
+    }
+
+
+def _insert_scene(conn, sc: dict, name: str, building: str | None = None) -> int:
+    ext = _sniff_image_ext(sc["image"])
+    order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM scenes").fetchone()["n"]
+    scene_id = conn.execute(
+        "INSERT INTO scenes (name, sort_order, map_w, map_h, grid_size, view_x, view_y, walls, vision_enabled, "
+        "campaign_id, areas, lights, lighting, weather, hidden_objects, links, building, floor_index, floor_name) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (name, order, sc["width"], sc["height"], sc["ppg"], sc["width"] / 2, sc["height"] / 2, json.dumps(sc["walls"]),
+         1 if sc["walls"] else 0, current_campaign(conn), json.dumps(sc["areas"]), json.dumps(sc["lights"]),
+         json.dumps(sc["lighting"]), json.dumps(sc["weather"]),
+         json.dumps([{k: v for k, v in h.items() if k != "_png"} for h in sc["hidden"]]), json.dumps(sc["links"]),
+         building, sc["floor_index"] if building else None, sc["floor_name"] if building else None),
+    ).lastrowid
+    dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"
+    dest.write_bytes(sc["image"])
+    conn.execute("UPDATE scenes SET map_file = ? WHERE id = ?", (dest.name, scene_id))
+    # Pictures of hidden objects next to the map, to show once revealed.
+    if any("_png" in h for h in sc["hidden"]):
+        for h in sc["hidden"]:
+            png = h.pop("_png", None)
+            if png and png[:8] == b"\x89PNG\r\n\x1a\n":
+                pic = MAP_DIR / f"scene-{scene_id}-hidden-{h['id']}.png"
+                pic.write_bytes(png)
+                h["image"] = pic.name
+        conn.execute("UPDATE scenes SET hidden_objects = ? WHERE id = ?", (json.dumps(sc["hidden"]), scene_id))
+    return scene_id
+
+
+@app.post("/api/scenes/import-uvtt")
+async def import_uvtt(filename: str, request: Request):
+    """New scenes from Universal VTT: one .dd2vtt/.uvtt file (Dungeondraft, Wyrmforge), or Wyrmforge's ZIP
+    with one .uvtt per floor, which become the floors of one building with their stairs linked."""
+    body = await request.body()
+    stem = filename.rsplit(".", 1)[0].replace("_", " ").replace("-", " ").strip()
+    files = []
+    if body[:4] == b"PK\x03\x04":
+        try:
+            with zipfile.ZipFile(io.BytesIO(body)) as z:
+                for info in z.infolist():
+                    if info.filename.lower().endswith((".uvtt", ".dd2vtt", ".df2vtt")) and not info.is_dir():
+                        files.append(json.loads(z.read(info)))
+        except (zipfile.BadZipFile, ValueError):
+            raise HTTPException(400, _t("Keine gültige ZIP-Datei."))
+        if not files:
+            raise HTTPException(400, _t("In der ZIP-Datei ist keine .uvtt-Datei."))
+    else:
+        try:
+            files.append(json.loads(body))
+        except ValueError:
+            raise HTTPException(400, _t("Keine gültige .dd2vtt/.uvtt-Datei."))
+    scenes = [_parse_uvtt(d) for d in files]
+    # Floors from the lowest up; a single file is a plain scene.
+    scenes.sort(key=lambda sc: sc["floor_index"] if isinstance(sc["floor_index"], int) else 0)
+    building = uuid4().hex[:12] if len(scenes) > 1 else None
+    ids = []
     with get_conn() as conn:
-        order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM scenes").fetchone()["n"]
-        scene_id = conn.execute(
-            "INSERT INTO scenes (name, sort_order, map_w, map_h, grid_size, view_x, view_y, walls, vision_enabled, "
-            "campaign_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (name, order, width, height, ppg, width / 2, height / 2, json.dumps(walls), 1 if walls else 0,
-             current_campaign(conn)),
-        ).lastrowid
-        dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"
-        dest.write_bytes(image)
-        conn.execute("UPDATE scenes SET map_file = ? WHERE id = ?", (dest.name, scene_id))
+        for sc in scenes:
+            base = sc["map_name"] or stem or "Dungeondraft-Karte"
+            name = f"{base} – {sc['floor_name']}" if building and sc["floor_name"] else base
+            ids.append(_insert_scene(conn, sc, name, building))
+        # Stairs: Wyrmforge's floor ids become the scenes they were imported into.
+        by_floor = {sc["floor_id"]: sid for sc, sid in zip(scenes, ids) if sc["floor_id"]}
+        for sc, sid in zip(scenes, ids):
+            if not sc["links"]:
+                continue
+            for link in sc["links"]:
+                link["to_scene"] = by_floor.get(link["to_floor"])
+            conn.execute("UPDATE scenes SET links = ? WHERE id = ?", (json.dumps(sc["links"]), sid))
     await live.notify(scenes=True)
-    return {"id": scene_id, "walls": sum(w["kind"] == "wall" for w in walls),
-            "doors": sum(w["kind"] == "door" for w in walls)}
+    count = lambda key, pred=lambda x: True: sum(sum(1 for x in sc[key] if pred(x)) for sc in scenes)  # noqa: E731
+    return {
+        "id": ids[0], "ids": ids, "floors": len(ids),
+        "walls": count("walls", lambda w: w["kind"] != "door"),
+        "doors": count("walls", lambda w: w["kind"] == "door"),
+        "areas": count("areas"), "lights": count("lights"), "links": count("links"),
+    }
 
 
 # ---------- walls and doors ----------
@@ -416,7 +554,7 @@ async def delete_wall(scene_id: int, wall_id: str):
 async def toggle_door(scene_id: int, wall_id: str):
     with get_conn() as conn:
         walls = _scene_or_404(conn, scene_id)["walls"]
-        door = next((w for w in walls if w["id"] == wall_id and w["kind"] == "door"), None)
+        door = next((w for w in walls if w["id"] == wall_id and w["kind"] in ("door", "secret")), None)
         if door is None:
             raise HTTPException(404, "door not found")
         door["open"] = not door.get("open")
@@ -424,6 +562,129 @@ async def toggle_door(scene_id: int, wall_id: str):
     await update_vision(scene_id)
     await live.notify(scene_id=scene_id)
     return {"open": door["open"]}
+
+
+# ---------- light (maps from Wyrmforge) ----------
+
+@app.patch("/api/scenes/{scene_id}/lighting")
+async def patch_lighting(scene_id: int, body: LightingPatch):
+    """Time of day on the table: darkness outdoors and indoors (0 day ... 1 pitch dark)."""
+    with get_conn() as conn:
+        lighting = _scene_or_404(conn, scene_id)["lighting"]
+        for key, value in body.model_dump(exclude_none=True).items():
+            lighting[key] = min(1.0, max(0.0, value))
+        lighting.setdefault("tint", "#141a2e")
+        conn.execute("UPDATE scenes SET lighting = ? WHERE id = ?", (json.dumps(lighting), scene_id))
+    await live.notify(scene_id=scene_id)
+    return lighting
+
+
+@app.post("/api/scenes/{scene_id}/lights/{light_id}/toggle")
+async def toggle_light(scene_id: int, light_id: str):
+    """Put out a torch, light it again."""
+    with get_conn() as conn:
+        lights = _scene_or_404(conn, scene_id)["lights"]
+        light = next((l for l in lights if l["id"] == light_id), None)
+        if light is None:
+            raise HTTPException(404, "light not found")
+        light["on"] = not light.get("on", True)
+        conn.execute("UPDATE scenes SET lights = ? WHERE id = ?", (json.dumps(lights), scene_id))
+    await live.notify(scene_id=scene_id)
+    return {"on": light["on"]}
+
+
+# ---------- floors (maps from Wyrmforge with stairs) ----------
+
+def _follow_floor_view(conn, from_id: int | None, to_id: int | None) -> bool:
+    """Another floor of the same building on the beamer: it shows the same part of the map (the floors
+    lie on top of each other), so the players keep looking at the same spot. True if it was carried over."""
+    if from_id is None or to_id is None or from_id == to_id:
+        return False
+    rows = {r["id"]: r for r in conn.execute(
+        "SELECT id, building, view_x, view_y, view_zoom FROM scenes WHERE id IN (?, ?)", (from_id, to_id))}
+    a, b = rows.get(from_id), rows.get(to_id)
+    if not a or not b or not a["building"] or a["building"] != b["building"]:
+        return False
+    conn.execute("UPDATE scenes SET view_x = ?, view_y = ?, view_zoom = ? WHERE id = ?",
+                 (a["view_x"], a["view_y"], a["view_zoom"], to_id))
+    return True
+
+
+# Tokens this close to a stair (in grid cells) go with it.
+LINK_REACH = 1.5
+
+
+@app.post("/api/scenes/{scene_id}/links/{link_id}/go")
+async def go_link(scene_id: int, link_id: str):
+    """Up or down the stairs: the tokens standing at it move to the other floor, to the stair's other end
+    (keeping their places around it); if this floor is on the beamer, the beamer follows."""
+    with get_conn() as conn:
+        scene = _scene_or_404(conn, scene_id)
+        link = next((l for l in scene["links"] if l["id"] == link_id), None)
+        if link is None:
+            raise HTTPException(404, "link not found")
+        target = link.get("to_scene")
+        if target is None or conn.execute("SELECT 1 FROM scenes WHERE id = ?", (target,)).fetchone() is None:
+            raise HTTPException(409, _t("Das Stockwerk, zu dem dieser Übergang führt, gibt es nicht mehr."))
+        reach = LINK_REACH * scene["grid_size"]
+        moved = [t for t in scene["tokens"] if math.hypot(t["x"] - link["x"], t["y"] - link["y"]) <= reach]
+        for t in moved:
+            conn.execute("UPDATE tokens SET scene_id = ?, x = ?, y = ? WHERE id = ?",
+                         (target, link["tx"] + t["x"] - link["x"], link["ty"] + t["y"] - link["y"], t["id"]))
+        follow = moved and get_settings(conn)["active_scene_id"] == scene_id
+        if follow:
+            _follow_floor_view(conn, scene_id, target)
+            set_setting(conn, "active_scene_id", target)
+    if moved:
+        await update_vision(scene_id)
+        await update_vision(target)
+    await live.notify(scene_id=scene_id, settings=bool(follow))
+    await live.notify(scene_id=target)
+    return {"scene_id": target, "moved": len(moved), "beamer": bool(follow)}
+
+
+# ---------- hidden objects (maps from Wyrmforge) ----------
+
+@app.post("/api/scenes/{scene_id}/hidden/{object_id}/toggle")
+async def toggle_hidden(scene_id: int, object_id: str):
+    """Reveal a hidden object (a trap) to the players, or hide it again."""
+    with get_conn() as conn:
+        objects = _scene_or_404(conn, scene_id)["hidden_objects"]
+        obj = next((o for o in objects if o.get("id") == object_id), None)
+        if obj is None:
+            raise HTTPException(404, "object not found")
+        if not obj.get("image"):
+            raise HTTPException(409, _t("Für dieses Objekt fehlt das Bild. Die Karte in Wyrmforge neu exportieren und importieren."))
+        obj["revealed"] = not obj.get("revealed")
+        conn.execute("UPDATE scenes SET hidden_objects = ? WHERE id = ?", (json.dumps(objects), scene_id))
+    await live.notify(scene_id=scene_id)
+    return {"revealed": obj["revealed"]}
+
+
+# ---------- weather ----------
+
+@app.patch("/api/scenes/{scene_id}/weather")
+async def patch_weather(scene_id: int, body: WeatherPatch):
+    """Fog, rain, snow (0 ... 1) and wind on the beamer, for any scene."""
+    with get_conn() as conn:
+        weather = _scene_or_404(conn, scene_id)["weather"]
+        for key, value in body.model_dump(exclude_none=True).items():
+            if key == "windFrom":
+                value = value % 360
+            elif key != "fogColor":
+                value = min(1.0, max(0.0, value))
+            weather[key] = value
+        # Set by hand on the table: no longer the still picture of an export.
+        weather.pop("baked", None)
+        conn.execute("UPDATE scenes SET weather = ? WHERE id = ?", (json.dumps(weather), scene_id))
+    await live.notify(scene_id=scene_id)
+    return weather
+
+
+@app.post("/api/lightning")
+async def lightning():
+    await live.flash()
+    return {"ok": True}
 
 
 # ---------- fog of war ----------
@@ -806,9 +1067,13 @@ async def patch_settings(body: SettingsPatch):
                 "SELECT 1 FROM beamer_images WHERE id = ?", (fields["active_beamer_image_id"],)
             ).fetchone() is None:
                 raise HTTPException(404, "image not found")
+        followed = None
+        if fields.get("active_scene_id") is not None:
+            if _follow_floor_view(conn, get_settings(conn)["active_scene_id"], fields["active_scene_id"]):
+                followed = fields["active_scene_id"]
         for key, value in fields.items():
             set_setting(conn, key, value)
-    await live.notify(settings=True)
+    await live.notify(scene_id=followed, settings=True)
     return {"ok": True}
 
 
@@ -922,6 +1187,13 @@ async def _remote_done(**extra) -> dict:
     return {"ok": True, "scene": name, "blackout": settings["blackout"], **extra}
 
 
+@app.api_route("/api/remote/lightning", methods=["GET", "POST"])
+async def remote_lightning():
+    """A flash of lightning on the beamer."""
+    await live.flash()
+    return {"ok": True}
+
+
 @app.api_route("/api/remote/blackout", methods=["GET", "POST"])
 async def remote_blackout():
     with get_conn() as conn:
@@ -961,6 +1233,7 @@ async def remote_scene(direction: str):
         current = get_settings(conn)["active_scene_id"]
         idx = ids.index(current) if current in ids else -1
         idx = (idx + (1 if direction == "next" else -1)) % len(ids)
+        _follow_floor_view(conn, current, ids[idx])
         set_setting(conn, "active_scene_id", ids[idx])
     return await _remote_done()
 

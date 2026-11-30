@@ -12,6 +12,43 @@ Neue Einträge kommen laufend unter „Unveröffentlicht“; beim Release bekomm
 
 ## Unveröffentlicht
 
+## 0.5.0 – Karten aus Wyrmforge: Licht, Wetter, Stockwerke
+
+- **Karte:** In Wyrmforge für die Spieler ausgeblendete Objekte (z. B. Fallen) siehst du in der Karte blass, als
+  gestricheltes rotes Feld mit durchgestrichenem Auge und Namen, auch unter dem Nebel; der Beamer zeigt sie
+  nicht. Ein Klick mit „Auswahl“ auf das Auge deckt das Objekt für die Spieler auf (grün, offenes Auge), ein
+  zweiter verdeckt es wieder. Dafür die Karte mit Wyrmforge ab dieser Version exportieren.
+  Das Auge sitzt an der Ecke des Objekts, damit bei einer versteckten Laterne auch ihr Licht anklickbar bleibt.
+
+- **Karte:** Stockwerke am Tisch. Die Stockwerke eines Gebäudes aus Wyrmforge stehen in der Szenenliste
+  zusammen unter seinem Namen, das oberste zuoberst. Treppen, Leitern und Falltüren erscheinen in der Karte
+  mit „↑“ oder „↓“ und ihrem Ziel; mit „Auswahl“ angeklickt gehen die Tokens an der Treppe aufs andere
+  Stockwerk, an dieselbe Stelle der Treppe dort, und der Beamer folgt, wenn er das Stockwerk zeigte. Der
+  Nebel des Kriegs bleibt pro Stockwerk erhalten.
+  Wechselt der Beamer auf ein anderes Stockwerk desselben Gebäudes (Treppe, Szenenliste, Stream Deck),
+  zeigt er dort denselben Ausschnitt.
+
+- **Karte:** Wetter auf dem Beamer, für jede Szene: Nebel (ziehende Schwaden, Farbe wählbar), Regen und Schnee,
+  getrieben vom Wind (Stärke und Richtung). Einstellbar unter „Sicht → Wetter“, mit Vorschau wie am Beamer;
+  Karten aus Wyrmforge bringen ihr Wetter mit, ihre Räume drinnen bleiben trocken und klar. „⚡ Blitz“ lässt
+  den Beamer kurz aufleuchten, auch vom Stream Deck aus (`/map/api/remote/lightning`).
+
+- **Karte:** Licht am Spieltisch für Karten aus Wyrmforge. Fackeln, Kerzen und Laternen leuchten auf dem
+  Beamer mit Schatten an den Wänden und flackern; es ist drinnen und draussen unterschiedlich dunkel. Unter
+  „Sicht → Licht“ stellst du die Tageszeit (draussen) und die Dunkelheit drinnen ein und siehst auf Wunsch
+  eine Vorschau wie am Beamer. Lichter mit „Auswahl“ anklicken löscht und entzündet sie.
+  Ist das Licht beim Export aus Wyrmforge ins Bild eingebacken, steht dort ein Hinweis statt der Regler.
+- **Karte:** Dunkelsicht: Ein Spieler-Token mit Sicht sieht im Dunkeln in Reichweite grau. Die Reichweite kommt
+  aus dem Charakterblatt (Sinne, z. B. „Dunkelsicht 18 m“) oder wird beim Token eingetragen.
+
+- **Karte:** Karten aus Wyrmforge importieren, dem Battlemap-Editor von Wyrmdesk: dieselbe Schaltfläche
+  nimmt jetzt auch `.uvtt` aus Wyrmforge und dessen ZIP mit mehreren Stockwerken. Übernommen werden
+  Geheimtüren (für die Spieler eine Wand, für dich violett und per Klick zu öffnen), Fenster (Sicht geht
+  durch), einseitige Wände wie Klippenkanten (sperren die Sicht nur von einer Seite) und die Räume als
+  Bereiche zum Aufdecken. Ein ZIP wird zu einer Szene pro Stockwerk, als ein Gebäude zusammengehörig, die
+  Treppen verbunden. Lichter, Dunkelheit, Wetter und versteckte Objekte (Fallen) kommen mit und werden in
+  den nächsten Schritten am Tisch sichtbar. Karten aus Dungeondraft laufen wie bisher.
+
 ## 0.4.0 – Mehrere Kämpfe auf einer Karte
 
 - **Karte:** Die Tokens der Gruppe bleiben stehen, wenn im Tracker ein anderer Encounter läuft. Sie gehören

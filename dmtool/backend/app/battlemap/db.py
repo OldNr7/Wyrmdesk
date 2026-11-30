@@ -60,11 +60,21 @@ MIGRATIONS = {
         ("campaign_id", "INTEGER"),
         # The DM's notes on the map {id, x, y, text, open}; never sent to the beamer (live.player_state).
         ("notes", "TEXT NOT NULL DEFAULT '[]'"),
+        # Battlemaps from Wyrmforge, see schema.sql.
+        ("lights", "TEXT NOT NULL DEFAULT '[]'"),
+        ("lighting", "TEXT NOT NULL DEFAULT '{}'"),
+        ("weather", "TEXT NOT NULL DEFAULT '{}'"),
+        ("hidden_objects", "TEXT NOT NULL DEFAULT '[]'"),
+        ("links", "TEXT NOT NULL DEFAULT '[]'"),
+        ("building", "TEXT"),
+        ("floor_index", "INTEGER"),
+        ("floor_name", "TEXT"),
     ],
     "tokens": [
         ("vision", "INTEGER NOT NULL DEFAULT 0"),
         ("character_id", "INTEGER"),
         ("encounter_id", "INTEGER"),
+        ("darkvision", "INTEGER"),
     ],
 }
 

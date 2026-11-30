@@ -5,6 +5,8 @@ Both FastAPI apps (DM and player display) run in the same process and event loop
 """
 import json
 import os
+import re
+import sqlite3
 
 from fastapi import WebSocket
 
@@ -31,10 +33,15 @@ def scene_detail(conn, scene_id: int) -> dict | None:
     scene["vision_polys"] = json.loads(scene["vision_polys"])
     scene["templates"] = json.loads(scene["templates"])
     scene["notes"] = json.loads(scene.get("notes") or "[]")
+    for key, empty in (("lights", "[]"), ("lighting", "{}"), ("weather", "{}"), ("hidden_objects", "[]"), ("links", "[]")):
+        scene[key] = json.loads(scene.get(key) or empty)
     scene["map_url"] = f"/maps/{scene['map_file']}" if scene["map_file"] else None
     scene["fog_base_url"] = f"/maps/{scene['fog_base']}" if scene["fog_base"] else None
     tokens = conn.execute("SELECT * FROM tokens WHERE scene_id = ? ORDER BY id", (scene_id,)).fetchall()
     scene["tokens"] = [row_to_dict(t) for t in tokens]
+    # The DM view's light preview: the same as on the beamer.
+    scene["light"] = light_payload(conn, scene)
+    scene["weather_live"] = weather_payload(scene)
     return scene
 
 
@@ -47,9 +54,83 @@ def scene_list(conn) -> list[dict]:
     """The scenes of the campaign open in the Kampagnenbuch, and those not assigned to any yet."""
     campaign = current_campaign(conn)
     rows = conn.execute(
-        "SELECT id, name, map_file, campaign_id FROM scenes WHERE ? IS NULL OR campaign_id = ? OR campaign_id IS NULL "
+        "SELECT id, name, map_file, campaign_id, building, floor_index, floor_name FROM scenes "
+        "WHERE ? IS NULL OR campaign_id = ? OR campaign_id IS NULL "
         "ORDER BY (campaign_id IS NULL), sort_order, id", (campaign, campaign)).fetchall()
     return [row_to_dict(r) for r in rows]
+
+
+# "darkvision 60 ft.", "Dunkelsicht 18 m" in a stat block's senses.
+DARKVISION_RE = re.compile(r"(?:darkvision|dunkelsicht)\D{0,6}(\d+(?:[.,]\d+)?)\s*(ft|feet|fuss|fu\u00df|m)?", re.I)
+
+
+def darkvision_feet(stat_block: str | dict | None) -> int:
+    if not stat_block:
+        return 0
+    sb = json.loads(stat_block) if isinstance(stat_block, str) else stat_block
+    m = DARKVISION_RE.search(str((sb or {}).get("senses") or ""))
+    if not m:
+        return 0
+    value = float(m.group(1).replace(",", "."))
+    return round(value * 10 / 3) if (m.group(2) or "").lower() == "m" else round(value)
+
+
+def token_darkvision(conn, token: dict) -> int:
+    """Set on the token, else from the character sheet of the party member behind it."""
+    if token.get("darkvision") is not None:
+        return max(0, int(token["darkvision"]))
+    if not token.get("character_id"):
+        return 0
+    try:
+        row = conn.execute("SELECT stat_block FROM characters WHERE id = ?", (token["character_id"],)).fetchone()
+    except sqlite3.OperationalError:  # no Kampagnenbuch tables
+        return 0
+    return darkvision_feet(row["stat_block"]) if row else 0
+
+
+def light_payload(conn, scene: dict) -> dict | None:
+    """Dynamic light for the beamer (shared_static/light.js), for maps from Wyrmforge with light."""
+    lighting = scene["lighting"]
+    if not lighting or lighting.get("baked"):
+        return None
+    # Only what stops light; secret doors as plain walls or doors, so nothing gives them away.
+    walls = [{"a": w["a"], "b": w["b"], "kind": "door" if w["kind"] == "secret" else w["kind"],
+              "open": bool(w.get("open")), "side": w.get("side") or 0} for w in scene["walls"]]
+    viewers = []
+    for t in scene["tokens"]:
+        if t["vision"]:
+            dv = token_darkvision(conn, t)
+            if dv:
+                viewers.append({"id": t["id"], "x": t["x"], "y": t["y"], "range": dv})
+    return {
+        "lights": [l for l in scene["lights"] if l.get("on", True)],
+        "walls": walls,
+        "areas": [{"points": a["points"], "indoor": not a.get("outdoor", False), "darkness": a.get("darkness")}
+                  for a in scene["areas"] if "outdoor" in a],
+        "darkness": lighting.get("darkness", 0), "indoorDarkness": lighting.get("indoorDarkness", 0),
+        "tint": lighting.get("tint", "#141a2e"), "viewers": viewers,
+    }
+
+
+WEATHER_KEYS = ("fog", "fogColor", "rain", "snow", "windFrom", "wind")
+
+
+def weather_payload(scene: dict) -> dict | None:
+    """Weather on the beamer (shared_static/weather.js): any scene can have it; rooms from Wyrmforge that
+    are indoors stay dry and clear."""
+    w = scene["weather"]
+    if not w or w.get("baked") or not any((w.get(k) or 0) > 0 for k in ("fog", "rain", "snow")):
+        return None
+    return {
+        **{k: w[k] for k in WEATHER_KEYS if k in w},
+        "shelter": [a["points"] for a in scene["areas"] if "outdoor" in a and not a["outdoor"]],
+    }
+
+
+async def flash() -> None:
+    """Lightning: a short flash on the beamer (and in the DM view)."""
+    await _send_all(player_sockets, {"type": "flash"})
+    await _send_all(dm_sockets, {"type": "flash"})
 
 
 def player_payload(conn) -> dict:
@@ -90,6 +171,11 @@ def player_payload(conn) -> dict:
             "view_x": scene["view_x"], "view_y": scene["view_y"], "view_zoom": scene["view_zoom"],
             "tokens": tokens, "sight": sight,
             "templates": [t for t in scene["templates"] if t.get("on_player", True)],
+            "light": light_payload(conn, scene),
+            "weather": weather_payload(scene),
+            # Hidden objects the DM revealed: their pictures, drawn on the map (under the fog).
+            "revealed": [{"url": f"/maps/{o['image']}", "x": o["x"], "y": o["y"], "w": o["iw"], "h": o["ih"]}
+                         for o in scene["hidden_objects"] if o.get("revealed") and o.get("image")],
         }
     return {
         "blackout": settings["blackout"], "calibrate": settings["calibrate"], "ppi": settings["ppi"],

@@ -58,6 +58,8 @@ const TERM_INFO = {
   prepared: [t("Vorbereitete Zauber"), t("So viele Zauber (ohne Zaubertricks) können nach einer langen Rast aus der Zauberliste vorbereitet werden. Nur vorbereitete Zauber können gewirkt werden.")],
   slots: [t("Zauberplätze"), t("Jeder Zauber ab Grad 1 verbraucht einen Platz seines Grades oder höher. Mit einem höheren Platz wird der Zauber oft stärker. Ein Klick auf einen Platz markiert ihn als verbraucht. Eine lange Rast bringt alle zurück.")],
   pact: [t("Paktmagie"), t("Hexenmeister haben wenige Plätze, die alle den gleichen, höchsten Grad haben und schon nach einer kurzen Rast zurückkommen.")],
+  rations: [t("Tagesrationen"), t("Eine Ration ist Essen für einen Tag und wiegt 1 kg. Wer nichts isst, hält 3 + KON-Modifikator Tage durch (mindestens 1), danach droht pro Tag eine Stufe Erschöpfung. Hier zählt der Vorrat herunter, ohne das Blatt zu bearbeiten.")],
+  load: [t("Traglast"), t("Der Charakter trägt Stärke × 7,5 kg (Stärke × 15 Pfund), mit der Eigenschaft Kräftiger Körperbau das Doppelte. Bis zum Doppelten davon kann er schieben, ziehen oder heben, bewegt sich dabei aber nur 1,5 m weit. Gezählt werden Inventar, Munition, Rationen und Münzen (50 Münzen = 0,5 kg). Gegenstände ohne bekanntes Gewicht stehen darunter.")],
   ammo: [t("Munition"), t("Fernkampfwaffen mit der Eigenschaft Munition verbrauchen bei jedem Angriff ein Geschoss. Nach dem Kampf kann man die Hälfte der verschossenen Munition wieder einsammeln.")],
   attack: [t("Angriffe"), t("Angriffswurf: W20 + Bonus gegen die RK des Ziels. Bei einem Treffer wird der Schaden gewürfelt. Eine natürliche 20 ist ein kritischer Treffer: alle Schadenswürfel werden doppelt gewürfelt.")],
   rest: [t("Rasten"), t("Kurze Rast (mind. 1 Stunde): Trefferwürfel ausgeben, Paktmagie und manche Fähigkeiten kommen zurück. Lange Rast (8 Stunden): alle Trefferpunkte und Zauberplätze kommen zurück, temporäre Trefferpunkte verfallen.")],
@@ -201,6 +203,14 @@ const WEAPON_DE = enNames({
   "crossbow, hand": "Handarmbrust", "crossbow, heavy": "Schwere Armbrust", longbow: "Langbogen", net: "Netz",
 });
 
+// SRD armor names (Open5e, English) in German, for "+1 Kettenhemd" and the like.
+const ARMOR_DE = enNames({
+  padded: "Gepolsterte Rüstung", leather: "Lederrüstung", "studded leather": "Beschlagene Lederrüstung",
+  hide: "Fellrüstung", "chain shirt": "Kettenhemd", "scale mail": "Schuppenpanzer", breastplate: "Brustplatte",
+  "half plate": "Halbplatte", "ring mail": "Ringpanzer", "chain mail": "Kettenpanzer", splint: "Schienenpanzer",
+  plate: "Ritterrüstung", shield: "Schild",
+});
+
 const DAMAGE_TYPE_DE = enNames({
   slashing: "Hieb", piercing: "Stich", bludgeoning: "Wucht", fire: "Feuer", cold: "Kälte", lightning: "Blitz",
   thunder: "Schall", acid: "Säure", poison: "Gift", necrotic: "Nekrotisch", radiant: "Gleissend",
@@ -209,6 +219,65 @@ const DAMAGE_TYPE_DE = enNames({
 
 // Ammunition always on offer, besides ammunition items from the library.
 const STANDARD_AMMO = [t("Pfeile"), t("Armbrustbolzen"), t("Blasrohrnadeln"), t("Schleuderkugeln")];
+
+// Weight of one piece of ammunition in pounds (PHB: 20 arrows 1 lb, 20 bolts 1.5 lb, 50 needles 1 lb,
+// 20 sling bullets 1.5 lb), by name in either language.
+const AMMO_WEIGHTS = [
+  [/arrow|pfeil/i, 1 / 20],
+  [/bolt|bolzen/i, 1.5 / 20],
+  [/needle|nadel/i, 1 / 50],
+  [/bullet|kugel/i, 1.5 / 20],
+];
+
+// Peoples with Powerful Build (count as one size larger for carrying), matched against the "Volk" field.
+const POWERFUL_BUILD = /goliath|firbolg|bugbear|grottenschrat|loxodon|centaur|zentaur/i;
+
+// Common adventuring gear of the PHB in pounds, for inventory entries without an item from the list.
+// Keys in lower case, English and German.
+const GEAR_WEIGHTS = (() => {
+  const list = [
+    [["backpack", "rucksack"], 5], [["bedroll", "schlafsack"], 7], [["blanket", "decke"], 3],
+    [["mess kit", "essgeschirr"], 1], [["tinderbox", "zunderkästchen"], 1], [["torch", "fackel", "torches", "fackeln"], 1],
+    [["rations", "ration", "rations (1 day)", "tagesration", "rationen", "tagesrationen", "rationen (1 tag)"], 2],
+    [["waterskin", "wasserschlauch"], 5], [["rope, hempen", "hempen rope", "hanfseil", "seil"], 10],
+    [["rope, silk", "silk rope", "seidenseil"], 5], [["crowbar", "brechstange"], 5], [["hammer"], 3],
+    [["piton", "kletterhaken"], 0.25], [["lantern, hooded", "hooded lantern", "kapuzenlaterne", "laterne"], 2],
+    [["lantern, bullseye", "bullseye lantern", "blendlaterne"], 2], [["oil", "oil (flask)", "öl", "lampenöl"], 1],
+    [["lamp", "lampe"], 1], [["candle", "kerze"], 0], [["chalk", "kreide"], 0],
+    [["healer's kit", "heilerausrüstung", "heilerset"], 3], [["component pouch", "materialkomponentenbeutel", "komponentenbeutel"], 2],
+    [["holy symbol", "amulet", "heiliges symbol", "amulett"], 1], [["emblem"], 0], [["reliquary", "reliquiar"], 2],
+    [["spellbook", "zauberbuch"], 3], [["book", "buch"], 5], [["thieves' tools", "diebeswerkzeug"], 1],
+    [["ink", "ink (1 ounce bottle)", "tinte"], 0], [["ink pen", "quill", "schreibfeder", "federkiel"], 0],
+    [["parchment", "pergament"], 0], [["paper", "papier"], 0], [["case, map or scroll", "kartenhülle", "schriftrollenhülle"], 1],
+    [["quiver", "köcher"], 1], [["case, crossbow bolt", "bolzenkasten", "bolzenköcher"], 1],
+    [["potion of healing", "heiltrank", "trank der heilung"], 0.5], [["vial", "phiole"], 0], [["flask", "flasche"], 1],
+    [["jug", "krug"], 4], [["pouch", "beutel"], 1], [["sack"], 0.5], [["chest", "truhe"], 25], [["basket", "korb"], 2],
+    [["bucket", "eimer"], 2], [["climber's kit", "kletterausrüstung"], 12], [["disguise kit", "verkleidungsausrüstung"], 3],
+    [["forgery kit", "fälscherausrüstung"], 5], [["herbalism kit", "kräuterkundeausrüstung"], 3],
+    [["poisoner's kit", "giftmischerausrüstung"], 2], [["navigator's tools", "navigationswerkzeug"], 2],
+    [["tent", "tent, two-person", "zelt"], 20], [["clothes, common", "common clothes", "gewöhnliche kleidung", "kleidung"], 3],
+    [["clothes, traveler's", "traveler's clothes", "reisekleidung"], 4], [["clothes, fine", "fine clothes", "edle kleidung"], 6],
+    [["clothes, costume", "costume clothes", "kostüm"], 4], [["robes", "robe"], 4], [["grappling hook", "enterhaken", "wurfanker"], 4],
+    [["shovel", "schaufel"], 5], [["pick, miner's", "miner's pick", "spitzhacke"], 10], [["ball bearings", "kugellager", "stahlkugeln"], 2],
+    [["caltrops", "krähenfüsse", "krähenfüße"], 2], [["manacles", "handschellen"], 6], [["mirror, steel", "steel mirror", "stahlspiegel", "spiegel"], 0.5],
+    [["lock", "schloss"], 1], [["whetstone", "wetzstein"], 1], [["soap", "seife"], 0], [["signal whistle", "signalpfeife"], 0],
+    [["string", "schnur"], 0], [["hunting trap", "jagdfalle", "tierfalle"], 25], [["block and tackle", "flaschenzug"], 5],
+    [["abacus", "abakus"], 2], [["alchemist's fire", "alchemistenfeuer"], 1], [["acid", "acid (vial)", "säure"], 1],
+    [["antitoxin", "gegengift"], 0], [["holy water", "weihwasser"], 1], [["magnifying glass", "lupe", "vergrösserungsglas", "vergrößerungsglas"], 0],
+    [["perfume", "parfüm"], 0], [["pole", "pole (10-foot)", "stange", "stange (3 m)"], 7], [["ram, portable", "tragbarer rammbock", "rammbock"], 35],
+    [["sealing wax", "siegelwachs"], 0], [["bell", "glocke"], 0], [["hourglass", "sanduhr"], 1], [["spyglass", "fernrohr"], 1],
+    [["orb", "kugel (arkaner fokus)"], 3], [["crystal", "kristall"], 1], [["rod", "zepter"], 2], [["staff", "stab"], 4], [["wand", "zauberstab"], 1],
+    [["sprig of mistletoe", "mistelzweig"], 0], [["totem"], 0], [["yew wand", "eibenstab"], 1], [["wooden staff", "holzstab"], 4],
+    [["burglar's pack", "einbrecherausrüstung"], 46.5], [["diplomat's pack", "diplomatenausrüstung"], 36],
+    [["dungeoneer's pack", "verliesforscherausrüstung", "gewölbeforscherausrüstung"], 61.5], [["entertainer's pack", "unterhaltungskünstlerausrüstung", "entertainerausrüstung"], 38],
+    [["explorer's pack", "entdeckerausrüstung"], 59], [["priest's pack", "priesterausrüstung"], 24], [["scholar's pack", "gelehrtenausrüstung"], 22],
+    [["drum", "trommel"], 3], [["flute", "flöte"], 1], [["lute", "laute"], 2], [["lyre", "leier"], 2], [["horn"], 2], [["bagpipes", "dudelsack"], 6],
+    [["dice set", "würfelset", "würfel"], 0], [["playing card set", "kartenspiel"], 0], [["artisan's tools", "handwerkszeug"], 5],
+  ];
+  const map = {};
+  for (const [names, lb] of list) for (const n of names) map[n] = lb;
+  return map;
+})();
 
 // Base walking speed in feet by people (PHB and common supplements), matched against the free-text
 // "Volk" field. First match wins, so subraces and "Halb-" peoples come before the plain names.

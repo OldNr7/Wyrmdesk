@@ -29,6 +29,8 @@ DEFAULT_SETTINGS = {
     "ppi": 40.0,
     # Rotation of the player view in degrees, so the map faces the right side of the table.
     "rotation": 0,
+    # Colour of the fog of war on the beamer (soft-edged there); the DM's map keeps its own.
+    "fog_color": "#34363a",
     # Keystone correction: where the four screen corners (tl, tr, br, bl) should land,
     # as fractions of the screen. None means no correction.
     "keystone": None,
@@ -69,6 +71,10 @@ MIGRATIONS = {
         ("building", "TEXT"),
         ("floor_index", "INTEGER"),
         ("floor_name", "TEXT"),
+        # The grid of an imported Universal VTT file {size, ox, oy}, to go back to; grid_locked keeps the grid
+        # as it is (measuring and the fields are off), set on import.
+        ("grid_import", "TEXT"),
+        ("grid_locked", "INTEGER NOT NULL DEFAULT 0"),
     ],
     "tokens": [
         ("vision", "INTEGER NOT NULL DEFAULT 0"),

@@ -1,5 +1,5 @@
 import { embers } from "./embers.js";
-import { FogMask, SightDim, TiledMap, connectSocket, drawGrid, drawTemplate, drawToken, keystoneMatrix, loadImage } from "./shared/scene.js";
+import { FogMask, SightDim, SoftEdge, TiledMap, connectSocket, drawGrid, drawTemplate, drawToken, keystoneMatrix, loadImage } from "./shared/scene.js";
 import { Lighting, animated } from "./shared/light.js";
 import { Weather } from "./shared/weather.js";
 
@@ -10,6 +10,12 @@ const handlesEl = document.getElementById("handles");
 
 const fog = new FogMask(() => (dirty = true));
 const sightDim = new SightDim();
+// On the table the fog has soft edges and a colour of its own (Tisch einrichten → Nebel), by default a dark
+// grey: gentler than black with hard edges.
+const FOG_COLOR = "#34363a";
+const FOG_FADE = 0.3; // width of the soft edge, in grid cells
+const fogSoft = new SoftEdge();
+const sightSoft = new SoftEdge();
 const mapTiles = new TiledMap(() => (dirty = true));
 // Dynamic light of maps from Wyrmforge (scene.light), shared with the DM view's preview.
 const lighting = new Lighting();
@@ -255,12 +261,13 @@ function render() {
   }
   if (scene.light) drawLight(ctx, scene, scale);
   for (const t of scene.tokens) {
-    drawToken(ctx, t, scene.grid_size, { current: t.current, dead: t.dead, pxPerUnit: scale, onLoad: () => (dirty = true) });
+    drawToken(ctx, t, scene.grid_size, { current: t.current, dead: t.dead, boss: t.boss, pxPerUnit: scale, onLoad: () => (dirty = true) });
   }
   for (const t of scene.templates || []) drawTemplate(ctx, t, scene.grid_size, 1 / scale);
   // Explored but currently unseen ground stays visible, only darker.
-  if (scene.sight.length) sightDim.draw(ctx, scene, 0.55);
-  if (scene.fog_enabled) fog.draw(ctx, scene, 1);
+  const fade = scene.grid_size * FOG_FADE;
+  if (scene.sight.length) sightSoft.draw(ctx, scene, sightDim, { fade, alpha: 0.55 });
+  if (scene.fog_enabled) fogSoft.draw(ctx, scene, fog, { fade, color: state.fog_color || FOG_COLOR });
   if (!mapTiles.tiles.length) renderMapStatus(w, h, rot);
   drawFlash(w, h);
 }

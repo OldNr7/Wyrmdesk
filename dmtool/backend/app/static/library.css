@@ -254,6 +254,8 @@
 
 /* Classes, subclasses, peoples and backgrounds (options.js) */
 #library .list-item.opt-edit { flex-direction: column; align-items: stretch; }
+#library .list-item.item-edit { flex-direction: column; align-items: stretch; gap: 8px; }
+#library .item-edit .edit-row textarea { width: 100%; }
 #library .opt-details { padding: 6px 16px 12px; font-size: 0.9rem; }
 #library .opt-details h4 { margin: 12px 0 4px; }
 #library .opt-feature summary { cursor: pointer; padding: 2px 0; }

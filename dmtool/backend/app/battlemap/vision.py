@@ -87,6 +87,17 @@ def _simplify(points: list[tuple], tolerance: float) -> list[list[float]]:
     return [[round(x, 1), round(y, 1)] for x, y in kept]
 
 
+# Where a token counts as seen: its centre or one of these points on a ring at this share of its radius
+# (eight directions). 0.6: about a third of the token in sight is enough, a sliver at its rim is not.
+SIGHT_RING = 0.6
+
+
+def token_in_sight(x: float, y: float, radius: float, polys: list[list[list[float]]]) -> bool:
+    points = [(x, y)] + [(x + radius * SIGHT_RING * math.cos(a * math.pi / 4),
+                          y + radius * SIGHT_RING * math.sin(a * math.pi / 4)) for a in range(8)]
+    return any(point_in_polygon(px, py, p) for px, py in points for p in polys)
+
+
 def point_in_polygon(x: float, y: float, poly: list[list[float]]) -> bool:
     inside = False
     j = len(poly) - 1

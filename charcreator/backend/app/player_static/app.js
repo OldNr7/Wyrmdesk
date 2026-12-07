@@ -200,11 +200,24 @@ function renderSheet() {
   document.getElementById("campaign-name").textContent = campaignTitle();
 
   const root = document.createElement("div");
-  root.innerHTML = pcSheetHtml(current, editing, { live: true, portrait: current.avatar_path, portraitEdit: editing && !campaign.open, portraitFallback: sheetPortrait() });
+  root.innerHTML = pcSheetHtml(current, editing, {
+    live: true, tabs: sheetTab(), portrait: current.avatar_path, portraitEdit: editing && !campaign.open, portraitFallback: sheetPortrait(),
+  });
   appEl.replaceChildren(root);
+  bindSheetTabs(root, (key) => storage((s) => s.setItem(TAB_KEY, key)));
   if (editing) bindSheet(root);
   else bindPcLive(root, current, liveActions);
 }
+
+// The open register of the sheet (Stats, Ausrüstung …), the same in every collection of this browser.
+const TAB_KEY = "ccSheetTab";
+const sheetTab = () => storage((s) => s.getItem(TAB_KEY)) || "stats";
+
+// The sheet's register bar sticks right below the header.
+const topEl = document.querySelector(".top");
+const setStickyTop = () => document.documentElement.style.setProperty("--sheet-sticky-top", `${topEl.offsetHeight}px`);
+setStickyTop();
+new ResizeObserver(setStickyTop).observe(topEl);
 
 // Without a picture of its own a character shows its class's (creation.js); the list only knows the
 // class by name, the open sheet by its key.
@@ -219,7 +232,7 @@ const liveActions = {
   // base: the state the change started from; refused (409) if it changed meanwhile.
   playState: (play_state, extra = {}) => liveChange(`${API}/characters/${current.id}/play-state`, "PUT",
     { play_state, base: current.play_state || {}, ...extra }),
-  rest: (kind) => liveChange(`${API}/characters/${current.id}/rest?kind=${kind}`, "POST"),
+  rest: (kind, ration) => liveChange(`${API}/characters/${current.id}/rest?kind=${kind}${ration ? "&ration=1" : ""}`, "POST"),
 };
 
 async function liveChange(path, method, body) {

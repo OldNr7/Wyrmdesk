@@ -139,7 +139,7 @@ class PlayState(BaseModel):
 
 
 # The only stat_block keys a live change may set; everything else needs the editor.
-LIVE_SHEET_KEYS = {"equipped", "spell_list", "ac_adjust", "mage_armor"}
+LIVE_SHEET_KEYS = {"equipped", "spell_list", "ac_adjust", "mage_armor", "coins"}
 
 
 @app.put("/api/player/characters/{char_id}/play-state")
@@ -163,9 +163,10 @@ async def player_set_play_state(char_id: int, body: PlayState):
 
 
 @app.post("/api/player/characters/{char_id}/rest")
-async def player_rest(char_id: int, kind: str):
+async def player_rest(char_id: int, kind: str, ration: int = 0):
     """Short rest: pact magic slots and short-rest resources (Ki) come back.
-    Long rest: everything, plus all HP and spell slots; temporary HP end."""
+    Long rest: everything, plus all HP and spell slots; temporary HP end.
+    ration=1 also eats one day ration (the sheet asks the player first)."""
     if kind not in ("short", "long"):
         raise HTTPException(400, "kind must be short or long")
     with get_conn() as conn:
@@ -176,6 +177,9 @@ async def player_rest(char_id: int, kind: str):
         state["res_used"] = {k: v for k, v in state.get("res_used", {}).items() if kind == "short" and not k.startswith("short:")}
         if kind == "long":
             state["slots_used"] = {}
+            state.pop("concentration", None)
+            if ration:
+                state["rations"] = max(0, (int(state.get("rations") or 0)) - 1)
             # Half the hit dice (character level), at least one, come back.
             level = int((c["stat_block"] or {}).get("level") or 1)
             state["hd_used"] = max(0, int(state.get("hd_used", 0)) - max(1, level // 2))

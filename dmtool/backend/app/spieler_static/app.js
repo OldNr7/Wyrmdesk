@@ -7,11 +7,14 @@ let spellsClass = null;
 
 const CHAR_KEY = "spieler_character_id";
 const INIT_KEY = "spieler_show_initiative";
+const TAB_KEY = "spieler_sheet_tab";
 // While reading, check for changes from the DM (or another device) this often.
 const POLL_MS = 3000;
 
 let current = null;
 let editing = false;
+// The open register of the sheet (Stats, Ausrüstung …); survives redraws and reloads.
+let sheetTab = load(TAB_KEY) || "stats";
 
 const sheetEl = document.getElementById("sheet");
 const selectEl = document.getElementById("char-select");
@@ -148,9 +151,13 @@ function render() {
   // A fresh element every time, so listeners from the previous render don't pile up.
   const root = document.createElement("div");
   root.innerHTML = pcSheetHtml(current, editing, {
-    live: true, portrait: current.avatar_path, portraitEdit: editing, portraitFallback: characterPortraitFallback(current),
+    live: true, tabs: sheetTab, portrait: current.avatar_path, portraitEdit: editing, portraitFallback: characterPortraitFallback(current),
   });
   sheetEl.replaceChildren(root);
+  bindSheetTabs(root, (key) => {
+    sheetTab = key;
+    store(TAB_KEY, key);
+  });
   if (editing) bindSheet(root);
   else bindPcLive(root, current, liveActions);
 }
@@ -162,7 +169,7 @@ const liveActions = {
   // base: the state the change started from; refused (409) if it changed meanwhile.
   playState: (play_state, extra = {}) => liveChange(`/api/player/characters/${current.id}/play-state`, "PUT",
     { play_state, base: current.play_state || {}, ...extra }),
-  rest: (kind) => liveChange(`/api/player/characters/${current.id}/rest?kind=${kind}`, "POST"),
+  rest: (kind, ration) => liveChange(`/api/player/characters/${current.id}/rest?kind=${kind}${ration ? "&ration=1" : ""}`, "POST"),
 };
 
 async function liveChange(path, method, body) {
@@ -295,8 +302,8 @@ async function poll() {
   try {
     const fresh = await api(`/api/player/characters/${current.id}`);
     if (editing || !current || fresh.id !== current.id || versionOf(fresh) === versionOf(current)) return;
-    // Don't throw away a number the player is typing into the HP or temp HP field.
-    if (document.activeElement && document.activeElement.matches(".pc-hp-amount, .pc-temp-input, [data-ammo-start]")) return;
+    // Don't throw away what the player is typing (HP, temp HP, a new item, a weight).
+    if (document.activeElement && document.activeElement.matches(".pc-hp-amount, .pc-temp-input, [data-ammo-start], [data-inv-name], [data-inv-qty], [data-inv-weight], [data-inv-weight-new], [data-coin-live], [data-coin-amount]")) return;
     current = fresh;
     render();
   } catch (e) {
@@ -332,6 +339,12 @@ function showInitiative(on) {
 document.getElementById("init-toggle").addEventListener("click", () => {
   showInitiative(document.getElementById("initiative").hidden);
 });
+
+// The sheet's register bar sticks right below the header (and the turn order, when shown).
+const topEl = document.querySelector(".top");
+const setStickyTop = () => document.documentElement.style.setProperty("--sheet-sticky-top", `${topEl.offsetHeight}px`);
+setStickyTop();
+new ResizeObserver(setStickyTop).observe(topEl);
 
 // ---------- start ----------
 

@@ -1,7 +1,9 @@
 import { createRenderer } from "/shared/markdown.js";
+import { relayout as relayoutBoard, setRenderer as setBoardRenderer, showBoard } from "./board.js";
 
 // Players see link labels only, never which entries exist.
 const render = createRenderer(null);
+setBoardRenderer(render);
 const $ = (id) => document.getElementById(id);
 
 // ?overlay=1: embedded in the battlemap beamer view. Transparent page, turned like the
@@ -26,7 +28,10 @@ function apply(state) {
   document.body.classList.toggle("sideways", rotation % 180 !== 0);
   $("stage").style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
 
-  const h = state.handout;
+  // The quest board takes the whole stage instead of the handout frame.
+  const board = state.handout?.board || null;
+  showBoard(board);
+  const h = board ? null : state.handout;
   $("handout").hidden = !h;
   if (!h) return;
   $("title").textContent = h.title || "";
@@ -36,8 +41,28 @@ function apply(state) {
   const text = $("text");
   text.hidden = !h.text;
   text.innerHTML = h.text ? render(h.text) : "";
-  $("frame").classList.toggle("both", !!h.image && !!h.text);
+  // The sheet comes from the DM's Kampagnenbuch (charsheet.js), as HTML.
+  $("sheet-room").hidden = !h.sheet;
+  if ($("sheet").dataset.html !== (h.sheet || "")) {
+    $("sheet").innerHTML = h.sheet || "";
+    $("sheet").dataset.html = h.sheet || "";
+  }
+  $("frame").classList.toggle("both", !!h.image && !!(h.text || h.sheet));
+  if (h.sheet) requestAnimationFrame(fitSheet);
 }
+
+// As large as the room allows, at most twice its own size, never cut off.
+function fitSheet() {
+  const room = $("sheet-room");
+  const sheet = $("sheet");
+  sheet.style.transform = "none";
+  const s = Math.min(2, room.clientWidth / sheet.offsetWidth, room.clientHeight / sheet.offsetHeight);
+  sheet.style.transform = `scale(${s > 0 ? s : 1})`;
+}
+window.addEventListener("resize", () => {
+  if (!$("sheet-room").hidden) fitSheet();
+  relayoutBoard();
+});
 
 function connect() {
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);

@@ -142,13 +142,20 @@ function openLevelUp(entity, save) {
     let spells = 0;
     if (nx.spell.known !== null) spells = Math.max(0, nx.spell.known - ((x.spell && x.spell.known) || 0));
     else if (isSpellbook(d)) spells = 2;
-    const chosen = new Set([...d.spell_list.map((s) => String(s.id)), ...Object.values(c.picks).flatMap((set) => [...set])]);
-    const pool = classSpells(d.class_key).filter((sp) => !chosen.has(String(sp.id)));
-    const cantripPool = pool.filter((sp) => sp.level_int === 0);
-    const spellPool = pool.filter((sp) => sp.level_int >= 1 && sp.level_int <= nx.maxSpellLevel);
+    // Known: on the sheet already, by id or (imported sheets carry other ids) by name. They stay in the list,
+    // marked and not to pick, so the player sees what the character has.
+    const knownIds = new Set(d.spell_list.map((s) => String(s.id)));
+    const knownNames = new Set(d.spell_list.map((s) => String(s.name || "").toLowerCase()));
+    const known = (sp) => knownIds.has(String(sp.id)) || knownNames.has(String(sp.name || "").toLowerCase());
+    const picked = new Set(Object.values(c.picks).flatMap((set) => [...set]));
+    const all = classSpells(d.class_key).filter((sp) => !picked.has(String(sp.id)));
+    const cantripAll = all.filter((sp) => sp.level_int === 0);
+    const spellAll = all.filter((sp) => sp.level_int >= 1 && sp.level_int <= nx.maxSpellLevel);
+    const cantripPool = cantripAll.filter((sp) => !known(sp));
+    const spellPool = spellAll.filter((sp) => !known(sp));
     // Fewer in the library than the rules allow: as many as there are.
     return {
-      nx,
+      nx, known, cantripAll, spellAll,
       cantrips: Math.min(cantrips, cantripPool.length), cantripPool,
       spells: Math.min(spells, spellPool.length), spellPool,
       short: cantrips > cantripPool.length || spells > spellPool.length,
@@ -462,15 +469,18 @@ function openLevelUp(entity, save) {
           for (const sp of pool) (byLevel[sp.level_int] = byLevel[sp.level_int] || []).push(sp);
           return `<p><b>${title}: ${t("{n} von {max}", { n: set.size, max: need })}</b></p><div class="lu-spells">${Object.entries(byLevel)
             .map(([l, list]) => `<div class="pc-spell-level-label">${spellGroupLabel(Number(l))}</div>${list
-              .map((sp) => `<label class="lu-choice"><input type="checkbox" ${attr}="${sp.id}" ${set.has(String(sp.id)) ? "checked" : ""} ${!set.has(String(sp.id)) && set.size >= need ? "disabled" : ""} />
+              .map((sp) => s.known(sp)
+                ? `<label class="lu-choice lu-known"><input type="checkbox" checked disabled />
+                <span class="cs-info-link" ${infoAttr(`spell:${sp.id}:${sp.name}`)}>${esc(sp.name)}</span> <span class="pc-hint">${t("(schon bekannt)")}</span></label>`
+                : `<label class="lu-choice"><input type="checkbox" ${attr}="${sp.id}" ${set.has(String(sp.id)) ? "checked" : ""} ${!set.has(String(sp.id)) && set.size >= need ? "disabled" : ""} />
                 <span class="cs-info-link" ${infoAttr(`spell:${sp.id}:${sp.name}`)}>${esc(sp.name)}</span></label>`)
               .join("")}`)
             .join("")}</div>`;
         };
         const prepared = s.nx.spell.prepared !== null && !isSpellbook(d)
           ? `<p class="pc-hint">${t("Vorbereitete Zauber: ab jetzt {n} pro Tag, ausgewählt nach einer langen Rast.", { n: s.nx.spell.prepared })}</p>` : "";
-        return `${group(t("Neue Zaubertricks"), s.cantripPool, c.cantrips, s.cantrips, "data-cantrip")}
-          ${group(isSpellbook(d) ? t("Neue Zauber für das Zauberbuch") : t("Neue Zauber"), s.spellPool, c.spells, s.spells, "data-spell")}
+        return `${group(t("Neue Zaubertricks"), s.cantripAll, c.cantrips, s.cantrips, "data-cantrip")}
+          ${group(isSpellbook(d) ? t("Neue Zauber für das Zauberbuch") : t("Neue Zauber"), s.spellAll, c.spells, s.spells, "data-spell")}
           ${prepared}
           ${s.short ? `<p class="pc-warn">${t("Die Zauberliste der Bibliothek hat weniger Zauber dieser Klasse, als jetzt gewählt werden dürften.")}</p>` : ""}`;
       },

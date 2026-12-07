@@ -350,6 +350,78 @@ body:not(.no-scene) #empty-hint { display: none; }
 .c-pc { display: inline-block; width: 0.85em; height: 0.85em; margin-left: 4px; vertical-align: -0.05em; opacity: 0.75; }
 .c-pc svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 .c-hp { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.c-stats { padding: 0 5px; font-size: 12px; line-height: 18px; border-color: transparent; background: transparent; }
+.c-stats:hover { border-color: var(--accent-2); }
+
+/* ---------- stats windows: float over everything until closed ---------- */
+
+.stat-win {
+  position: fixed;
+  z-index: 900;
+  width: min(460px, 90vw);
+  max-height: 75vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--accent-2);
+  border-radius: 10px;
+  background: var(--panel, #1c1612);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.65);
+}
+.stat-win-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid rgb(184 137 46 / 0.35);
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+.stat-win-head b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-win-body { overflow: auto; padding: 8px; }
+/* A spell in a monster's list: hovering shows what it does. */
+.stat-win .spell-ref { border-bottom: 1px dotted currentColor; cursor: help; }
+.stat-win .spell-ref:hover { color: var(--accent, #b8892e); }
+.spell-tip {
+  position: fixed;
+  z-index: 100000;
+  width: min(380px, 92vw);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-2, #b8892e);
+  border-radius: 8px;
+  background: #f4ead5;
+  color: #2b2118;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.6);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.spell-tip .pc-print-spell-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline;
+  border-bottom: 1px solid #2b2118; padding-bottom: 3px; margin-bottom: 4px; }
+.spell-tip .pc-print-spell-head b { font-size: 15px; }
+.spell-tip .pc-print-spell-head span { font-style: italic; font-size: 12px; text-align: right; }
+.spell-tip .pc-print-spell-facts { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; }
+.spell-tip .pc-print-spell-text { margin-top: 6px; }
+.spell-tip .pc-print-spell-text p { margin: 0 0 6px; }
+
+/* ---------- encounter markers (DM only) ---------- */
+
+.note.enc .note-pin { border-color: rgb(192 57 43 / 0.8); background: radial-gradient(circle at 35% 30%, #6b2a22, #140d0b); }
+.note.enc.active .note-pin { border-color: #f3dca8; box-shadow: 0 2px 8px rgb(0 0 0 / 0.6), 0 0 16px 0 rgb(232 193 90 / 0.9); }
+.note-label {
+  position: absolute;
+  left: 18px;
+  top: -10px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: rgb(20 16 13 / 0.85);
+  border: 1px solid rgb(184 137 46 / 0.45);
+  color: #f3dca8;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
 
 .c-bar { height: 3px; margin: 0 6px 4px; background: var(--bg); border-radius: 2px; overflow: hidden; }
 .c-bar > div { height: 100%; background: var(--good); }

@@ -35,6 +35,7 @@ def scene_detail(conn, scene_id: int) -> dict | None:
     scene["notes"] = json.loads(scene.get("notes") or "[]")
     for key, empty in (("lights", "[]"), ("lighting", "{}"), ("weather", "{}"), ("hidden_objects", "[]"), ("links", "[]")):
         scene[key] = json.loads(scene.get(key) or empty)
+    scene["grid_import"] = json.loads(scene["grid_import"]) if scene.get("grid_import") else None
     scene["map_url"] = f"/maps/{scene['map_file']}" if scene["map_file"] else None
     scene["fog_base_url"] = f"/maps/{scene['fog_base']}" if scene["fog_base"] else None
     tokens = conn.execute("SELECT * FROM tokens WHERE scene_id = ? ORDER BY id", (scene_id,)).fetchall()
@@ -156,12 +157,14 @@ def player_payload(conn) -> dict:
             # Lurking monsters stay off the table until the DM reveals them in the tracker.
             if status.get("hidden"):
                 continue
-            # Creatures in explored but currently unseen rooms aren't shown either.
-            if sight and not any(vision.point_in_polygon(t["x"], t["y"], p) for p in sight):
+            # Creatures in explored but currently unseen rooms aren't shown either. A creature is seen as
+            # soon as a good part of it is in sight, not only once its centre is.
+            if sight and not vision.token_in_sight(t["x"], t["y"], t["size"] * scene["grid_size"] / 2, sight):
                 continue
             tokens.append({
                 "id": t["id"], "x": t["x"], "y": t["y"], "size": t["size"], "color": t["color"],
                 "image": t["image"], "current": status.get("current", False), "dead": status.get("dead", False),
+                "boss": status.get("boss", False),
             })
         scene = {
             "id": scene["id"], "map_url": scene["map_url"], "map_w": scene["map_w"], "map_h": scene["map_h"],
@@ -180,6 +183,7 @@ def player_payload(conn) -> dict:
     return {
         "blackout": settings["blackout"], "calibrate": settings["calibrate"], "ppi": settings["ppi"],
         "rotation": settings["rotation"], "keystone": settings["keystone"], "scene": scene,
+        "fog_color": settings["fog_color"],
         "image_url": image_url,
         # The custom image replaces the battlemap and its tracker strip, not just the map.
         "tracker_strip_url": tracker.TRACKER_DISPLAY_URL if settings["tracker_strip"] and not image_url else None,

@@ -6,6 +6,19 @@ gebaut. Ergebnis: `dist\packages\Wyrmdesk-Setup-<Version>.exe`, ein Installer oh
 
 ## Stand (bitte nachführen)
 
+**07.12.2026, Version 0.6.0** (Tag `v0.6.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
+`wyrmdesk.spec`:
+
+1. ✅ `build-windows.bat` baut `dist\packages\Wyrmdesk-Setup-0.6.0.exe` (27 MB), ProductVersion „0.6.0“.
+   Das Anschlagbrett (`player_static/board.js`, `wood.js`) und `battlemap/monster_spells.py` sind im Build.
+2. ⚠️ Der erste Build startete nicht (`ModuleNotFoundError: segno`): Das venv war älter als die neue
+   Abhängigkeit `segno` (QR-Code). Nach `pip install -r …` (siehe „Einmalig einrichten“) baute PyInstaller
+   trotzdem wieder ohne `segno`, weil es seine Analyse aus `build\wyrmdesk\` wiederverwendet. Darum: nach
+   neuen Abhängigkeiten das venv auffrischen **und** `build\wyrmdesk\` löschen, dann bauen.
+3. ✅ Gebaute App (`dist\wyrmdesk\wyrmdesk.exe`) mit leerer Test-Datenbank gestartet: alle Teile antworten
+   (`/`, `/tracker/`, `/map/`, `/handbuch/`, `/beamer/`, `/spieler/`, `board.js`, `wood.js`).
+4. ✅ Installer von Hand getestet (Windows und Linux), alles in Ordnung.
+
 **30.11.2026, Version 0.5.0** (Tag `v0.5.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
 `wyrmdesk.spec` und den Requirements:
 
@@ -14,8 +27,9 @@ gebaut. Ergebnis: `dist\packages\Wyrmdesk-Setup-<Version>.exe`, ein Installer oh
    Build; der Ordner stand schon in `datas`.
 2. ✅ Die Neuerungen vorher mit dem Quellcode in einer Testinstanz geprüft (Import aus Wyrmforge, Licht,
    Dunkelsicht, Wetter, Blitz, Stockwerke, Aufdecken von Fallen), nicht in der App.
-3. ⬜ Installer von Hand testen: Installation über 0.4.0, Start über das Startmenü, eine Wyrmforge-Karte
-   importieren und auf dem Beamer-Fenster ansehen.
+3. ✅ Installer von Hand getestet: Installation über 0.4.0, alles in Ordnung.
+
+Release 0.5.0 erschienen (auf GitHub mit den Linux-Paketen aus dem CI-Lauf zum Tag).
 
 **29.11.2026, Version 0.4.0** (Tag `v0.4.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
 `wyrmdesk.spec` und den Requirements:

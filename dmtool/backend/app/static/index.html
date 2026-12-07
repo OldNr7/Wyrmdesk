@@ -23,8 +23,23 @@
     </div>
     <button id="display-badge" class="toggle on" hidden data-icon="📽 ✕" data-fit="4" data-fit-text title="Handout auf dem Beamer ausblenden"></button>
     <a id="player-link" class="button" target="_blank" data-icon="📽" data-fit="2">Beamer-Ansicht ↗</a>
+    <button id="btn-board" class="toggle" data-icon="📌" data-fit="2" title="Anschlagbrett mit den Quests dieser Kampagne auf dem Beamer zeigen oder ausblenden">📌 Brett</button>
+    <button id="btn-player-qr" data-icon="📱" data-fit="2" title="QR-Code für die Tablets der Spieler: scannen öffnet die Charakterblätter">📱 Spieler</button>
     <button id="btn-setup" data-icon="⚙" data-fit="2" title="Einrichtung: Kampagne, Editor, Beamer, Import">⚙ Einrichtung</button>
   </header>
+
+  <dialog id="player-qr-dialog">
+    <h2>Charakterblätter für die Spieler</h2>
+    <p class="muted small">Mit der Kamera des Tablets oder Handys scannen. Das Gerät muss im selben WLAN sein wie dieser Rechner.</p>
+    <div id="player-qr"></div>
+    <div id="player-qr-url"></div>
+    <div id="player-qr-choices" class="row"></div>
+    <p id="player-qr-none" class="muted small" hidden>Keine Adresse im lokalen Netz gefunden. Ist der Rechner mit dem WLAN verbunden?</p>
+    <p class="muted small">Öffnet sich nichts, blockiert vermutlich die Firewall dieses Rechners den Zugriff. Unter Windows beim ersten Start „Zugriff zulassen“ für private Netzwerke wählen.</p>
+    <div class="row" style="justify-content:flex-end;gap:6px">
+      <button id="player-qr-beamer" title="Den QR-Code gross auf dem Beamer zeigen, ausblenden wie ein Handout">📽 Auf Beamer zeigen</button>
+      <button id="player-qr-close" class="primary">Schliessen</button></div>
+  </dialog>
 
   <main>
     <!-- Topic rail: one click opens the topic's list, another click on it closes the list. -->
@@ -372,6 +387,10 @@
         <div class="sd-url"><input id="sd-url" readonly /><button id="sd-copy" class="small-btn">Kopieren</button></div>
         <div class="muted small" style="margin-top:8px">Beamer leeren:</div>
         <div class="sd-url"><input id="sd-clear-url" readonly /><button id="sd-clear-copy" class="small-btn">Kopieren</button></div>
+        <div class="muted small" style="margin-top:8px">QR-Code für die Charakterblätter der Spieler (zweiter Druck blendet aus):</div>
+        <div class="sd-url"><input id="sd-qr-url" readonly /><button id="sd-qr-copy" class="small-btn">Kopieren</button></div>
+        <div class="muted small" style="margin-top:8px">Anschlagbrett dieser Kampagne (zweiter Druck blendet aus):</div>
+        <div class="sd-url"><input id="sd-board-url" readonly /><button id="sd-board-copy" class="small-btn">Kopieren</button></div>
       </section>
 
       <section>

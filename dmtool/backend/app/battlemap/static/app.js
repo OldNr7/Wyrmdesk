@@ -3,6 +3,7 @@ import { Lighting, animated } from "./shared/light.js";
 import { Weather } from "./shared/weather.js";
 
 const $ = (id) => document.getElementById(id);
+window.escapeHtml ??= (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 const canvas = $("map");
 const ctx = canvas.getContext("2d");
 
@@ -256,7 +257,7 @@ function trackerStatus(t) {
   if (t.combatant_id == null) return {};
   const c = trackerState.combatants.find((c) => c.id === t.combatant_id);
   if (!c) return {};
-  return { current: c.id === trackerState.current_combatant_id, dead: c.current_hp <= 0, hidden: !!c.is_hidden, c };
+  return { current: c.id === trackerState.current_combatant_id, dead: c.current_hp <= 0, hidden: !!c.is_hidden, boss: !!c.is_boss, c };
 }
 
 function render() {
@@ -299,7 +300,7 @@ function render() {
   for (const t of scene.tokens) {
     const st = trackerStatus(t);
     drawToken(ctx, t, scene.grid_size, {
-      current: st.current, dead: st.dead, selected: t.id === selectedTokenId,
+      current: st.current, dead: st.dead, boss: st.boss, selected: t.id === selectedTokenId,
       ghost: !t.on_player || st.hidden || st.prepared, prepared: st.prepared,
       label: t.name, pxPerUnit: s, onLoad: () => (dirty = true),
     });
@@ -827,7 +828,7 @@ const TOOL_HINTS = {
   "hide-brush": t("Malen zum Verdecken"),
   "reveal-poly": t("Punkte klicken, Doppelklick oder Enter schliesst, Esc bricht ab"),
   area: t("Raum umranden: Punkte klicken, Doppelklick oder Enter schliesst"),
-  measure: t("Rechteck über die eingestellte Anzahl Felder ziehen, möglichst genau an den Linien"),
+  measure: t("Rechteck über die eingestellte Anzahl Felder ziehen, möglichst genau an den Linien. Danach geht es zurück zur Auswahl."),
   wall: t("Wand: Punkte klicken, Doppelklick oder Enter beendet, Esc bricht ab · rastet an Wandenden ein"),
   door: t("Tür: Anfang und Ende der Türöffnung klicken"),
   "wall-erase": t("Wand oder Tür anklicken zum Löschen"),
@@ -836,6 +837,7 @@ const TOOL_HINTS = {
   "tpl-square": t("Klicken setzt den Mittelpunkt · Bereich ziehen zum Verschieben"),
   "tpl-line": t("Klicken setzt den Anfang, ziehen richtet aus · roter Griff: drehen · Shift: 15°-Schritte"),
   note: t("Klicken setzt eine Notiz, nur für dich · 📝 anklicken öffnet und schliesst, ziehen verschiebt"),
+  "enc-pin": t("Klicken setzt einen Encounter-Marker, nur für dich · ⚔ anklicken zeigt den Encounter im Tracker, ziehen verschiebt, Rechtsklick löscht"),
 };
 
 function setTool(name) {
@@ -915,6 +917,8 @@ canvas.addEventListener("pointerdown", (ev) => {
     }
   } else if (tool === "note") {
     createNote(p);
+  } else if (tool === "enc-pin") {
+    createEncounterPin(p);
   } else if (tool === "token") {
     createToken(p);
   } else if (tool === "wall" || tool === "door") {
@@ -999,7 +1003,8 @@ canvas.addEventListener("pointerup", async (ev) => {
   } else if (g.kind === "brush") {
     await addFog({ mode: g.mode, shape: "brush", points: g.points.map(roundPt), radius: g.radius });
   } else if (g.kind === "measure") {
-    applyMeasure(g.start, g.end);
+    // One rectangle per pick: back to "Auswahl", so the next drag moves the beamer frame instead of measuring again.
+    if (await applyMeasure(g.start, g.end)) setTool("select");
   } else if (g.kind === "tpl-new") {
     const t = roundTemplate(g.tpl);
     if (turns(t)) tplAngle = t.angle;
@@ -1066,7 +1071,7 @@ async function applyMeasure(a, b) {
   const n = Math.max(1, Number($("measure-cells").value) || 1);
   const w = Math.abs(b[0] - a[0]);
   const h = Math.abs(b[1] - a[1]);
-  if (w < 5 || h < 5) return;
+  if (w < 5 || h < 5) return false;
   const size = (w + h) / 2 / n;
   const x0 = Math.min(a[0], b[0]);
   const y0 = Math.min(a[1], b[1]);
@@ -1075,6 +1080,7 @@ async function applyMeasure(a, b) {
     grid_ox: Math.round((x0 % size) * 100) / 100,
     grid_oy: Math.round((y0 % size) * 100) / 100,
   });
+  return true;
 }
 
 async function createToken(p) {
@@ -1086,7 +1092,11 @@ async function createToken(p) {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.target.matches("input, select, textarea")) return;
-  if (ev.key === "Escape") { poly = null; gesture = null; dirty = true; }
+  // Esc drops what is being drawn; with nothing being drawn it leaves the tool for "Auswahl".
+  if (ev.key === "Escape") {
+    if (!poly && !gesture && tool !== "select" && $("setup").hidden) setTool("select");
+    poly = null; gesture = null; dirty = true;
+  }
   else if (ev.key === "Enter") closePoly();
   else if ((ev.key === "Delete" || ev.key === "Backspace") && selectedTemplateId) $("tpl-delete").click();
   else if ((ev.key === "Delete" || ev.key === "Backspace") && selectedTokenId) $("tok-delete").click();
@@ -1096,8 +1106,9 @@ document.addEventListener("keydown", (ev) => {
   else {
     if (ev.key.toLowerCase() === "k" && ev.shiftKey) return toggleNotesVisible();
     const map = { v: "select", t: "token", r: "reveal-rect", p: "reveal-brush", o: "reveal-poly", a: "area", m: "measure",
-      w: "wall", d: "door", x: "wall-erase", k: "note" };
+      w: "wall", d: "door", x: "wall-erase", k: "note", e: "enc-pin" };
     const name = map[ev.key.toLowerCase()];
+    if (name === "measure" && scene && scene.grid_locked) return;
     if (name && scene) setTool(ev.shiftKey && (name === "reveal-rect" || name === "reveal-brush") ? name.replace("reveal", "hide") : name);
   }
 });
@@ -1274,7 +1285,14 @@ function renderSceneFields() {
   if (!scene) return;
   for (const [id, key] of [["grid-size", "grid_size"], ["grid-ox", "grid_ox"], ["grid-oy", "grid_oy"]]) {
     if (document.activeElement !== $(id)) $(id).value = scene[key];
+    $(id).disabled = !!scene.grid_locked;
   }
+  $("grid-locked").checked = !!scene.grid_locked;
+  $("btn-grid-reset").hidden = !scene.grid_import;
+  const g = scene.grid_import;
+  $("btn-grid-reset").disabled = !!g && !!scene.grid_locked && g.size === scene.grid_size && (g.ox || 0) === scene.grid_ox && (g.oy || 0) === scene.grid_oy;
+  document.querySelector('#setup [data-tool="measure"]').disabled = !!scene.grid_locked;
+  if (scene.grid_locked && tool === "measure") setTool("select");
   $("show-grid").checked = !!scene.show_grid;
   $("fog-enabled").checked = !!scene.fog_enabled;
   $("vision-enabled").checked = !!scene.vision_enabled;
@@ -1364,6 +1382,8 @@ for (const [id, key] of [["grid-size", "grid_size"], ["grid-ox", "grid_ox"], ["g
   });
 }
 $("show-grid").addEventListener("change", () => api("PATCH", `api/scenes/${scene.id}`, { show_grid: $("show-grid").checked }));
+$("grid-locked").addEventListener("change", () => api("PATCH", `api/scenes/${scene.id}`, { grid_locked: $("grid-locked").checked }));
+$("btn-grid-reset").addEventListener("click", () => api("POST", `api/scenes/${scene.id}/grid-reset`));
 $("vision-enabled").addEventListener("change", () => api("PATCH", `api/scenes/${scene.id}`, { vision_enabled: $("vision-enabled").checked }));
 $("show-walls").addEventListener("change", () => {
   showWalls = $("show-walls").checked;
@@ -1759,6 +1779,7 @@ function renderSettings() {
   $("btn-calibrate").classList.toggle("on", settings.calibrate);
   $("rot-label").textContent = `${settings.rotation}°`;
   if (document.activeElement !== $("ppi")) $("ppi").value = settings.ppi;
+  if (document.activeElement !== $("fog-color")) $("fog-color").value = settings.fog_color;
   $("strip-enabled").checked = settings.tracker_strip;
   if (document.activeElement !== $("strip-px")) $("strip-px").value = settings.tracker_strip_px;
   $("strip-info").textContent = trackerState.display_url
@@ -1834,6 +1855,13 @@ $("strip-px").addEventListener("change", () => {
   const v = Math.round(Number($("strip-px").value));
   if (v >= 60 && v <= 600) patchSettings({ tracker_strip_px: v });
 });
+// The beamer follows while the colour is being picked; a short pause between the saves.
+let fogColorTimer = 0;
+$("fog-color").addEventListener("input", () => {
+  clearTimeout(fogColorTimer);
+  fogColorTimer = setTimeout(() => patchSettings({ fog_color: $("fog-color").value }), 150);
+});
+$("fog-color-reset").addEventListener("click", () => patchSettings({ fog_color: "#34363a" }));
 $("ppi-down").addEventListener("click", () => patchSettings({ ppi: Math.round((settings.ppi - 0.5) * 10) / 10 }));
 $("ppi-up").addEventListener("click", () => patchSettings({ ppi: Math.round((settings.ppi + 0.5) * 10) / 10 }));
 
@@ -1863,6 +1891,7 @@ function renderTracker() {
   if (tr.ok && (trackerEncounters === null || tr.encounter_id !== listedEncounterId)) loadTrackerEncounters();
   renderEncounterSelect();
   renderCombatants();
+  syncNotes();
 }
 
 // Campaigns with their encounters, as the tracker lists them; null until loaded.
@@ -1884,6 +1913,7 @@ async function loadTrackerEncounters() {
   }
   renderEncounterSelect();
   renderTokens();  // prepared tokens are listed with their encounter's name
+  syncNotes();
 }
 
 function renderEncounterSelect() {
@@ -1962,6 +1992,7 @@ function renderCombatants() {
       <div class="c-head">
         <input type="number" class="c-init" title="${t("Initiative")}" placeholder="–" />
         <span class="c-name"></span>
+        ${c.kind === "monster" ? `<button class="c-stats" title="${t("Werte in eigenem Fenster")}">📖</button>` : ""}
         <span class="c-hp"></span>
       </div>
       <div class="c-bar ${hpPct <= 25 ? "critical" : hpPct <= 50 ? "low" : ""}"><div style="width:${hpPct}%"></div></div>
@@ -1988,6 +2019,7 @@ function renderCombatants() {
     }
     if (noToken) nameEl.append(" ·");
     nameEl.title = noToken ? t("Kein Token auf dieser Karte") : "";
+    li.querySelector(".c-stats")?.addEventListener("click", (ev) => { ev.stopPropagation(); openStats(c.id); });
     li.querySelector(".c-hp").textContent = `${c.current_hp}/${c.max_hp}${c.temp_hp > 0 ? ` +${c.temp_hp}` : ""}${c.ac != null ? ` · RK ${c.ac}` : ""}`;
 
     // Active conditions as icons; click removes, like in the tracker.
@@ -2096,6 +2128,149 @@ function combatantEditor(c) {
 $("btn-turn-next").addEventListener("click", () => api("POST", "api/tracker/turn/next"));
 $("btn-turn-prev").addEventListener("click", () => api("POST", "api/tracker/turn/prev"));
 $("btn-roll-init").addEventListener("click", () => api("POST", "api/tracker/turn/roll-initiative"));
+$("btn-tracker-start").addEventListener("click", () => {
+  if (confirm(t("Encounter starten? Monster bekommen volle Trefferpunkte, ihre Zustände fallen weg, Runde 1 beginnt beim Ersten in der Reihenfolge. Die Initiative bleibt."))) {
+    api("POST", "api/tracker/start");
+  }
+});
+
+// ---------- stats windows ----------
+// A monster's sheet in a window of its own over the map, until it is closed; several at once, dragged
+// by their title bar. A second click on 📖 brings the open one to the front.
+
+const statWindows = new Map();
+let statZ = 900;
+let statCascade = 0;
+
+async function openStats(id) {
+  const open = statWindows.get(id);
+  if (open) { open.style.zIndex = ++statZ; return; }
+  let c;
+  try {
+    c = await api("GET", `api/tracker/combatants/${id}`);
+  } catch (err) {
+    alert(err.message);
+    return;
+  }
+  const win = document.createElement("div");
+  win.className = "stat-win";
+  win.innerHTML = `<div class="stat-win-head"><b></b><button class="ghost small" title="${t("Schliessen")}">✕</button></div>
+    <div class="stat-win-body">${typeof renderCharSheet === "function" ? renderCharSheet(c, c.kind) : ""}</div>`;
+  win.querySelector("b").textContent = c.name;
+  markSpells(win.querySelector(".stat-win-body"), c.spells || []);
+  const off = (statCascade++ % 6) * 28;
+  win.style.left = `${Math.max(10, window.innerWidth - 520 - off)}px`;
+  win.style.top = `${80 + off}px`;
+  win.style.zIndex = ++statZ;
+  const close = () => {
+    win.remove();
+    statWindows.delete(id);
+    if (spellTip && !document.body.contains(spellTip.ref)) spellTip.hidden = true;
+  };
+  win.querySelector(".stat-win-head button").addEventListener("click", close);
+  win.addEventListener("pointerdown", () => { win.style.zIndex = ++statZ; });
+  // Scrolling the sheet must not zoom the map below.
+  win.addEventListener("wheel", (ev) => ev.stopPropagation());
+  const head = win.querySelector(".stat-win-head");
+  head.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.target.closest("button")) return;
+    head.setPointerCapture(ev.pointerId);
+    const start = [ev.clientX - win.offsetLeft, ev.clientY - win.offsetTop];
+    const move = (e) => {
+      win.style.left = `${Math.min(Math.max(0, e.clientX - start[0]), window.innerWidth - 60)}px`;
+      win.style.top = `${Math.min(Math.max(0, e.clientY - start[1]), window.innerHeight - 40)}px`;
+    };
+    const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); };
+    head.addEventListener("pointermove", move);
+    head.addEventListener("pointerup", up);
+  });
+  document.body.append(win);
+  statWindows.set(id, win);
+}
+// The spells in a monster's spell lists (the server found them in the library): underlined, hovering one
+// shows what it does. Only in the Spellcasting entries, so "Schild" in the armour stays plain.
+function markSpells(body, spells) {
+  if (!spells.length) return;
+  const byText = new Map(spells.map((s) => [s.text.toLowerCase(), s.spell]));
+  const names = [...byText.keys()].sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`(?<!\\p{L})(${names.join("|")})(?!\\p{L})`, "giu");
+  for (const feat of body.querySelectorAll(".cs-feature")) {
+    if (!/spell|zauber/i.test(feat.querySelector("b")?.textContent || "")) continue;
+    const walker = document.createTreeWalker(feat, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) if (!walker.currentNode.parentElement.closest("b")) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const text = node.nodeValue;
+      const matches = [...text.matchAll(re)];
+      if (!matches.length) continue;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      for (const m of matches) {
+        frag.append(text.slice(last, m.index));
+        const span = document.createElement("span");
+        span.className = "spell-ref";
+        span.textContent = m[0];
+        span.spell = byText.get(m[0].toLowerCase());
+        frag.append(span);
+        last = m.index + m[0].length;
+      }
+      frag.append(text.slice(last));
+      node.replaceWith(frag);
+    }
+  }
+  body.addEventListener("mouseover", (ev) => {
+    const ref = ev.target.closest?.(".spell-ref");
+    if (ref) showSpellTip(ref);
+  });
+  body.addEventListener("mouseout", (ev) => {
+    if (ev.target.closest?.(".spell-ref")) hideSpellTip();
+  });
+  // Touch screens have no hover: a tap shows it, another one hides it.
+  body.addEventListener("click", (ev) => {
+    const ref = ev.target.closest?.(".spell-ref");
+    if (!ref) return;
+    if (spellTip?.ref === ref && !spellTip.hidden) { spellTip.hidden = true; return; }
+    showSpellTip(ref);
+  });
+}
+
+// One tip for all windows. Moving the mouse onto it keeps it open, to scroll a long description.
+let spellTip = null;
+let spellTipTimer = 0;
+function showSpellTip(ref) {
+  clearTimeout(spellTipTimer);
+  if (!spellTip) {
+    spellTip = document.createElement("div");
+    spellTip.className = "spell-tip";
+    spellTip.addEventListener("mouseenter", () => clearTimeout(spellTipTimer));
+    spellTip.addEventListener("mouseleave", hideSpellTip);
+    spellTip.addEventListener("wheel", (ev) => ev.stopPropagation());
+    document.body.append(spellTip);
+  }
+  if (spellTip.ref !== ref) {
+    spellTip.ref = ref;
+    spellTip.innerHTML = spellPrintHtml(ref.spell);
+    spellTip.scrollTop = 0;
+  }
+  spellTip.hidden = false;
+  const r = ref.getBoundingClientRect();
+  const w = spellTip.offsetWidth;
+  const h = spellTip.offsetHeight;
+  // Beside the window if there is room (the sheet stays readable), else below the name.
+  const win = ref.closest(".stat-win").getBoundingClientRect();
+  let left = win.left - w - 8 >= 0 ? win.left - w - 8 : win.right + 8 + w <= innerWidth ? win.right + 8 : r.left;
+  let top = win.left - w - 8 >= 0 || win.right + 8 + w <= innerWidth ? r.top - 20 : r.bottom + 6;
+  left = Math.max(6, Math.min(left, innerWidth - w - 6));
+  top = Math.max(6, Math.min(top, innerHeight - h - 6));
+  spellTip.style.left = `${left}px`;
+  spellTip.style.top = `${top}px`;
+}
+function hideSpellTip() {
+  clearTimeout(spellTipTimer);
+  spellTipTimer = setTimeout(() => { if (spellTip) spellTip.hidden = true; }, 250);
+}
+
 $("btn-tracker-reset").addEventListener("click", () => {
   if (confirm(t("Runde und Zugreihenfolge zurücksetzen?"))) api("POST", "api/tracker/reset");
 });
@@ -2126,11 +2301,75 @@ async function createNote(p) {
   notesLayer.querySelector(`[data-id="${note.id}"] textarea`)?.focus();
 }
 
+// Encounter marker: which encounter, picked from the tracker's list.
+function pickEncounter() {
+  return new Promise((resolve) => {
+    const campaigns = (trackerEncounters || []).filter((c) => c.encounters.length);
+    if (!campaigns.length) {
+      alert(t("Im Tracker gibt es noch keine Encounter."));
+      resolve(null);
+      return;
+    }
+    const d = document.createElement("dialog");
+    d.className = "enc-pick";
+    const groups = campaigns.map((c) => {
+      const opts = c.encounters.map((e) => `<option value="${e.id}">${escapeHtml(e.name)}</option>`).join("");
+      return campaigns.length > 1 ? `<optgroup label="${escapeHtml(c.name)}">${opts}</optgroup>` : opts;
+    }).join("");
+    d.innerHTML = `<form method="dialog"><h3>${t("Encounter-Marker")}</h3>
+      <select name="enc" style="width:100%">${groups}</select>
+      <div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px">
+        <button value="cancel" formnovalidate>${t("Abbrechen")}</button><button value="ok" class="primary">${t("Setzen")}</button></div></form>`;
+    document.body.append(d);
+    d.addEventListener("close", () => {
+      const sel = d.querySelector("select");
+      const id = Number(sel.value);
+      const name = sel.selectedOptions[0]?.textContent || "";
+      d.remove();
+      resolve(d.returnValue === "ok" && id ? { id, name } : null);
+    });
+    d.showModal();
+  });
+}
+
+async function createEncounterPin(p) {
+  setTool("select");
+  if (trackerEncounters === null) await loadTrackerEncounters();
+  const enc = await pickEncounter();
+  if (!enc) return;
+  const note = await api("POST", `api/scenes/${scene.id}/notes`,
+    { x: Math.round(p[0]), y: Math.round(p[1]), text: "", open: false, encounter_id: enc.id, encounter: enc.name });
+  if (!notesVisible) toggleNotesVisible();
+  scene.notes = [...(scene.notes || []).filter((n) => n.id !== note.id), note];
+  syncNotes();
+}
+
+// The encounter's current name, as the tracker lists it (renamed since the marker was set).
+function pinName(note) {
+  const known = (trackerEncounters || []).some((c) => c.encounters.some((e) => e.id === note.encounter_id));
+  return known || !note.encounter ? encounterName(note.encounter_id) : note.encounter;
+}
+
+async function showEncounter(note) {
+  if (note.encounter_id !== trackerState.encounter_id) {
+    try {
+      await api("PUT", "api/tracker/encounter", { encounter_id: note.encounter_id });
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+  }
+  if (!document.querySelector('#rail [data-panel="tracker"]').classList.contains("open")) openPanel("tracker");
+}
+
 function noteElement(note) {
   const el = document.createElement("div");
-  el.className = "note";
+  const isEnc = note.encounter_id != null;
+  el.className = isEnc ? "note enc" : "note";
   el.dataset.id = note.id;
-  el.innerHTML = `<button class="note-pin" title="${t("Notiz öffnen oder schliessen, ziehen zum Verschieben")}">📝</button>
+  el.innerHTML = isEnc
+    ? `<button class="note-pin" title="${t("Encounter im Tracker zeigen · ziehen verschiebt · Rechtsklick löscht")}">⚔</button><span class="note-label"></span>`
+    : `<button class="note-pin" title="${t("Notiz öffnen oder schliessen, ziehen zum Verschieben")}">📝</button>
     <div class="note-card">
       <textarea rows="4" placeholder="${t("Notiz (nur für dich)")}"></textarea>
       <div class="note-actions">
@@ -2166,6 +2405,8 @@ function noteElement(note) {
       pin.removeEventListener("pointerup", up);
       if (moved) {
         api("PATCH", url(), { x: Math.round(n.x), y: Math.round(n.y) });
+      } else if (isEnc) {
+        showEncounter(n);
       } else {
         n.open = !n.open;
         syncNotes();
@@ -2176,6 +2417,13 @@ function noteElement(note) {
     pin.addEventListener("pointermove", move);
     pin.addEventListener("pointerup", up);
   });
+  if (isEnc) {
+    pin.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      if (confirm(t("Encounter-Marker „{name}“ entfernen? Der Encounter selbst bleibt.", { name: pinName(note) }))) api("DELETE", url());
+    });
+    return el;
+  }
 
   let saveTimer = null;
   const save = () => {
@@ -2223,6 +2471,11 @@ function syncNotes() {
   for (const note of notes) {
     let el = notesLayer.querySelector(`[data-id="${note.id}"]`);
     if (!el) notesLayer.append(el = noteElement(note));
+    if (note.encounter_id != null) {
+      el.classList.toggle("active", note.encounter_id === trackerState.encounter_id);
+      el.querySelector(".note-label").textContent = pinName(note);
+      continue;
+    }
     el.classList.toggle("open", !!note.open);
     const area = el.querySelector("textarea");
     if (document.activeElement !== area && area.value !== note.text) area.value = note.text;

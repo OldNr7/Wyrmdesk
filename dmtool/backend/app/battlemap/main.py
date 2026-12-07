@@ -10,10 +10,10 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .. import internal
-from . import kb, links, live, spells, tracker, vision
+from . import kb, links, live, monster_spells, spells, tracker, vision
 from .common import APP_DIR, setup_common
 from .db import (
     BEAMER_IMG_DIR, IMAGE_EXTS, MAP_DIR, TOKEN_DIR, current_campaign, get_conn, get_settings, row_to_dict,
@@ -46,6 +46,10 @@ class ScenePatch(BaseModel):
     view_y: Optional[float] = None
     view_zoom: Optional[float] = None
     vision_enabled: Optional[bool] = None
+    grid_locked: Optional[bool] = None
+
+
+GRID_FIELDS = {"grid_size", "grid_ox", "grid_oy"}
 
 
 class WallIn(BaseModel):
@@ -89,6 +93,9 @@ class NoteIn(BaseModel):
     y: float
     text: str = ""
     open: bool = True
+    # An encounter marker: a click on it shows this encounter in the tracker.
+    encounter_id: Optional[int] = None
+    encounter: Optional[str] = None
 
 
 class NotePatch(BaseModel):
@@ -138,6 +145,7 @@ class SettingsPatch(BaseModel):
     calibrate: Optional[bool] = None
     ppi: Optional[float] = None
     rotation: Optional[int] = None
+    fog_color: Optional[str] = Field(None, pattern=r"^#[0-9a-fA-F]{6}$")
     keystone: Optional[list[list[float]]] = None
     reset_keystone: bool = False
     tracker_strip: Optional[bool] = None
@@ -291,7 +299,10 @@ def get_scene(scene_id: int):
 async def patch_scene(scene_id: int, body: ScenePatch):
     fields = body.model_dump(exclude_none=True)
     with get_conn() as conn:
-        _scene_or_404(conn, scene_id)
+        scene = _scene_or_404(conn, scene_id)
+        # A locked grid stays as it is, unless the same request unlocks it.
+        if scene["grid_locked"] and GRID_FIELDS & fields.keys() and fields.get("grid_locked") is not False:
+            raise HTTPException(409, _t("Das Raster ist gesperrt. Zuerst unter Einrichtung → Raster entsperren."))
         if "view_zoom" in fields:
             fields["view_zoom"] = min(8.0, max(0.05, fields["view_zoom"]))
         for key, value in fields.items():
@@ -316,6 +327,20 @@ async def delete_scene(scene_id: int):
     return {"ok": True}
 
 
+@app.post("/api/scenes/{scene_id}/grid-reset")
+async def reset_grid(scene_id: int):
+    """Back to the grid of the imported file, and locked again."""
+    with get_conn() as conn:
+        scene = _scene_or_404(conn, scene_id)
+        g = scene["grid_import"]
+        if not g:
+            raise HTTPException(409, _t("Diese Karte hat kein Raster aus einer importierten Datei."))
+        conn.execute("UPDATE scenes SET grid_size = ?, grid_ox = ?, grid_oy = ?, grid_locked = 1 WHERE id = ?",
+                     (g["size"], g.get("ox", 0), g.get("oy", 0), scene_id))
+    await live.notify(scene_id=scene_id)
+    return {"ok": True}
+
+
 @app.post("/api/scenes/{scene_id}/map")
 async def upload_map(scene_id: int, filename: str, width: int, height: int, request: Request):
     ext = _image_ext(filename)
@@ -326,7 +351,8 @@ async def upload_map(scene_id: int, filename: str, width: int, height: int, requ
         dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"
         dest.write_bytes(body)
         conn.execute(
-            "UPDATE scenes SET map_file = ?, map_w = ?, map_h = ?, view_x = ?, view_y = ? WHERE id = ?",
+            "UPDATE scenes SET map_file = ?, map_w = ?, map_h = ?, view_x = ?, view_y = ?, grid_import = NULL, "
+            "grid_locked = 0 WHERE id = ?",
             (dest.name, width, height, width / 2, height / 2, scene_id),
         )
         if (width, height) != (scene["map_w"], scene["map_h"]):
@@ -443,13 +469,14 @@ def _insert_scene(conn, sc: dict, name: str, building: str | None = None) -> int
     order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM scenes").fetchone()["n"]
     scene_id = conn.execute(
         "INSERT INTO scenes (name, sort_order, map_w, map_h, grid_size, view_x, view_y, walls, vision_enabled, "
-        "campaign_id, areas, lights, lighting, weather, hidden_objects, links, building, floor_index, floor_name) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "campaign_id, areas, lights, lighting, weather, hidden_objects, links, building, floor_index, floor_name, "
+        "grid_import, grid_locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         (name, order, sc["width"], sc["height"], sc["ppg"], sc["width"] / 2, sc["height"] / 2, json.dumps(sc["walls"]),
          1 if sc["walls"] else 0, current_campaign(conn), json.dumps(sc["areas"]), json.dumps(sc["lights"]),
          json.dumps(sc["lighting"]), json.dumps(sc["weather"]),
          json.dumps([{k: v for k, v in h.items() if k != "_png"} for h in sc["hidden"]]), json.dumps(sc["links"]),
-         building, sc["floor_index"] if building else None, sc["floor_name"] if building else None),
+         building, sc["floor_index"] if building else None, sc["floor_name"] if building else None,
+         json.dumps({"size": sc["ppg"], "ox": 0, "oy": 0})),
     ).lastrowid
     dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"
     dest.write_bytes(sc["image"])
@@ -1148,6 +1175,42 @@ async def tracker_show_encounter(body: TrackerEncounterIn):
 @app.post("/api/tracker/reset")
 async def tracker_reset():
     return await _tracker_call("POST", f"/api/encounters/{_tracker_encounter_id()}/reset")
+
+
+@app.post("/api/tracker/start")
+async def tracker_start():
+    """Start the shown encounter: monsters at full HP without conditions, the first in the order begins."""
+    return await _tracker_call("POST", f"/api/encounters/{_tracker_encounter_id()}/start")
+
+
+@app.get("/api/tracker/combatants/{combatant_id}")
+async def tracker_combatant(combatant_id: int):
+    """One combatant of the shown encounter with its stat block, for the stats window."""
+    enc = await _tracker_call("GET", f"/api/encounters/{_tracker_encounter_id()}")
+    c = next((c for c in enc["combatants"] if c["id"] == combatant_id), None)
+    if c is None:
+        raise HTTPException(404, "combatant not found")
+    c["spells"] = await _combatant_spells(c)
+    return c
+
+
+async def _combatant_spells(c: dict) -> list[dict]:
+    """The spells in the monster's spell lists with their library entries, for hovering in the stats window.
+    A monster from the bestiary brings its English original along (translated stat blocks have German names).
+    Without the Kampagnenbuch's library the window just shows no hints."""
+    if c.get("kind") != "monster" or not c.get("stat_block"):
+        return []
+    try:
+        library = await spells.library()
+        stat_block_en = None
+        if c.get("source") == "custom" and c.get("ref_id"):
+            try:
+                stat_block_en = (await kb.call("GET", f"/api/monsters/custom/{c['ref_id']}")).get("stat_block_en")
+            except tracker.TrackerError:
+                pass
+        return monster_spells.find(c["stat_block"], stat_block_en, library)
+    except tracker.TrackerError:
+        return []
 
 
 @app.patch("/api/tracker/combatants/{combatant_id}")

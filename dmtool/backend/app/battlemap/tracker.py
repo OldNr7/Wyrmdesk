@@ -38,6 +38,7 @@ def combatant_status(combatant_id: int | None) -> dict:
         "current": c["id"] == state["current_combatant_id"],
         "dead": c["current_hp"] <= 0,
         "hidden": bool(c["is_hidden"]),
+        "boss": bool(c["is_boss"]),
     }
 
 

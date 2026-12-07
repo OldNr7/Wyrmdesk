@@ -7,6 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="/shared/brand/favicon.svg" />
   <link rel="apple-touch-icon" href="/shared/brand/apple-touch-icon.png" />
   <link rel="stylesheet" href="/shared/wyrmdesk.css" />
+  <link rel="stylesheet" href="/shared/charsheet.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -17,7 +18,18 @@
       <div id="frame">
         <img id="image" alt="" hidden />
         <div id="text" hidden></div>
+        <div id="sheet-room" hidden><div id="sheet"></div></div>
       </div>
+    </div>
+    <!-- The quest board (board.js): wood, a sign on top, the notes nailed to it. -->
+    <div id="board" hidden>
+      <div id="board-wood">
+        <canvas id="board-canvas"></canvas>
+        <div id="board-heading"></div>
+        <div id="board-notes"></div>
+        <div id="board-empty" hidden>Noch hängt nichts am Brett.</div>
+      </div>
+      <div id="board-focus" hidden></div>
     </div>
   </div>
   <div id="fs-hint">Klicken für Vollbild</div>

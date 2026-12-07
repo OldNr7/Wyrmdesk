@@ -930,6 +930,16 @@ button.pc-pip { cursor: pointer; }
   text-align: left;
 }
 
+/* Weight per piece in the inventory rows (empty: the known weight as placeholder) */
+.pc-inv-wt { display: inline-flex; align-items: baseline; gap: 2px; flex: 0 0 auto; font-size: 0.8rem; color: #6b5c45; }
+.char-sheet .pc-inventory input.pc-inv-weight { width: 3.2em; flex: 0 0 auto; text-align: right; font-size: 0.85rem; padding: 2px 4px; border: 0; border-bottom: 1.5px solid #b9a886; background: transparent; }
+.char-sheet .pc-inventory input.pc-inv-weight::placeholder { color: #8a7a60; opacity: 1; }
+.char-sheet .pc-inventory input.pc-inv-weight:focus { border-bottom-color: var(--cs-ink); background: var(--cs-box); }
+.char-sheet .pc-inventory input.pc-inv-weight.unknown { border-color: #b8661a; background: #fbecd6; }
+.char-sheet .pc-inventory input.pc-inv-weight.unknown::placeholder { color: #b8661a; font-weight: 700; }
+.pc-inv-weight-read { font-size: 0.8rem; color: #6b5c45; white-space: nowrap; }
+.pc-inv-weight-read.unknown { color: #b8661a; }
+
 /* Class resources (Ki) above the feature list */
 .pc-trackers { margin: 0 0 8px; }
 .pc-trackers:empty { display: none; }
@@ -1041,6 +1051,7 @@ button.pc-pip { cursor: pointer; }
 .lu .lu-choice { display: flex; align-items: center; gap: 8px; }
 .lu .lu-spells { columns: 2 200px; margin-bottom: 8px; }
 .lu .lu-spells .lu-choice { break-inside: avoid; }
+.lu .lu-choice.lu-known { opacity: 0.55; }
 .lu .lu-asi-row { display: grid; grid-template-columns: 1fr 70px auto auto; gap: 6px; align-items: center; padding: 2px 0; }
 .lu input[type="number"], .lu input:not([type]) { padding: 3px 6px; border: 1.5px solid #2b2118; border-radius: 6px; background: #fffaf0; color: #2b2118; font: inherit; }
 .lu .lu-roll { width: 70px; }
@@ -1151,3 +1162,126 @@ button.pc-pip { cursor: pointer; }
   .pc-print-spell-text { margin-top: 1mm; }
   .pc-print-spell-text p { margin: 0 0 1mm; }
 }
+
+/* ---------- registers of the player sheet (pcSheetHtml with opts.tabs) ---------- */
+
+/* The bar sticks below the page's own sticky header; the page sets --sheet-sticky-top to its height. */
+.pc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 10px -14px 12px;
+  padding: 6px 14px 0;
+  border-bottom: 2px solid var(--cs-ink);
+  position: sticky;
+  top: var(--sheet-sticky-top, 0px);
+  z-index: 5;
+  background: var(--cs-paper);
+  box-shadow: 0 6px 8px -8px rgb(0 0 0 / 0.5);
+}
+.pc-tab-short { display: none; }
+
+.char-sheet .pc-tab {
+  background: transparent;
+  color: var(--cs-ink);
+  border: 1.5px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  padding: 7px 14px;
+  margin-bottom: -2px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.char-sheet .pc-tab:hover { opacity: 1; }
+
+.char-sheet .pc-tab.active {
+  background: var(--cs-box);
+  border-color: var(--cs-ink);
+  border-bottom: 2px solid var(--cs-box);
+  opacity: 1;
+}
+
+.pc-tab-pane[hidden] { display: none; }
+.pc-tab-pane > .cs-notes { margin-top: 12px; }
+
+.pc-grid.pc-grid-2 { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.pc-grid-2 .pc-col-a { grid-row: auto; }
+
+/* The spell register explains itself when the character casts nothing (seen only while editing). */
+.pc-tabbed .pc-spells:not(.hidden) ~ .pc-tab-empty { display: none; }
+.pc-tabbed .pc-spells { margin-top: 0; }
+
+/* Carried weight against the carrying capacity */
+.pc-load-nums { font-size: 1.05rem; margin: 2px 0 4px; }
+.pc-load-bar {
+  height: 10px;
+  border: 1.5px solid var(--cs-ink);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--cs-box);
+}
+.pc-load-bar > span { display: block; height: 100%; background: #5d7a3a; }
+.pc-load-bar.medium > span { background: #a08a2a; }
+.pc-load-bar.heavy > span { background: #b8661a; }
+.pc-load-bar.over > span { background: #a3302a; }
+.pc-load-warn { color: #a3302a; font-weight: 600; }
+
+@container (max-width: 640px) {
+  .pc-grid.pc-grid-2 { grid-template-columns: minmax(0, 1fr); }
+  /* Phones: one row of four buttons with short names, so the sticking bar stays low */
+  .pc-tabs { flex-wrap: nowrap; border-bottom: 0; gap: 4px; margin: 8px -14px 10px; padding: 6px 8px; }
+  .char-sheet .pc-tab { flex: 1 1 auto; min-width: 0; padding: 6px 4px; margin: 0; border: 1.5px solid var(--cs-ink); border-radius: 8px; opacity: 0.75; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .char-sheet .pc-tab.active { border-bottom: 1.5px solid var(--cs-ink); background: var(--cs-ink); color: var(--cs-paper); }
+  .pc-tab-long { display: none; }
+  .pc-tab-short { display: inline; }
+}
+
+/* "Im Kampf" on the Stats register and the concentration row (also under Zauberwirken) */
+.pc-fight .pc-slots { margin-top: 6px; }
+.pc-fight-nums { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.pc-fight-nums b { font-size: 1.15rem; margin-right: 12px; }
+.pc-conc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1.5px dashed #b9a886;
+  border-radius: 8px;
+}
+.pc-conc.on { border: 1.5px solid #b8661a; background: #fbecd6; }
+.pc-conc-label { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.pc-conc-name { flex: 1; }
+.char-sheet .pc-conc select { flex: 1; min-width: 0; }
+.char-sheet .pc-tab-link {
+  display: block;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2f5d62;
+  font: inherit;
+  font-size: 0.85rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Spells in the attack table: after the weapons, with save ability and an arrow when upcasting adds dice */
+.pc-spell-attacks tr:first-child td { border-top: 1.5px solid #b9a886; }
+.pc-spell-attacks .pc-mark { font-size: 0.65rem; }
+.pc-save-on { display: block; font-size: 0.7rem; color: #6b5c45; }
+.pc-upcast { color: #6b5c45; cursor: help; }
+
+/* Coins changed while playing: the five fields stay editable, below them a row to add or take away */
+.char-sheet .pc-coin input[data-coin-live] { width: 100%; text-align: center; font-weight: 700; border: 0; border-bottom: 1.5px solid #b9a886; background: transparent; }
+.char-sheet .pc-coin input[data-coin-live]:focus { border-bottom-color: var(--cs-ink); background: var(--cs-box); }
+.pc-coin-row { margin-top: 6px; flex-wrap: wrap; }
+.char-sheet .pc-coin-row select { flex: 1 1 120px; }
+/* Magic weapon: bonus and weapon of the list */
+.pc-magic-row { flex-wrap: wrap; align-items: center; }
+.char-sheet .pc-magic-row select[data-magic-bonus] { flex: 0 0 auto; width: auto; }
+.char-sheet .pc-magic-row select[data-magic-base] { flex: 1 1 140px; }

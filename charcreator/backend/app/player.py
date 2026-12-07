@@ -277,7 +277,7 @@ class PlayStateIn(BaseModel):
     ac: Optional[int] = None
 
 
-LIVE_SHEET_KEYS = {"equipped", "spell_list", "ac_adjust", "mage_armor"}
+LIVE_SHEET_KEYS = {"equipped", "spell_list", "ac_adjust", "mage_armor", "coins"}
 
 
 @router.put("/characters/{character_id}/play-state")
@@ -298,7 +298,7 @@ def set_play_state(token: str, character_id: int, body: PlayStateIn, password: O
 
 
 @router.post("/characters/{character_id}/rest")
-def rest(token: str, character_id: int, kind: str, password: Optional[str] = CampaignPassword):
+def rest(token: str, character_id: int, kind: str, ration: int = 0, password: Optional[str] = CampaignPassword):
     if kind not in ("short", "long"):
         raise HTTPException(400, "kind must be short or long")
     with get_conn() as conn:
@@ -309,6 +309,9 @@ def rest(token: str, character_id: int, kind: str, password: Optional[str] = Cam
         st["res_used"] = {k: v for k, v in st.get("res_used", {}).items() if kind == "short" and not k.startswith("short:")}
         if kind == "long":
             st["slots_used"] = {}
+            st.pop("concentration", None)
+            if ration:
+                st["rations"] = max(0, (int(st.get("rations") or 0)) - 1)
             level = int((ch["stat_block"] or {}).get("level") or 1)
             st["hd_used"] = max(0, int(st.get("hd_used", 0)) - max(1, level // 2))
             conn.execute("UPDATE characters SET current_hp = max_hp, temp_hp = 0 WHERE id = ?", (character_id,))

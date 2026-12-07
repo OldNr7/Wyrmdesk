@@ -68,6 +68,19 @@ body.sideways #stage { width: 100vh; height: 100vw; }
   font-size: 2.6vmin;
   line-height: 1.5;
 }
+/* A spell's or item's sheet: as in the Kampagnenbuch, scaled to fit the room under the title. */
+#sheet-room { width: 100%; height: var(--room); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+#sheet-room[hidden] { display: none; }
+#sheet { width: 760px; flex: none; transform-origin: center center; }
+#sheet .char-sheet { margin: 0; }
+/* The name is the title above. */
+#sheet .cs-name { display: none; }
+#sheet details.pc-orig { display: none; }
+/* The players' QR code: square, dark on white, the address below. */
+#sheet .qr-handout { width: 520px; margin: 0 auto; padding: 24px; background: #fff; border-radius: 14px; color: #111; text-align: center; }
+#sheet .qr-handout svg { display: block; width: 100%; height: auto; }
+#sheet .qr-handout-url { margin-top: 10px; font: 600 20px ui-monospace, monospace; word-break: break-all; }
+
 #text h2, #text h3 { margin: 0 0 1vmin; font-family: var(--font-head); color: #5e1a14; letter-spacing: 0.04em; }
 #text p { margin: 0 0 1.2vmin; }
 #text img { max-width: 100%; }
@@ -91,3 +104,126 @@ body.fullscreen #fs-hint { display: none; }
 html.overlay, html.overlay body { background: transparent; }
 html.overlay #fs-hint { display: none; }
 html.overlay #title { text-shadow: 0 0 6px #000, 0 0 18px #000, 0 2px 3px #000; }
+
+/* ---------- quest board (board.js) ---------- */
+#board { position: absolute; inset: 0; padding: 3vmin; opacity: 1; transition: opacity 0.4s; }
+#board[hidden] { display: block; opacity: 0; pointer-events: none; }
+#board-wood {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  /* The planks are painted on #board-canvas (wood.js); this colour only shows while it paints. */
+  background: #4a3824;
+  box-shadow: 0 1vmin 4vmin rgb(0 0 0 / 0.8);
+}
+#board-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#board-heading {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  /* A weathered sign, hung a little crooked. */
+  transform: translate(-50%, -25%) rotate(-1.3deg);
+  padding: 1vmin 5vmin;
+  border-radius: 0.5vmin 1.2vmin 0.4vmin 1vmin;
+  background:
+    repeating-linear-gradient(178deg, rgb(0 0 0 / 0.12) 0 0.2vmin, transparent 0.2vmin 0.9vmin),
+    radial-gradient(ellipse at 30% 30%, #5a3d22, #3a2512 70%, #2a190b);
+  box-shadow: 0 0.8vmin 1.6vmin rgb(0 0 0 / 0.75), inset 0 0 1.2vmin rgb(0 0 0 / 0.6);
+  color: #e8c98a;
+  font-family: var(--font-head);
+  font-size: 4.6vmin;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-shadow: 0 0.2vmin 0 #000;
+  white-space: nowrap;
+  z-index: 2;
+}
+#board-heading:empty { display: none; }
+#board-notes { position: absolute; inset: 8vmin 3vmin 3vmin; }
+#board-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: rgb(232 201 138 / 0.55); font-family: var(--font-head); font-size: 3.4vmin; letter-spacing: 0.08em; }
+#board-empty[hidden] { display: none; }
+
+.note { position: absolute; width: 300px; transform-origin: center center; filter: drop-shadow(0.4vmin 0.8vmin 0.7vmin rgb(0 0 0 / 0.6)); }
+.note .paper {
+  position: relative;
+  padding: 30px 24px 22px;
+  background:
+    radial-gradient(ellipse at 20% 15%, rgb(255 255 255 / 0.35), transparent 55%),
+    radial-gradient(ellipse at 85% 90%, rgb(120 85 40 / 0.22), transparent 60%),
+    radial-gradient(circle at 70% 30%, rgb(120 85 40 / 0.08) 0 6%, transparent 7%),
+    var(--paper, #efe0bc);
+  color: #33240f;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  line-height: 1.35;
+}
+.note .nail {
+  position: absolute;
+  top: 9px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #b9b2a6, #55504a 45%, #1f1c19 75%);
+  box-shadow: 0 2px 3px rgb(0 0 0 / 0.6);
+}
+.note .nail.l { left: 22px; }
+.note .nail.r { left: auto; right: 15px; }
+.n-title { font-family: var(--font-head); font-size: 23px; font-weight: 700; text-align: center; line-height: 1.15; margin-bottom: 10px; color: #2a1c0b; }
+.n-text p { margin: 0 0 8px; }
+.n-text p:last-child { margin-bottom: 0; }
+.n-text a, .n-text .wl { color: inherit; text-decoration: none; }
+.n-reward { margin-top: 10px; font-style: italic; font-weight: 700; }
+.n-sign { margin-top: 10px; text-align: right; font-style: italic; }
+.n-stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(var(--r, -18deg));
+  padding: 4px 16px;
+  border: 4px double #9e2620;
+  border-radius: 6px;
+  color: #9e2620;
+  font-family: var(--font-head);
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0.82;
+  mix-blend-mode: multiply;
+}
+/* Wanted poster: bigger, a heading in capitals and a portrait. */
+.note.style-gesucht { width: 340px; }
+.style-gesucht .n-head { font-family: var(--font-head); font-size: 44px; font-weight: 900; text-align: center; letter-spacing: 0.08em;
+  text-transform: uppercase; color: #3a1b0c; border-bottom: 2px solid #3a1b0c; margin-bottom: 12px; }
+.style-gesucht .n-portrait { margin: 0 auto 12px; width: 62%; aspect-ratio: 1; overflow: hidden; border: 3px solid #4a3218;
+  background: #c8b38a; filter: sepia(0.55) contrast(1.05); }
+.style-gesucht .n-portrait img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.style-gesucht .n-reward { font-size: 24px; text-align: center; font-style: normal; font-family: var(--font-head); }
+/* Proclamation: straight-edged, official, with a wax seal. */
+.note.style-bekanntmachung { width: 320px; }
+.style-bekanntmachung .paper { padding-bottom: 84px; }
+.style-bekanntmachung .n-kicker { font-family: var(--font-head); font-size: 15px; letter-spacing: 0.25em; text-transform: uppercase; text-align: center;
+  color: #6b1d17; border-top: 1px solid #6b1d17; border-bottom: 1px solid #6b1d17; padding: 3px 0; margin-bottom: 10px; }
+/* Wax seal with the pressed logo (sealSvg in board.js); the runs of wax hang down the paper. */
+.style-bekanntmachung .n-seal { position: absolute; left: 12px; bottom: -4px; width: 96px; height: 104px; overflow: visible;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.45)); }
+/* Scribbled note: small, yellowish, a hand's slant. */
+.note.style-notiz { width: 250px; }
+.style-notiz .paper { --paper: #e8d9a0; font-style: italic; font-size: 18px; padding: 26px 18px 16px; }
+.style-notiz .n-title { font-family: var(--font-serif); font-style: italic; font-size: 21px; text-align: left; }
+/* New on the board: drops in and glows for a moment. */
+.note.new { animation: note-new 3.2s ease-out; }
+@keyframes note-new {
+  0% { opacity: 0; filter: drop-shadow(0 0 0 rgb(232 193 90 / 0)) drop-shadow(0.4vmin 2.4vmin 2vmin rgb(0 0 0 / 0.5)); }
+  15% { opacity: 1; filter: drop-shadow(0 0 2.5vmin rgb(232 193 90 / 0.95)) drop-shadow(0.4vmin 0.8vmin 0.7vmin rgb(0 0 0 / 0.6)); }
+  100% { filter: drop-shadow(0 0 0 rgb(232 193 90 / 0)) drop-shadow(0.4vmin 0.8vmin 0.7vmin rgb(0 0 0 / 0.6)); }
+}
+/* One note brought up large; the board dims behind it. */
+#board-focus { position: absolute; inset: 0; background: rgb(0 0 0 / 0.6); }
+#board-focus[hidden] { display: none; }
+#board-focus .note { left: 50%; top: 50%; }
+#board.focused #board-wood { filter: blur(2px); }

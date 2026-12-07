@@ -350,10 +350,51 @@ function renderHeader() {
   renderDisplayBadge();
 }
 
+// The players' sheets as a QR code. In the native app this page runs on localhost; the server knows the
+// computer's address in the local network. Several (cable and WLAN): one button each.
+async function showPlayerQr() {
+  const port = Number(location.port || 80) + 1;
+  let res;
+  try {
+    res = await api("GET", `/api/player-link?host=${encodeURIComponent(location.hostname)}&port=${port}`);
+  } catch (err) {
+    alert(err.message);
+    return;
+  }
+  const show = (i) => {
+    const u = res.urls[i];
+    $("#player-qr").innerHTML = u ? u.qr : "";
+    $("#player-qr").hidden = !u;
+    $("#player-qr-url").textContent = u ? u.url : "";
+    document.querySelectorAll("#player-qr-choices button").forEach((b, j) => b.classList.toggle("on", j === i));
+  };
+  const choices = $("#player-qr-choices");
+  choices.innerHTML = "";
+  if (res.urls.length > 1) {
+    res.urls.forEach((u, i) => {
+      const b = document.createElement("button");
+      b.className = "ghost small";
+      b.textContent = new URL(u.url).hostname;
+      b.addEventListener("click", () => show(i));
+      choices.append(b);
+    });
+  }
+  $("#player-qr-none").hidden = res.urls.length > 0;
+  show(0);
+  $("#player-qr-dialog").showModal();
+}
+
 function renderDisplayBadge() {
   const badge = $("#display-badge");
   badge.hidden = !S.display;
   if (S.display) badge.textContent = `📽 ${S.display.title || t("Handout")} ✕`;
+  const board = S.display?.board && S.display.board.campaign_id === S.campaign?.id ? S.display.board : null;
+  $("#btn-board").classList.toggle("on", !!board);
+  document.querySelectorAll("[data-board-focus]").forEach((el) => {
+    const on = board?.focus === Number(el.dataset.boardFocus);
+    el.textContent = on ? t("📌 Zurück ans Brett") : t("📌 Gross zeigen");
+    el.classList.toggle("on", on);
+  });
   document.querySelectorAll("[data-display-entry]").forEach((el) => {
     const shown = S.display?.entry_id === Number(el.dataset.displayEntry);
     el.textContent = shown ? t("📽 Ausblenden") : t("📽 Auf Beamer zeigen");
@@ -1171,6 +1212,7 @@ function entryPage(e) {
     page.append(h("p", { class: "summary" }, e.summary));
   }
   if (e.character) page.append(characterSection(e));
+  if (e.type === "quest") page.append(questBoardSection(e, saveField));
   page.append(
     textField({ key: `e${e.id}:body`, label: text.body, value: e.body, onSave: (v) => save({ body: v }),
       placeholder: t("Text… Mit [[ verknüpfst du andere Einträge."), empty: t("Noch leer. Doppelklick zum Bearbeiten.") }),
@@ -1198,6 +1240,53 @@ function entryPage(e) {
   return page;
 }
 
+// ---------- quest board (board.py) ----------
+
+const BOARD_STYLES = [["auftrag", t("Auftrag")], ["gesucht", t("Gesucht (Steckbrief)")],
+  ["bekanntmachung", t("Bekanntmachung")], ["notiz", t("Notiz")]];
+
+// What the quest's note on the board says. Saved as entry fields; the board on the beamer follows.
+function questBoardSection(e, saveField) {
+  const f = e.fields;
+  const giver = S.entries.find((x) => x.id === e.parent_id);
+  const notice = h("textarea", { rows: 3, placeholder: e.summary || t("Was auf dem Zettel steht…"),
+    oninput: () => saveLater(`e${e.id}:notice`, () => saveField("notice", notice.value)) });
+  notice.value = f.notice || "";
+  const focused = S.display?.board?.campaign_id === S.campaign.id && S.display.board.focus === e.id;
+  const focusBtn = h("button", { "data-board-focus": e.id, class: focused ? "on" : "", onclick: () => focusOnBoard(e) },
+    focused ? t("📌 Zurück ans Brett") : t("📌 Gross zeigen"));
+  focusBtn.hidden = !f.board;
+  const sec = h("section", { class: "field quest-board" + (f.board ? "" : " off") },
+    h("h3", {}, t("Anschlagbrett")),
+    h("div", { class: "facts" },
+      factCheck(t("Am Anschlagbrett"), !!f.board, async (v) => {
+        await saveField("board", v);
+        sec.classList.toggle("off", !v);
+        focusBtn.hidden = !v;
+      }),
+      factSelect(t("Art"), BOARD_STYLES, f.style || "auftrag", (v) => saveField("style", v)),
+      factText(t("Lohn"), f.reward, t("z. B. 50 Goldstücke"), (v) => saveField("reward", v)),
+      factText(t("Unterschrift"), f.signature, giver ? giver.name : t("z. B. Bauer Hensel"), (v) => saveField("signature", v)),
+      focusBtn),
+    h("label", { class: "fact quest-notice" }, h("span", { class: "fact-label" }, t("Aushangtext (leer: die Kurzbeschreibung)")), notice),
+    h("div", { class: "muted small" }, t("„Gesucht“ zeigt das Bild des Eintrags. Erledigte, gescheiterte und aufgegebene Quests bekommen einen Stempel.")));
+  return sec;
+}
+
+async function toggleBoard() {
+  if (!S.campaign) return;
+  if (S.display?.board?.campaign_id === S.campaign.id) await api("DELETE", "/api/display");
+  else await api("POST", "/api/board", { campaign_id: S.campaign.id });
+}
+
+// One note large over the board; a second click hangs it back.
+async function focusOnBoard(e) {
+  await flushSaves();
+  const board = S.display?.board;
+  const focus = board?.campaign_id === S.campaign.id && board.focus === e.id ? null : e.id;
+  await api("POST", "/api/board", { campaign_id: S.campaign.id, focus });
+}
+
 // The rules side of a party member: the character sheet the tracker and the players use, with its own
 // edit mode (players may save the same sheet from /spieler/ meanwhile, see the 409 below).
 function characterSection(e) {
@@ -1210,7 +1299,7 @@ function characterSection(e) {
     hp: (body) => liveChange(`/api/characters/${c.id}/hp`, "POST", body),
     playState: (play_state, extra = {}) => liveChange(`/api/characters/${c.id}/play-state`, "PUT",
       { play_state, base: c.play_state || {}, ...extra }),
-    rest: (kind) => liveChange(`/api/characters/${c.id}/rest?kind=${kind}`, "POST"),
+    rest: (kind, ration) => liveChange(`/api/characters/${c.id}/rest?kind=${kind}${ration ? "&ration=1" : ""}`, "POST"),
   };
   async function liveChange(path, method, body) {
     try {
@@ -2062,6 +2151,8 @@ function updateStreamDeckUrl() {
   const query = params.toString() ? `?${params}` : "";
   $("#sd-url").value = id ? `${location.origin}/api/remote/display/${id}${query}` : "";
   $("#sd-clear-url").value = `${location.origin}/api/remote/display-clear`;
+  $("#sd-qr-url").value = `${location.origin}/api/remote/player-qr?toggle=true`;
+  $("#sd-board-url").value = S.campaign ? `${location.origin}/api/remote/board/${S.campaign.id}?toggle=true` : "";
 }
 
 async function copyField(input) {
@@ -2365,9 +2456,26 @@ function wireStatic() {
   ["#sd-entry", "#sd-text", "#sd-toggle"].forEach((s) => $(s).addEventListener("change", updateStreamDeckUrl));
   $("#sd-copy").addEventListener("click", () => copyField($("#sd-url")));
   $("#sd-clear-copy").addEventListener("click", () => copyField($("#sd-clear-url")));
+  $("#sd-qr-copy").addEventListener("click", () => copyField($("#sd-qr-url")));
+  $("#sd-board-copy").addEventListener("click", () => copyField($("#sd-board-url")));
   const playerUrl = `${location.protocol}//${location.hostname}:${Number(location.port || 80) + 1}/`;
   $("#player-link").href = playerUrl;
   $("#player-url").textContent = playerUrl;
+  $("#btn-player-qr").addEventListener("click", showPlayerQr);
+  $("#btn-board").addEventListener("click", toggleBoard);
+  $("#player-qr-close").addEventListener("click", () => $("#player-qr-dialog").close());
+  // The code shown in the dialog, large on the beamer: a handout like a spell's sheet.
+  $("#player-qr-beamer").addEventListener("click", async () => {
+    const url = $("#player-qr-url").textContent;
+    if (!url) return;
+    const sheet = `<div class="qr-handout">${$("#player-qr").innerHTML}<div class="qr-handout-url">${esc(url)}</div></div>`;
+    try {
+      await api("POST", "/api/display", { title: t("Charakterblätter"), sheet, player_qr: true });
+      $("#player-qr-dialog").close();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {

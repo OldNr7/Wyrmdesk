@@ -10,7 +10,87 @@ ist Wyrmdesk in Entwicklung, und von einer Version zur nächsten kann sich noch 
 
 Neue Einträge kommen laufend unter „Unveröffentlicht“; beim Release bekommt der Abschnitt seine Nummer.
 
-## Unveröffentlicht
+## 0.6.0 – Anschlagbrett, Charakterblatt mit Registern
+
+- **Spieleransicht:** Das Charakterblatt hat oben Register: „Stats“ (Attribute, Fertigkeiten, RK, Trefferpunkte,
+  Angriffe), „Ausrüstung“ (Rüstung, Munition, Tagesrationen, Münzen, Inventar), „Merkmale & Fähigkeiten“
+  (Persönlichkeit, Klassenmerkmale, Talente) und „Zauberwirken“ (nur bei Zauberkundigen). Das offene Register
+  bleibt beim Neuladen erhalten. Neu unter Ausrüstung: die Traglast (Gewicht von Inventar, Munition, Rationen und
+  Münzen gegen Stärke × 7,5 kg, mit Balken und Warnung bei Überladung; Gegenstände ohne bekanntes Gewicht werden
+  genannt) und ein Zähler für Tagesrationen, der sich wie die Munition ohne Bearbeiten ändern lässt.
+  Im Inventar steht neben jedem Gegenstand sein Gewicht pro Stück; wo es fehlt (selbst eingetippte Dinge), ist das
+  Feld markiert und lässt sich direkt eintragen, auch gleich beim Hinzufügen. Ein eigener Wert ersetzt den aus der
+  Liste, leer gilt wieder der aus der Liste. Die Registerleiste bleibt beim Scrollen unter der Kopfzeile stehen;
+  ein Wechsel beginnt das neue Register oben. Auf dem Handy stehen die Register mit kurzen Namen in einer Zeile.
+  Unter „Stats“ fasst der Kasten „Im Kampf“ zusammen, was ein Zug braucht: Zauber-SG und Zauberangriff,
+  Zauberplätze, Konzentration und die Klassenmerkmale mit Ladungen, antippbar wie in den anderen Registern.
+- **Charaktererstellung:** Das Charakterblatt hat dieselben Register wie die Spieleransicht des Kampagnenbuchs
+  (Stats, Ausrüstung, Merkmale & Fähigkeiten, Zauberwirken), mit Traglast, Tagesrationen, Gewicht pro Gegenstand
+  und dem Kasten „Im Kampf“. Das offene Register bleibt gemerkt, die Leiste bleibt beim Scrollen stehen.
+- **Charakterblatt:** Konzentration: Der gerade gehaltene Konzentrationszauber wird gewählt und angezeigt. Bei
+  Schaden erinnert das Blatt an den Konstitutionsrettungswurf (SG 10 oder halber Schaden) und beendet die
+  Konzentration auf Wunsch; bei 0 Trefferpunkten und nach einer langen Rast endet sie von selbst.
+- **Bibliothek:** Gegenstände und Monster lassen sich kopieren („Kopieren“), die Kopie öffnet sich gleich zum
+  Bearbeiten. So entsteht z.B. eine eigene Version eines Monsters aus dem Bestiarium.
+- **Bibliothek:** Beim Anlegen und Bearbeiten von Gegenständen stehen alle Werte als Felder da: Preis, Gewicht,
+  bei Waffen Kategorie, Schaden, Schadensart und Eigenschaften (mit Reichweite und zweihändigem Schaden), bei
+  Rüstungen Kategorie, Basis-RK, GES-Bonus, Mindest-STÄ und Nachteil auf Heimlichkeit.
+- **Bibliothek / Charakterblatt:** Magischer Bonus +1 bis +3 für Waffen, Rüstungen und Schilde als eigenes Feld; ein
+  „+1“ im Namen setzt ihn von selbst. Das Charakterblatt rechnet ihn bei Angriff und Schaden bzw. in der RK ein.
+- **Bibliothek:** Gegenstände haben ein Feld „Gewicht“ (in kg) beim Anlegen und Bearbeiten. Die Liste und das
+  Gegenstandsblatt zeigen es an, das Charakterblatt rechnet damit das Gesamtgewicht.
+- **Charakterblatt:** Lange Rast: Hat der Charakter Tagesrationen, fragt das Blatt nach, ob eine verbraucht
+  wird. Abgezogen wird sie nur nach „OK“.
+- **Charakterblatt:** Münzen lassen sich beim Spielen direkt ändern: die fünf Felder sind bearbeitbar, darunter
+  Anzahl, Münzart und „Hinzufügen“ bzw. „Entfernen“ (mehr entfernen als vorhanden geht nicht).
+- **Charakterblatt:** Magische Waffen, Rüstungen und Schilde +1, +2 und +3: Im Inventar unter „Magische Waffe
+  oder Rüstung“ Bonus und Gegenstand wählen, z.B. „+1 Langschwert“ oder „+2 Schild“. Bei Waffen zählt der Bonus bei
+  Angriff und Schaden, bei Rüstungen und Schilden in der Rüstungsklasse. Gewicht und Eigenschaften kommen vom
+  Gegenstand.
+- **Charakterblatt:** Unter „Angriffe & Zauberwirken“ stehen nach den Waffen die Zauber, die angreifen, einen
+  Rettungswurf verlangen, Schaden machen oder heilen: mit Zauberangriff oder SG und Attribut des Rettungswurfs,
+  Schaden bzw. Heilung auf dem eigenen Grad (Zaubertricks nach Stufe) und einem Pfeil, wenn ein höherer Grad mehr
+  Würfel bringt. Gelesen aus dem Text der Zauberbibliothek; beim Magier nur vorbereitete Zauber.
+- **Charakterblatt:** Alle Klassenmerkmale mit Ladungen pro Rast (Kampfrausch, Göttliche Macht fokussieren,
+  Zweiter Atem, Bardische Inspiration …) haben jetzt antippbare Punkte wie bisher nur die Ki-Punkte; eine Rast
+  bringt sie zurück.
+- **Kampagnenbuch:** Anschlagbrett für Quests auf dem Beamer: ein altes, verwittertes Holzbrett (unregelmässige
+  Bretter mit Rissen, Astlöchern, Rostnägeln und Resten alter Aushänge) mit den Quests als angenagelte Zettel.
+  Auf der Quest: „Am Anschlagbrett“, Art (Auftrag, Gesucht mit Bild, Bekanntmachung mit rotem Wachssiegel und
+  eingeprägtem Wyrmdesk-Logo, Notiz), Aushangtext, Lohn und Unterschrift (leer: der Auftraggeber). Erledigte, gescheiterte und aufgegebene Quests
+  tragen einen Stempel, neue Zettel leuchten beim ersten Zeigen auf. „📌 Brett“ oben zeigt und blendet aus,
+  „📌 Gross zeigen“ holt einen Zettel nach vorn, Änderungen erscheinen sofort. Auch per Stream Deck.
+- **Karte:** Im Werte-Fenster eines Monsters sind die Zauber aus seinen Zauberlisten unterstrichen. Mit der Maus
+  darüberfahren (am Tablet antippen) zeigt, was der Zauber macht, aus der Zauberbibliothek, auf Deutsch, wo es
+  eine Übersetzung gibt. Auch bei übersetzten Monstern, deren Zaubernamen DeepL eingedeutscht hat.
+- **Karte:** Der Nebel des Krieges auf dem Beamer ist dunkelgrau statt schwarz und hat weiche Kanten. Der weiche
+  Rand liegt ganz auf der offenen Seite: unter dem Nebel scheint nichts durch. Die Farbe lässt sich
+  unter Einrichtung → Tisch einrichten → „Nebel auf dem Beamer“ wählen, „Standard“ holt das Grau zurück.
+- **Karte:** Monster tauchen mit Sichtlinien früher auf dem Beamer auf: sobald ein guter Teil des Tokens
+  (etwa ein Drittel) im Blickfeld ist, nicht erst, wenn seine Mitte es ist.
+- **Kampagnenbuch:** „📱 Spieler“ oben zeigt die Adresse der Charakterblätter als QR-Code. Die Spieler scannen ihn
+  mit dem Tablet, niemand muss die IP-Adresse heraussuchen. In der nativen App ermittelt Wyrmdesk die Adresse
+  des Rechners im WLAN selbst; hat er mehrere (Kabel, WLAN, virtuelle Netze), lässt sich umschalten.
+  „📽 Auf Beamer zeigen“ im selben Fenster bringt den Code gross auf den Beamer, ausblenden wie ein Handout.
+  Auch per Stream Deck: die Adresse steht unter Einrichtung → Stream Deck, ein zweiter Druck blendet ihn aus.
+- **Karte:** „Raster auf der Karte messen“ kehrt nach dem Messrechteck zur „Auswahl“ zurück. Bisher blieb es aktiv,
+  und jedes weitere Ziehen (etwa um den Beamer-Rahmen zu verschieben) mass das Raster neu. Esc verlässt jedes
+  Werkzeug, wenn gerade nichts gezeichnet wird.
+- **Karte:** Raster sperren (Einrichtung → Raster): Feldgrösse und Versatz bleiben, Messen und die Felder sind aus.
+  Karten aus einer Universal-VTT-Datei (Wyrmforge, Dungeondraft) bringen ihr Raster mit und sind gesperrt;
+  „Raster wie beim Import“ stellt es wieder her.
+- **Karte:** Im Tracker der Karte öffnet 📖 neben den Trefferpunkten eines Monsters seine Werte in einem eigenen
+  Fenster über der Karte, verschiebbar an der Titelleiste, bis du es schliesst; mehrere gleichzeitig möglich.
+- **Karte:** „▶ Encounter starten“ neben „Monster-Initiative“: Monster mit vollen Trefferpunkten, ohne temporäre
+  Trefferpunkte und Zustände, Runde 1 beginnt beim Ersten in der Reihenfolge. Die Initiative bleibt.
+- **Karte:** Encounter-Marker (Werkzeuge → ⚔, Taste E), nur für dich sichtbar: ein Klick darauf zeigt den
+  Encounter im Tracker, ziehen verschiebt, Rechtsklick löscht. Der Marker des laufenden Encounters leuchtet.
+- **Karte und Beamer:** Boss-Gegner haben auch am Token einen goldenen Rahmen, rund wie der Token.
+- **Beamer:** Zauber und Gegenstände aus der Bibliothek mit „📽 Beamer“ zeigen: der Name oben, die Werte darunter,
+  so gross, wie der Beamer es erlaubt. Ausblenden wie ein Handout über „📽 … ✕“ oben.
+- **Charakterblatt:** Beim Stufenaufstieg stehen schon bekannte Zauber weiter in der Liste, ausgegraut und als
+  „schon bekannt“ markiert, statt erneut zur Wahl. Erkannt auch an ihrem Namen, wenn das Blatt aus einem Import
+  andere Kennungen trägt.
 
 ## 0.5.0 – Karten aus Wyrmforge: Licht, Wetter, Stockwerke
 

@@ -267,6 +267,19 @@ def reset_encounter(encounter_id: int):
         return _encounter_detail(conn, encounter_id)
 
 
+@app.post("/api/encounters/{encounter_id}/start")
+def start_encounter(encounter_id: int):
+    """The fight begins: monsters at full HP without temporary HP and conditions, round 1, the first in the
+    order has the turn. Initiative stays as entered; player characters keep their HP."""
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM encounters WHERE id = ?", (encounter_id,)).fetchone() is None:
+            raise HTTPException(404, "encounter not found")
+        conn.execute("UPDATE combatants SET current_hp = max_hp, temp_hp = 0, status_effects = '[]' "
+                     "WHERE encounter_id = ? AND kind = 'monster'", (encounter_id,))
+        _set_turn(conn, encounter_id, _turn_order(conn, encounter_id), 0, round_=1)
+        return _encounter_detail(conn, encounter_id)
+
+
 @app.post("/api/encounters/{encounter_id}/next-turn")
 def next_turn(encounter_id: int):
     with get_conn() as conn:

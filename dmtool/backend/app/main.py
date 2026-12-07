@@ -20,6 +20,8 @@ from .db import (DB_PATH, DOCUMENT_EXTS, IMAGE_EXTS, UPLOAD_DIR, add_intro_chapt
 from .characters import CharacterFields, character_row, get_character
 from .links import rename_links
 from . import public as player_api
+from . import board as qboard
+from . import player_link as plink
 from .i18n import t as _t
 from .version import VERSION
 
@@ -146,6 +148,19 @@ class DisplayIn(BaseModel):
     with_text: bool = False
     title: Optional[str] = None
     image: Optional[str] = None
+    # A spell's or item's sheet from the library, as the Kampagnenbuch shows it (HTML of charsheet.js).
+    sheet: Optional[str] = None
+    # The players' QR code (sheet), so the Stream Deck button can hide it again.
+    player_qr: bool = False
+
+
+SHEET_MAX = 200_000
+
+
+class BoardIn(BaseModel):
+    campaign_id: int
+    # One note brought up large over the board; None: the whole board.
+    focus: Optional[int] = None
 
 
 class EncounterDisplayIn(BaseModel):
@@ -431,12 +446,15 @@ async def patch_entry(entry_id: int, body: EntryPatch):
         entry = _entry(conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone())
     if char is not None:
         await tracker.sync_character(char)
+    if row["type"] == "quest":
+        await _refresh_board(row["campaign_id"])
     return entry
 
 
 @app.delete("/api/entries/{entry_id}")
 async def delete_entry(entry_id: int):
     with get_conn() as conn:
+        row = conn.execute("SELECT type, campaign_id FROM entries WHERE id = ?", (entry_id,)).fetchone()
         conn.execute("DELETE FROM characters WHERE entry_id = ?", (entry_id,))
         conn.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
         handout = get_settings(conn)["handout"]
@@ -445,6 +463,8 @@ async def delete_entry(entry_id: int):
             set_setting(conn, "handout", None)
     if cleared:
         await live.notify()
+    if row is not None and row["type"] == "quest":
+        await _refresh_board(row["campaign_id"])
     return {"ok": True}
 
 
@@ -654,9 +674,17 @@ async def upload(filename: str, request: Request, document: bool = False):
 
 # ---------- handout display ----------
 
+@app.get("/api/player-link")
+def player_link(host: str, port: int, path: str = "/spieler/"):
+    """Where the players' tablets reach the player pages, each address with its QR code. host: what the DM's
+    browser uses; localhost (native app) becomes this computer's addresses in the local network."""
+    return {"urls": [{"url": u, "qr": plink.qr_svg(u)} for u in plink.player_urls(host, port, path)]}
+
+
 @app.post("/api/display")
 async def show_on_display(body: DisplayIn):
-    handout = {"entry_id": body.entry_id, "title": body.title, "image": body.image, "text": None}
+    handout = {"entry_id": body.entry_id, "title": body.title, "image": body.image, "text": None,
+               "sheet": (body.sheet or "")[:SHEET_MAX] or None, "player_qr": body.player_qr}
     with get_conn() as conn:
         if body.entry_id is not None:
             row = conn.execute("SELECT * FROM entries WHERE id = ?", (body.entry_id,)).fetchone()
@@ -666,7 +694,7 @@ async def show_on_display(body: DisplayIn):
             handout["image"] = body.image or row["image"]
             if body.with_text:
                 handout["text"] = row["body"]
-        if not handout["image"] and not handout["text"]:
+        if not handout["image"] and not handout["text"] and not handout["sheet"]:
             raise HTTPException(400, _t("Nichts zum Anzeigen: kein Bild und kein Text."))
         set_setting(conn, "handout", handout)
     await live.notify()
@@ -703,6 +731,62 @@ async def remote_display(entry_id: int, text: Optional[bool] = None, toggle: boo
         with get_conn() as conn:
             conn.execute("UPDATE entries SET known = 1 WHERE id = ? AND NOT known", (entry_id,))
     return {"ok": True, "shown": handout["title"]}
+
+
+@app.api_route("/api/remote/player-qr", methods=["GET", "POST"])
+async def remote_player_qr(request: Request, toggle: bool = False):
+    """The QR code of the players' sheets on the beamer, as "📱 Spieler" → "📽 Auf Beamer zeigen" does.
+    toggle: hide it when it is shown already. The address: as the Stream Deck calls this one (localhost in the
+    native app: the computer's address in the local network), with the beamer and player port next to it."""
+    with get_conn() as conn:
+        shown = get_settings(conn)["handout"]
+    if toggle and shown and shown.get("player_qr"):
+        await clear_display()
+        return {"ok": True, "shown": None}
+    urls = plink.player_urls(request.url.hostname or "localhost", (request.url.port or 80) + 1, "/spieler/")
+    if not urls:
+        raise HTTPException(409, _t("Keine Adresse im lokalen Netz gefunden. Ist der Rechner mit dem WLAN verbunden?"))
+    handout = await show_on_display(DisplayIn(title=_t("Charakterblätter"), sheet=plink.qr_handout_html(urls[0]),
+                                              player_qr=True))
+    return {"ok": True, "shown": handout["title"], "url": urls[0]}
+
+
+# ---------- quest board (board.py) ----------
+
+@app.post("/api/board")
+async def show_board(body: BoardIn):
+    """The campaign's quest board on the beamer, in place of a handout."""
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM campaigns WHERE id = ?", (body.campaign_id,)).fetchone() is None:
+            raise HTTPException(404, _t("Kampagne nicht gefunden."))
+        handout = qboard.handout(conn, body.campaign_id, body.focus)
+        set_setting(conn, "handout", handout)
+    await live.notify()
+    return handout
+
+
+async def _refresh_board(campaign_id: int) -> None:
+    """A quest changed: the board on the beamer, if it is this campaign's, shows it right away."""
+    with get_conn() as conn:
+        shown = get_settings(conn)["handout"]
+        board = (shown or {}).get("board")
+        if not board or board["campaign_id"] != campaign_id:
+            return
+        set_setting(conn, "handout", qboard.handout(conn, campaign_id, board.get("focus")))
+    await live.notify()
+
+
+@app.api_route("/api/remote/board/{campaign_id}", methods=["GET", "POST"])
+async def remote_board(campaign_id: int, toggle: bool = False):
+    """The quest board for the Stream Deck. toggle: hide it when it is shown already."""
+    with get_conn() as conn:
+        shown = get_settings(conn)["handout"]
+    board = (shown or {}).get("board")
+    if toggle and board and board["campaign_id"] == campaign_id:
+        await clear_display()
+        return {"ok": True, "shown": None}
+    handout = await show_board(BoardIn(campaign_id=campaign_id))
+    return {"ok": True, "shown": handout["title"], "notes": len(handout["board"]["notes"])}
 
 
 @app.api_route("/api/remote/display-clear", methods=["GET", "POST"])

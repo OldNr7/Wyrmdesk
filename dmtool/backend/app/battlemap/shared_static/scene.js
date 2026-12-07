@@ -30,6 +30,7 @@ export class FogMask {
     this.ops = [];
     this.base = null; // the loaded fog image (older ops flattened by the server), if any
     this.waiting = null; // newest scene while its fog image is still loading
+    this.version = 0; // counts changes of the mask, for SoftEdge
   }
 
   // Rebuilds only what changed: appended ops are drawn on top, anything else redraws from scratch.
@@ -50,7 +51,9 @@ export class FogMask {
       JSON.stringify(ops.slice(0, this.ops.length)) === JSON.stringify(this.ops);
     if (!appended) this.reset(scene, key, base);
     const ctx = this.canvas.getContext("2d");
-    for (const op of ops.slice(this.ops.length)) applyFogOp(ctx, op, this.scale);
+    const added = ops.slice(this.ops.length);
+    for (const op of added) applyFogOp(ctx, op, this.scale);
+    if (added.length) this.version++;
     this.ops = ops.map((o) => o);
   }
 
@@ -62,6 +65,7 @@ export class FogMask {
     this.canvas.height = Math.max(1, Math.round(scene.map_h * this.scale));
     this.paintBase(this.canvas, base);
     this.ops = [];
+    this.version++;
   }
 
   paintBase(canvas, base) {
@@ -120,12 +124,14 @@ export class SightDim {
   constructor() {
     this.canvas = document.createElement("canvas");
     this.key = null;
+    this.version = 0;
   }
 
   update(scene, polys) {
     const key = `${scene.id}:${scene.map_w}x${scene.map_h}:${JSON.stringify(polys)}`;
     if (key === this.key) return;
     this.key = key;
+    this.version++;
     const scale = Math.min(1, FOG_MAX_DIM / Math.max(scene.map_w, scene.map_h, 1));
     this.canvas.width = Math.max(1, Math.round(scene.map_w * scale));
     this.canvas.height = Math.max(1, Math.round(scene.map_h * scale));
@@ -140,6 +146,73 @@ export class SightDim {
     ctx.globalAlpha = alpha;
     ctx.drawImage(this.canvas, 0, 0, scene.map_w, scene.map_h);
     ctx.restore();
+  }
+}
+
+// A mask (FogMask, SightDim) with soft edges and in a colour of its own, for the beamer: hard pixel edges look
+// harsh on the table. The covered part is first widened by `fade`, then blurred by as much, so the fade lies
+// on the open ground only: under the fog nothing gets thinner, a hidden monster never shows through.
+export class SoftEdge {
+  constructor() {
+    this.canvas = document.createElement("canvas");
+    this.key = null;
+  }
+
+  // mask: its canvas and version; fade: width of the soft edge in map pixels.
+  draw(ctx, scene, mask, { fade, color = "#000", alpha = 1 }) {
+    const src = mask.canvas;
+    const key = `${mask.version}:${src.width}x${src.height}:${fade}:${color}`;
+    if (key !== this.key) {
+      this.key = key;
+      this.build(src, (fade * src.width) / Math.max(1, scene.map_w), color);
+    }
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(this.canvas, 0, 0, scene.map_w, scene.map_h);
+    ctx.restore();
+  }
+
+  build(src, r, color) {
+    const c = this.canvas;
+    c.width = src.width;
+    c.height = src.height;
+    const g = c.getContext("2d");
+    if (r >= 1) {
+      // Widen: the mask shifted in sixteen directions, half and full distance.
+      const grown = document.createElement("canvas");
+      grown.width = src.width;
+      grown.height = src.height;
+      const gg = grown.getContext("2d");
+      gg.drawImage(src, 0, 0);
+      for (const d of [r / 2, r]) {
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          gg.drawImage(src, Math.round(d * Math.cos(a)), Math.round(d * Math.sin(a)));
+        }
+      }
+      if (typeof g.filter === "string") {
+        g.filter = `blur(${r / 2}px)`;
+        g.drawImage(grown, 0, 0);
+        g.filter = "none";
+      } else {
+        // Without canvas filters (older Safari/WebKit): shrinking and enlarging again blurs as well.
+        const f = Math.max(2, r / 2);
+        const small = document.createElement("canvas");
+        small.width = Math.max(1, Math.round(src.width / f));
+        small.height = Math.max(1, Math.round(src.height / f));
+        const sg = small.getContext("2d");
+        sg.imageSmoothingQuality = "high";
+        sg.drawImage(grown, 0, 0, small.width, small.height);
+        g.imageSmoothingQuality = "high";
+        g.drawImage(small, 0, 0, c.width, c.height);
+      }
+    }
+    // The sharp mask on top: fully covered stays fully covered, also at the map's border.
+    g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = color;
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = "source-over";
   }
 }
 
@@ -372,6 +445,8 @@ export function drawToken(ctx, t, gridSize, opts = {}) {
     ctx.stroke();
   }
 
+  if (opts.boss) drawBossRing(ctx, t.x, t.y, r);
+
   if (opts.prepared) {
     ctx.beginPath();
     ctx.arc(t.x, t.y, r * 0.96, 0, Math.PI * 2);
@@ -389,6 +464,51 @@ export function drawToken(ctx, t, gridSize, opts = {}) {
     ctx.setLineDash([8 / px, 6 / px]);
     ctx.strokeStyle = "#fff";
     ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Boss: a gold double rim around the token with four ruby-set diamonds, round like the token, in the style
+// of the boss frame in the tracker's turn order. Scales with the token.
+function drawBossRing(ctx, x, y, r) {
+  const gold = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+  gold.addColorStop(0, "#fff1b8");
+  gold.addColorStop(0.45, "#e8c15a");
+  gold.addColorStop(1, "#9a6b14");
+  ctx.save();
+  ctx.strokeStyle = gold;
+  ctx.shadowColor = "rgba(0,0,0,0.6)";
+  ctx.shadowBlur = r * 0.12;
+  ctx.lineWidth = r * 0.1;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.97, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = r * 0.035;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.86, 0, Math.PI * 2);
+  ctx.stroke();
+  // Diamonds on the diagonals, each with a ruby.
+  const d = r * 0.17;
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    const cx = x + Math.cos(a) * r * 0.97;
+    const cy = y + Math.sin(a) * r * 0.97;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - d);
+    ctx.lineTo(cx + d, cy);
+    ctx.lineTo(cx, cy + d);
+    ctx.lineTo(cx - d, cy);
+    ctx.closePath();
+    ctx.fillStyle = gold;
+    ctx.fill();
+    ctx.lineWidth = r * 0.02;
+    ctx.strokeStyle = "#5c4210";
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, d * 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = "#b3122e";
+    ctx.fill();
   }
   ctx.restore();
 }

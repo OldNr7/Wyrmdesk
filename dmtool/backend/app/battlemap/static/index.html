@@ -8,6 +8,7 @@
   <link rel="apple-touch-icon" href="kb/shared/brand/apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="kb/shared/wyrmdesk.css" />
+  <link rel="stylesheet" href="kb/shared/charsheet.css" />
 </head>
 <body>
   <header>
@@ -95,6 +96,7 @@
           <button data-tool="reveal-poly" title="Polygon aufdecken: klicken, Doppelklick schliesst (O)">⬠ Aufdecken</button>
           <button data-tool="area" title="Raum als Bereich definieren: klicken, Doppelklick schliesst (A)">⬠ Bereich</button>
           <button data-tool="note" title="Notiz setzen, nur für dich, nie auf dem Beamer (K)">📝 Notiz</button>
+          <button data-tool="enc-pin" title="Encounter-Marker setzen, nur für dich: ein Klick darauf zeigt den Encounter im Tracker (E)">⚔ Encounter-Marker</button>
           <button id="btn-notes-visible" class="toggle on" title="Alle Notizen auf der Karte zeigen oder ausblenden (Shift+K)">📝 Notizen sichtbar</button>
         </div>
         <label class="row">Pinsel <input type="range" id="brush-size" min="0.25" max="4" step="0.25" value="1" /> <span id="brush-size-label">1 Feld</span></label>
@@ -158,6 +160,7 @@
           </div>
           <div class="row buttons">
             <button id="btn-roll-init" title="Initiative aller Monster würfeln">🎲 Monster-Initiative</button>
+            <button id="btn-tracker-start" class="primary" title="Monster mit vollen Trefferpunkten und ohne Zustände, Runde 1, der Erste in der Reihenfolge beginnt. Die Initiative bleibt.">▶ Encounter starten</button>
             <button id="btn-tracker-reset" title="Runde 1, erster Kämpfer">↺ Runde zurücksetzen</button>
           </div>
         </div>
@@ -234,6 +237,11 @@
           <input type="number" id="ppi" step="0.1" min="5" class="narrow" />
           <button id="ppi-up">+</button>
         </div>
+        <div class="row">
+          <label>Nebel auf dem Beamer</label>
+          <input type="color" id="fog-color" title="Farbe des Nebels des Krieges auf dem Beamer" />
+          <button id="fog-color-reset" title="Wieder das dunkle Grau">Standard</button>
+        </div>
         <button id="btn-calibrate" class="toggle wide">Kalibrieren</button>
         <button id="btn-reset-keystone" class="wide">Trapezkorrektur zurücksetzen</button>
         <div class="muted small">Beim Kalibrieren zeigt der Beamer ein 10×10 cm-Quadrat. Nachmessen und Pixel pro Zoll anpassen. Die Ecken lassen sich auf dem Beamer-Bild mit der Maus verschieben.</div>
@@ -267,6 +275,8 @@
 
       <section class="needs-scene">
         <h2>Raster</h2>
+        <label class="row" title="Ein gesperrtes Raster ändert sich nicht, auch nicht durch versehentliches Messen. Importierte Karten bringen ihr Raster mit und sind gesperrt."><input type="checkbox" id="grid-locked" /> 🔒 Raster sperren</label>
+        <button id="btn-grid-reset" class="wide" title="Feldgrösse und Versatz aus der importierten Datei, danach gesperrt">↺ Raster wie beim Import</button>
         <button data-tool="measure" class="wide" title="Rechteck über Rasterfelder ziehen (M)">📏 Raster auf der Karte messen</button>
         <div class="row">
           <label>Feld <input type="number" id="grid-size" step="0.1" min="5" /> px</label>
@@ -298,6 +308,10 @@
   <script src="ui-lang.js"></script>
   <script src="kb/shared/nav.js"></script>
   <script src="tracker/shared/conditions.js"></script>
+  <!-- Monster sheets for the stats windows, as in the combat tracker. -->
+  <script src="kb/shared/charsheet-rules.js"></script>
+  <script src="kb/shared/charsheet.js"></script>
+  <script src="kb/shared/monstersheet.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

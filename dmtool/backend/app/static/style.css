@@ -264,6 +264,9 @@ body.no-campaign #rail button { opacity: 0.35; pointer-events: none; }
 .fact { display: flex; flex-direction: column; gap: 2px; }
 .fact input[type="text"] { width: 200px; }
 .fact.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 4px; }
+.quest-board .quest-notice { margin-top: 8px; }
+.quest-board .quest-notice textarea { width: 100%; resize: vertical; font: inherit; }
+.quest-board.off .quest-notice, .quest-board.off .facts > :not(.check) { opacity: 0.55; }
 .fact-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .modal .fact, #modal .fact { margin-top: 8px; }
 
@@ -576,3 +579,11 @@ iframe.doc-pdf { width: 100%; height: 78vh; border: 1px solid var(--border); bor
   box-shadow: 0 0 0 1px rgb(184 137 46 / 0.6), 0 0 0 6px var(--night-800), 0 0 0 7px rgb(184 137 46 / 0.4), 0 30px 60px -20px rgb(0 0 0 / 0.8);
 }
 
+/* QR code for the players' tablets */
+#player-qr-dialog { max-width: 440px; border: 1px solid var(--accent, #b8892e); border-radius: 12px; background: var(--panel, #1c1612); color: inherit; }
+#player-qr-dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+#player-qr-dialog h2 { margin-top: 0; }
+#player-qr { width: 280px; margin: 12px auto 8px; padding: 0; background: #fff; border-radius: 8px; }
+#player-qr svg { display: block; width: 100%; height: auto; }
+#player-qr-url { text-align: center; font-family: ui-monospace, monospace; font-size: 15px; word-break: break-all; user-select: all; }
+#player-qr-choices { justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

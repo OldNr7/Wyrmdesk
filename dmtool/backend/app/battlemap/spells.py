@@ -66,7 +66,7 @@ def parse_area(spell: dict) -> dict | None:
     return area
 
 
-async def _library() -> list[dict]:
+async def library() -> list[dict]:
     if time.monotonic() - _cache["at"] > CACHE_SECONDS:
         spells = await kb.call("GET", "/api/spells/custom")
         _cache.update(at=time.monotonic(), spells=spells)
@@ -88,7 +88,7 @@ async def search(query: str, limit: int = 15) -> list[dict]:
     q = query.strip().lower()
     if not q:
         return []
-    hits = [s for s in await _library() if q in (s.get("name") or "").lower()]
+    hits = [s for s in await library() if q in (s.get("name") or "").lower()]
     hits.sort(key=lambda s: (_relevance(s["name"], q), s["name"]))
     return [
         {"id": s["id"], "name": s["name"], "level": s.get("level_int"), "range": s.get("range"), "area": parse_area(s)}

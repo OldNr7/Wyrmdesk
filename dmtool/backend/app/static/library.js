@@ -11,6 +11,16 @@ const state = {
 const editingMonsters = new Set();
 const expandedMonsterStats = new Set();
 
+// A spell or an item on the beamer: its name as the title, the sheet below. Hidden again with the
+// "📽 ✕" badge in the header, like a handout.
+async function showSheetOnBeamer(name, sheet) {
+  try {
+    await api("/api/display", "POST", { title: name, sheet });
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 async function api(path, method = "GET", body) {
   // Guards against the swapped argument order used by static/app.js/battlemap's api(method, url, body):
   // a call copied from there would otherwise send a request with the method as its path.
@@ -273,6 +283,7 @@ function renderCustomMonsters() {
         </label>
         <button class="ghost sb-toggle">${t("📖 Stats")}</button>
         ${!m.verified ? `<button class="ghost verify-btn">${t("✓ Verifizieren")}</button>` : ""}
+        <button class="ghost copy-btn" title="${t("Neues Monster mit denselben Werten anlegen")}">${t("Kopieren")}</button>
         <button class="ghost edit-btn">${t("Bearbeiten")}</button>
         <button class="danger del-btn">${t("Löschen")}</button>
       `;
@@ -292,6 +303,28 @@ function renderCustomMonsters() {
         if (expandedMonsterStats.has(m.id)) expandedMonsterStats.delete(m.id);
         else expandedMonsterStats.add(m.id);
         renderCustomMonsters();
+      });
+      // A custom version of a monster: the copy opens for editing right away.
+      row.querySelector(".copy-btn").addEventListener("click", async () => {
+        const copy = await api("/api/monsters/custom", "POST", {
+          name: `${m.name} (${t("Kopie")})`,
+          max_hp: m.max_hp,
+          ac: m.ac,
+          initiative_bonus: m.initiative_bonus || 0,
+          challenge_rating: m.challenge_rating,
+          // Import notes ("Importiert aus …") belong to the original only.
+          notes: /^Importiert/i.test(m.notes || "") ? null : m.notes,
+          stat_block: m.stat_block,
+          creature_type: m.creature_type,
+        });
+        editingMonsters.add(copy.id);
+        await loadCustomMonsters();
+        const input = [...document.querySelectorAll("#custom-monster-list .editing input")].find((el) => el.value === copy.name);
+        if (input) {
+          input.scrollIntoView({ block: "center" });
+          input.focus();
+          input.select();
+        }
       });
       row.querySelector(".edit-btn").addEventListener("click", () => {
         editingMonsters.add(m.id);
@@ -525,49 +558,199 @@ function itemIcon(itemType) {
   return hit ? hit[1] : "🎒";
 }
 
-// Armor values of an item, edited in the item forms; empty category = not armor.
-function armorFieldsHtml(armor) {
-  const a = armor || {};
-  return `
-    <label class="inline-label">${t("Rüstung")}
-      <select class="e-armor-cat">
-        <option value="">${t("-- keine Rüstung --")}</option>
-        ${ARMOR_CATEGORIES.map(([v, l]) => `<option value="${v}" ${a.category === v ? "selected" : ""}>${l}</option>`).join("")}
-      </select>
-    </label>
-    <input class="e-armor-base" type="number" min="0" value="${valOrEmpty(a.base_ac)}" placeholder="${t("Basis-RK (Schild: 2)")}" title="${t("Basis-RK")}" />
-    <input class="e-armor-bonus" type="number" value="${a.bonus ? a.bonus : ""}" placeholder="${t("Magiebonus (z.B. 1)")}" title="${t("Magischer Bonus")}" />`;
-}
+// ---------- item values (stat_block), edited in the item forms ----------
+// Weapon: {category, damage_dice, damage_type, properties, bonus}; armor: see ARMOR_CATEGORIES;
+// besides cost and weight. Stored the way Open5e delivers them (English, pounds, "1d8").
 
-function readArmorFields(container, previous) {
-  const category = container.querySelector(".e-armor-cat").value;
-  if (!category) return null;
-  const base = parseInt(container.querySelector(".e-armor-base").value, 10);
-  const bonus = parseInt(container.querySelector(".e-armor-bonus").value, 10);
-  // Strength and stealth come from Open5e; keep them as long as the category stays the same.
-  const keep = previous && previous.category === category ? previous : {};
-  return {
-    ...keep,
-    category,
-    base_ac: isNaN(base) ? (category === "shield" ? 2 : 10) : base,
-    max_dex: keep.category ? keep.max_dex : ARMOR_DEX_CAP[category],
-    bonus: isNaN(bonus) ? 0 : bonus,
+const DAMAGE_TYPES = ["slashing", "piercing", "bludgeoning", "fire", "cold", "lightning", "thunder", "acid", "poison", "necrotic", "radiant", "force", "psychic"];
+// Properties with a value: the range in feet or the two-handed damage.
+const PROP_ARGS = { ammunition: t("z.B. 80/320"), thrown: t("z.B. 20/60"), versatile: t("z.B. 1W10") };
+const diceEn = (s) => String(s || "").trim().replace(/(\d*)\s*[wW]\s*(\d+)/g, "$1d$2");
+const NAME_BONUS_RE = /(^|[\s(])\+([1-3])(?=[\s)]|$)/;
+
+// Weight of one piece: stored in pounds like the Open5e import ("55 lb."), shown in kg on a German UI.
+const itemWeightValue = (it) => {
+  const lb = parseWeightLb(it && it.stat_block && it.stat_block.weight);
+  return lb == null ? "" : weightNumber(lb);
+};
+
+function itemStatsHtml(it) {
+  const sb = (it && it.stat_block) || {};
+  const a = sb.armor || null;
+  const w = sb.weapon || null;
+  const kind = a ? "armor" : w ? "weapon" : "";
+  const bonus = (a ? a.bonus : w ? w.bonus : 0) || (it && kind ? magicBonus(it) : 0);
+  const opt = (v, label, cur) => `<option value="${escapeHtml(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${escapeHtml(label)}</option>`;
+  const props = new Map(weaponProps(w || {}).map((p) => [p.key, p.arg]));
+  const argValue = (key) => {
+    const v = props.get(key) || "";
+    return key === "versatile" ? diceDe(v) : v.replace(/^range\s*/i, "");
   };
+  const cats = [...WEAPON_CATEGORIES];
+  if (w && w.category && !cats.some(([v]) => v.toLowerCase() === w.category.toLowerCase())) cats.push([w.category, w.category]);
+  const cat = w ? (cats.find(([v]) => v.toLowerCase() === String(w.category || "").toLowerCase()) || ["Simple Melee"])[0] : "Simple Melee";
+  const dex = a ? (a.max_dex == null ? "" : String(a.max_dex)) : "";
+  const dexOptions = [["", t("voll")], ["2", t("höchstens +2")], ["0", t("keiner")]];
+  if (!dexOptions.some(([v]) => v === dex)) dexOptions.push([dex, t("höchstens +{n}", { n: dex })]);
+  const unit = weightUnit();
+  return `
+    <div class="edit-row">
+      <label class="inline-label">${t("Werte")}
+        <select class="e-kind">${opt("", t("keine (Gegenstand)"), kind)}${opt("weapon", t("Waffe"), kind)}${opt("armor", t("Rüstung oder Schild"), kind)}</select>
+      </label>
+      <label class="inline-label e-for-stats">${t("Magischer Bonus")}
+        <select class="e-magic">${[0, 1, 2, 3].map((n) => opt(n, n ? `+${n}` : "–", bonus)).join("")}</select>
+      </label>
+      <label class="inline-label">${t("Preis")}
+        <input class="e-cost" size="8" value="${escapeHtml(sb.cost || "")}" placeholder="${t("z.B. 15 gp")}" />
+      </label>
+      <label class="inline-label">${t("Gewicht ({unit})", { unit })}
+        <input class="e-weight" size="6" type="text" inputmode="decimal" value="${itemWeightValue(it)}" title="${t("Gewicht pro Stück in {unit}", { unit })}" />
+      </label>
+    </div>
+    <div class="edit-row e-for-weapon">
+      <label class="inline-label">${t("Kategorie")}
+        <select class="e-w-cat">${cats.map(([v, l]) => opt(v, l, cat)).join("")}</select>
+      </label>
+      <label class="inline-label">${t("Schaden")}
+        <input class="e-w-dice" size="6" value="${escapeHtml(diceDe(w ? w.damage_dice : ""))}" placeholder="${t("z.B. 1W8")}" />
+      </label>
+      <select class="e-w-type" title="${t("Schadensart")}">${DAMAGE_TYPES.map((k) => opt(k, DAMAGE_TYPE_DE[k] || k, w ? w.damage_type : "slashing")).join("")}</select>
+    </div>
+    <div class="edit-row e-for-weapon">
+      ${Object.entries(WEAPON_PROPERTIES)
+        .map(
+          ([key, [label, info]]) => `<label class="inline-checkbox" title="${escapeHtml(info)}"><input type="checkbox" data-prop="${key}" ${props.has(key) ? "checked" : ""} /> ${escapeHtml(label)}</label>${
+            PROP_ARGS[key] ? `<input class="e-prop-arg" data-prop-arg="${key}" size="7" value="${escapeHtml(argValue(key))}" placeholder="${PROP_ARGS[key]}" />` : ""
+          }`
+        )
+        .join("")}
+    </div>
+    <div class="edit-row e-for-armor">
+      <label class="inline-label">${t("Kategorie")}
+        <select class="e-armor-cat">${ARMOR_CATEGORIES.map(([v, l]) => opt(v, l, a ? a.category : "light")).join("")}</select>
+      </label>
+      <label class="inline-label">${t("Basis-RK")}
+        <input class="e-armor-base" type="number" min="0" style="width: 5em" value="${a ? valOrEmpty(a.base_ac) : ""}" />
+      </label>
+      <label class="inline-label">${t("GES-Bonus")}
+        <select class="e-armor-dex">${dexOptions.map(([v, l]) => opt(v, l, dex)).join("")}</select>
+      </label>
+      <label class="inline-label">${t("Mindest-STÄ")}
+        <input class="e-armor-str" type="number" min="0" style="width: 4em" value="${a && a.str_req ? a.str_req : ""}" />
+      </label>
+      <label class="inline-checkbox"><input type="checkbox" class="e-armor-stealth" ${a && a.stealth_disadvantage ? "checked" : ""} /> ${t("Nachteil auf Heimlichkeit")}</label>
+    </div>`;
 }
 
-// Merges the edited armor into the item's stat_block without touching weapon values.
-function itemStatBlock(it, armor) {
-  const sb = { ...((it && it.stat_block) || {}) };
-  if (armor) sb.armor = armor;
-  else delete sb.armor;
-  return Object.keys(sb).length ? sb : null;
+// Shows the fields that fit the chosen kind; the armor category sets its usual DEX cap, and
+// "+1" typed into the name sets the magic bonus.
+function bindItemStats(container, nameInput) {
+  const q = (s) => container.querySelector(s);
+  const show = () => {
+    const kind = q(".e-kind").value;
+    container.querySelectorAll(".e-for-weapon").forEach((el) => (el.style.display = kind === "weapon" ? "" : "none"));
+    container.querySelectorAll(".e-for-armor").forEach((el) => (el.style.display = kind === "armor" ? "" : "none"));
+    container.querySelectorAll(".e-for-stats").forEach((el) => (el.style.display = kind ? "" : "none"));
+  };
+  q(".e-kind").addEventListener("change", show);
+  q(".e-armor-cat").addEventListener("change", () => {
+    const cat = q(".e-armor-cat").value;
+    const cap = ARMOR_DEX_CAP[cat];
+    q(".e-armor-dex").value = cap == null ? "" : String(cap);
+    if (cat === "shield" && !q(".e-armor-base").value) q(".e-armor-base").value = 2;
+  });
+  if (nameInput) {
+    nameInput.addEventListener("input", () => {
+      const m = NAME_BONUS_RE.exec(nameInput.value);
+      if (m) q(".e-magic").value = m[2];
+    });
+  }
+  show();
+}
+
+const propKey = (p) => (/^([a-z-]+)/i.exec(String(p).trim()) || [, String(p)])[1].toLowerCase();
+
+// The stat_block of the form; {error} for input that is no number or no dice.
+function readItemStats(container, it) {
+  const q = (s) => container.querySelector(s);
+  const prev = (it && it.stat_block) || {};
+  const sb = { ...prev };
+  delete sb.armor;
+  delete sb.weapon;
+  const cost = q(".e-cost").value.trim();
+  if (cost) sb.cost = cost;
+  else delete sb.cost;
+  // Unchanged weight text keeps the stored value (e.g. "1/4 lb."), empty removes it.
+  const wv = q(".e-weight").value.trim();
+  if (wv !== itemWeightValue(it)) {
+    const lb = readWeightInput(wv);
+    if (lb === undefined) return { error: t("Das Gewicht ist keine Zahl.") };
+    if (lb == null) delete sb.weight;
+    else sb.weight = `${Math.round(lb * 1000) / 1000} lb.`;
+  }
+  const kind = q(".e-kind").value;
+  const bonus = Number(q(".e-magic").value) || 0;
+  if (kind === "weapon") {
+    const dice = diceEn(q(".e-w-dice").value);
+    if (dice && !/^\d*d\d+(\s*[+-]\s*\d+)?$/i.test(dice)) return { error: t("Der Schaden ist kein Würfel wie 1W8.") };
+    // Properties the form doesn't know (e.g. from third-party books) stay.
+    const known = new Set(Object.keys(WEAPON_PROPERTIES));
+    const properties = ((prev.weapon && prev.weapon.properties) || []).filter((p) => !known.has(propKey(p)));
+    for (const box of container.querySelectorAll("[data-prop]:checked")) {
+      const key = box.dataset.prop;
+      const argEl = container.querySelector(`[data-prop-arg="${key}"]`);
+      const arg = argEl ? argEl.value.trim() : "";
+      if (!arg) properties.push(key);
+      else if (key === "versatile") properties.push(`versatile (${diceEn(arg)})`);
+      else properties.push(`${key} (range ${arg.replace(/\s+/g, "")})`);
+    }
+    sb.weapon = {
+      ...(prev.weapon || {}),
+      category: q(".e-w-cat").value,
+      damage_dice: dice || null,
+      damage_type: q(".e-w-type").value,
+      properties,
+      bonus,
+    };
+  } else if (kind === "armor") {
+    const category = q(".e-armor-cat").value;
+    const base = parseInt(q(".e-armor-base").value, 10);
+    const dex = q(".e-armor-dex").value;
+    const str = parseInt(q(".e-armor-str").value, 10);
+    sb.armor = {
+      ...(prev.armor || {}),
+      category,
+      base_ac: isNaN(base) ? (category === "shield" ? 2 : 10) : base,
+      max_dex: dex === "" ? null : Number(dex),
+      bonus,
+      str_req: isNaN(str) || !str ? null : str,
+      stealth_disadvantage: q(".e-armor-stealth").checked,
+    };
+  }
+  return { stat_block: Object.keys(sb).length ? sb : null };
+}
+
+// Item type for weapons and armor left without one, the way the SRD import names them.
+function defaultItemType(sb) {
+  if (sb && sb.weapon) return `Weapon (${String(sb.weapon.category || "").toLowerCase()})`;
+  if (sb && sb.armor) return sb.armor.category === "shield" ? "Shield" : `Armor (${sb.armor.category})`;
+  return null;
 }
 
 function itemSummary(it) {
   const sb = it.stat_block || {};
-  if (sb.armor) return `RK ${armorFormula(sb.armor)}`;
-  if (sb.weapon) return `${sb.weapon.damage_dice || "–"} ${sb.weapon.damage_type || ""}`.trim();
-  return "";
+  const w = itemWeightValue(it);
+  const wp = sb.weapon && itemWeapon(it);
+  const parts = [
+    sb.armor
+      ? `RK ${armorFormula(itemArmorFull(it))}`
+      : wp
+        ? `${diceDe(wp.damage_dice) || "–"} ${DAMAGE_TYPE_DE[wp.damage_type] || wp.damage_type || ""}${wp.bonus ? ` · ${t("Magie")} ${signed(wp.bonus)}` : ""}`.trim()
+        : "",
+    w ? `${w} ${weightUnit()}` : "",
+  ];
+  return parts.filter(Boolean).join(" · ");
 }
 
 function renderCustomItems() {
@@ -583,6 +766,7 @@ function renderCustomItems() {
     const row = document.createElement("div");
     row.className = "list-item";
     if (editingItems.has(it.id)) {
+      row.classList.add("item-edit");
       row.innerHTML = `
         <div class="edit-row">
           <input class="e-name" value="${escapeHtml(it.name)}" placeholder="${t("Name")}" />
@@ -594,7 +778,7 @@ function renderCustomItems() {
           </select>
           <label class="inline-checkbox"><input type="checkbox" class="e-attunement" ${it.requires_attunement ? "checked" : ""} /> ${t("Attunement")}</label>
         </div>
-        <div class="edit-row">${armorFieldsHtml(itemArmor(it))}</div>
+        ${itemStatsHtml(it)}
         <div class="edit-row">
           <textarea class="e-desc" rows="3" placeholder="${t("Beschreibung")}">${escapeHtml(it.desc || "")}</textarea>
         </div>
@@ -606,18 +790,21 @@ function renderCustomItems() {
       row.querySelector(".save-btn").addEventListener("click", async () => {
         const name = row.querySelector(".e-name").value.trim();
         if (!name) return alert(t("Name ist nötig."));
+        const stats = readItemStats(row, it);
+        if (stats.error) return alert(stats.error);
         const body = {
           name,
-          item_type: row.querySelector(".e-type").value.trim() || null,
+          item_type: row.querySelector(".e-type").value.trim() || defaultItemType(stats.stat_block),
           rarity: row.querySelector(".e-rarity").value || null,
           requires_attunement: row.querySelector(".e-attunement").checked,
           desc: row.querySelector(".e-desc").value.trim() || null,
-          stat_block: itemStatBlock(it, readArmorFields(row, itemArmor(it))),
+          stat_block: stats.stat_block,
         };
         await api(`/api/items/custom/${it.id}`, "PUT", body);
         editingItems.delete(it.id);
         await loadCustomItems();
       });
+      bindItemStats(row, row.querySelector(".e-name"));
       row.querySelector(".cancel-btn").addEventListener("click", () => {
         editingItems.delete(it.id);
         renderCustomItems();
@@ -636,9 +823,12 @@ function renderCustomItems() {
         </label>
         ${it.avatar_path ? `<button class="ghost avatar-del-btn" title="${t("Bild entfernen")}">${t("✕ Bild")}</button>` : ""}
         <button class="ghost sb-toggle">${t("📖 Stats")}</button>
+        <button class="ghost beamer-btn" title="${t("Name und Werte auf dem Beamer zeigen")}">${t("📽 Beamer")}</button>
+        <button class="ghost copy-btn" title="${t("Neuen Gegenstand mit denselben Werten anlegen")}">${t("Kopieren")}</button>
         <button class="ghost edit-btn">${t("Bearbeiten")}</button>
         <button class="danger del-btn">${t("Löschen")}</button>
       `;
+      row.querySelector(".beamer-btn").addEventListener("click", () => showSheetOnBeamer(it.name, itemSheetHtml(it)));
       row.querySelector(".avatar-input").addEventListener("change", async (e) => {
         const file = e.target.files[0];
         if (!file) return;
@@ -653,6 +843,25 @@ function renderCustomItems() {
         if (expandedItemStats.has(it.id)) expandedItemStats.delete(it.id);
         else expandedItemStats.add(it.id);
         renderCustomItems();
+      });
+      // The copy opens for editing right away, e.g. to make a "+1 Langschwert" of the longsword.
+      row.querySelector(".copy-btn").addEventListener("click", async () => {
+        const copy = await api("/api/items/custom", "POST", {
+          name: `${it.name} (${t("Kopie")})`,
+          item_type: it.item_type,
+          rarity: it.rarity,
+          requires_attunement: !!it.requires_attunement,
+          desc: it.desc,
+          stat_block: it.stat_block,
+        });
+        editingItems.add(copy.id);
+        await loadCustomItems();
+        const input = [...document.querySelectorAll("#custom-item-list .e-name")].find((el) => el.value === copy.name);
+        if (input) {
+          input.scrollIntoView({ block: "center" });
+          input.focus();
+          input.select();
+        }
       });
       row.querySelector(".edit-btn").addEventListener("click", () => {
         editingItems.add(it.id);
@@ -696,7 +905,18 @@ document.getElementById("open5e-item-search-btn").addEventListener("click", asyn
   }
 });
 
-document.getElementById("item-armor-row").innerHTML = armorFieldsHtml(null);
+const resetItemStatsForm = () => {
+  const box = document.getElementById("item-armor-row");
+  box.innerHTML = itemStatsHtml(null);
+  bindItemStats(box, null);
+};
+resetItemStatsForm();
+// "+1" typed into the name of a new item sets its magic bonus.
+document.getElementById("item-name").addEventListener("input", (e) => {
+  const m = NAME_BONUS_RE.exec(e.target.value);
+  const sel = document.querySelector("#item-armor-row .e-magic");
+  if (m && sel) sel.value = m[2];
+});
 
 document.getElementById("srd-equipment-btn").addEventListener("click", async (ev) => {
   const btn = ev.currentTarget;
@@ -717,16 +937,18 @@ document.getElementById("srd-equipment-btn").addEventListener("click", async (ev
 document.getElementById("item-add-btn").addEventListener("click", async () => {
   const name = document.getElementById("item-name").value.trim();
   if (!name) return alert(t("Name ist nötig."));
+  const stats = readItemStats(document.getElementById("item-armor-row"), null);
+  if (stats.error) return alert(stats.error);
   const body = {
     name,
-    item_type: document.getElementById("item-type").value.trim() || null,
+    item_type: document.getElementById("item-type").value.trim() || defaultItemType(stats.stat_block),
     rarity: document.getElementById("item-rarity").value || null,
     requires_attunement: document.getElementById("item-attunement").checked,
     desc: document.getElementById("item-desc").value.trim() || null,
-    stat_block: itemStatBlock(null, readArmorFields(document.getElementById("item-armor-row"), null)),
+    stat_block: stats.stat_block,
   };
   await api("/api/items/custom", "POST", body);
-  document.getElementById("item-armor-row").innerHTML = armorFieldsHtml(null);
+  resetItemStatsForm();
   document.getElementById("item-name").value = "";
   document.getElementById("item-type").value = "";
   document.getElementById("item-rarity").value = "";
@@ -903,9 +1125,11 @@ function renderCustomSpells() {
         <span class="muted">${escapeHtml(sp.dnd_class || "")}</span>
         <span class="spacer"></span>
         <button class="ghost sb-toggle">${t("📖 Stats")}</button>
+        <button class="ghost beamer-btn" title="${t("Name und Werte auf dem Beamer zeigen")}">${t("📽 Beamer")}</button>
         <button class="ghost edit-btn">${t("Bearbeiten")}</button>
         <button class="danger del-btn">${t("Löschen")}</button>
       `;
+      row.querySelector(".beamer-btn").addEventListener("click", () => showSheetOnBeamer(sp.name, spellSheetHtml(sp)));
       row.querySelector(".sb-toggle").addEventListener("click", () => {
         if (expandedSpellDesc.has(sp.id)) expandedSpellDesc.delete(sp.id);
         else expandedSpellDesc.add(sp.id);

@@ -33,7 +33,8 @@ Unter http://localhost:8441/spieler/ wählen Spieler ihren Charakter aus einer L
 bearbeiten das volle Charakterblatt. „⚔ Kampfreihenfolge“ blendet die Anzeige von :8421 darüber ein.
 Die alte Adresse :8421/spieler/ leitet dorthin weiter. Die Liste zeigt die Charaktere der Kampagne, die
 zuletzt im Tracker oder im Kampagnenbuch geöffnet wurde.
-Vom Handy aus statt `localhost` die IP-Adresse des Laptops verwenden; die Adresse steht im Tracker
+Vom Handy aus statt `localhost` die IP-Adresse des Laptops verwenden (am einfachsten: „📱 Spieler“ oben im
+Kampagnenbuch zeigt die Adresse als QR-Code); die Adresse steht im Tracker
 unter „Anzeige“. Es gibt keine Anmeldung, jeder im Netz kann jedes Blatt öffnen.
 
 Speichern DM und Spieler dasselbe Blatt kurz nacheinander, fragt das zweite Speichern nach, ob die
@@ -163,6 +164,7 @@ Fenster statt Browser-Tabs: „Wyrmdesk – Spielleiter“ (Kampagnenbuch, Track
 Fenster) und „Wyrmdesk – Beamer“ (zieht man von Hand auf den Projektor/zweiten Bildschirm, dort
 per Klick ins Bild oder F11 randloses Vollbild, Esc beendet es). Die Spieleransicht bleibt eine normale Webseite im LAN
 (`http://<Rechner-IP>:8441/spieler/`), von jedem Gerät im Netzwerk aus im eigenen Browser erreichbar.
+Die Adresse muss niemand heraussuchen: „📱 Spieler“ oben im Kampagnenbuch zeigt sie als QR-Code zum Scannen (auf Wunsch auch auf dem Beamer, per Stream Deck ein- und ausblendbar).
 Die App nutzt dieselben Ports wie der Docker-Stack (8440 Spielleiter, 8441 Beamer/Spieler), beide
 zugleich laufen also nicht; die App meldet das beim Start. Den Spielleiter-Teil (8440) erreicht nur
 der eigene Rechner, die alten Adressen (8420, 8421, 8430, 8431) gibt es in der App nicht.

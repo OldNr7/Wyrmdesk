@@ -135,6 +135,7 @@ const ALIGNMENTS = [
 ];
 
 const COINS = [["cp", t("KM")], ["sp", t("SM")], ["ep", t("EM")], ["gp", t("GM")], ["pp", t("PM")]];
+const COIN_NAMES = { cp: t("Kupfer"), sp: t("Silber"), ep: t("Elektrum"), gp: t("Gold"), pp: t("Platin") };
 
 // Spell slots per spell level for a full caster of character level 1–20 (SRD table).
 const FULL_CASTER_SLOTS = [
@@ -1169,9 +1170,21 @@ function pcSlotsHtml(x, play = {}, live = false) {
 
 // Class resources with limited uses, tracked like spell slots. The key names the rest that brings
 // them back ("short:" or "long:"), so the server can reset them without knowing the classes.
+// Uses per rest in a class resource line ("3× pro langer Rast", "W6, 2× per short rest").
+const USES_RE = /(\d+)\s*×\s*(?:pro|per)\s*(kurzer|short|langer|long)/i;
+
+// Counted class resources: Ki, plus every resource line with uses per rest (Kampfrausch, Göttliche Macht
+// fokussieren, Zweiter Atem …). The key starts with the rest that brings them back ("short:…"), so the
+// rest endpoint resets them without knowing the classes.
 function pcTrackers(d, x) {
   const list = [];
   if (d.class_key === "monk" && x.lvl >= 2) list.push({ key: "short:ki", label: t("Ki-Punkte"), max: x.lvl, rest: t("kurze Rast"), info: "feature:Ki-Punkte" });
+  for (const [name, val] of x.resources || []) {
+    const m = USES_RE.exec(String(val));
+    if (!m || Number(m[1]) < 1) continue;
+    const rest = /kurz|short/i.test(m[2]) ? "short" : "long";
+    list.push({ key: `${rest}:${name}`, label: t(name), max: Number(m[1]), rest: rest === "short" ? t("kurze Rast") : t("lange Rast"), info: FEATURE_INFO[name] ? `feature:${name}` : null });
+  }
   return list;
 }
 
@@ -1180,12 +1193,57 @@ function pcTrackersHtml(d, x, live) {
   return pcTrackers(d, x)
     .map((r) => {
       const u = Math.min(r.max, used[r.key] || 0);
-      return `<div class="pc-slot pc-tracker"><div class="pc-slot-val">${r.max - u}/${r.max}</div><div class="pc-pips">${pipsHtml(r.max, u, `data-res="${r.key}"`, live)}</div><div class="cs-small-label cs-info-link" ${infoAttr(r.info)}>${r.label} (${r.rest})</div></div>`;
+      return `<div class="pc-slot pc-tracker"><div class="pc-slot-val">${r.max - u}/${r.max}</div><div class="pc-pips">${pipsHtml(r.max, u, `data-res="${r.key}"`, live)}</div><div class="cs-small-label ${r.info ? "cs-info-link" : ""}" ${r.info ? infoAttr(r.info) : ""}>${escapeHtml(r.label)} (${r.rest})</div></div>`;
     })
     .join("");
 }
 
 // ---------- spells ----------
+
+// ---------- concentration and the combat box ----------
+
+// Spells of the list that need concentration and can be cast now (a wizard's only when prepared).
+function concentrationSpells(d) {
+  return d.spell_list.filter((s) => {
+    const sp = findSpell(s);
+    return sp && sp.concentration && (!isSpellbook(d) || !s.level || s.prepared || s.extra);
+  });
+}
+
+// play_state.concentration: {name} of the spell held right now. Picked from the list while playing,
+// ended by hand, at 0 HP, a failed save or a long rest.
+function pcConcentrationHtml(d, x, live) {
+  const conc = d.play.concentration;
+  const label = `<span class="pc-conc-label cs-info-link" ${infoAttr("term:concentration")}>${t("Konzentration")}</span>`;
+  if (conc && conc.name) {
+    return `<div class="pc-conc on" title="${t("Bei Schaden: KON-Rettungswurf {bonus}", { bonus: signed(x.saves.con) })}">${label}<b class="pc-conc-name">${escapeHtml(conc.name)}</b>${live ? `<button type="button" class="ghost pc-btn" data-conc-end>${t("Beenden")}</button>` : ""}</div>`;
+  }
+  const list = concentrationSpells(d);
+  if (!live || !list.length) return "";
+  return `<div class="pc-conc">${label}<select data-conc-pick><option value="">${t("– keine –")}</option>${list
+    .map((s) => `<option>${escapeHtml(s.name)}</option>`)
+    .join("")}</select></div>`;
+}
+
+// "Im Kampf" on the Stats register: what a turn needs from the other registers (spell DC and attack,
+// slots, concentration, counted class resources), the same buttons as there.
+function pcCombatHtml(d, x, live) {
+  const s = x.spell;
+  const nums = s
+    ? `<div class="pc-fight-nums"><span class="cs-info-link" ${infoAttr("term:spelldc")}>${t("Zauber-SG")}</span> <b>${s.dc}</b><span class="cs-info-link" ${infoAttr("term:spellattack")}>${t("Zauberangriff")}</span> <b>${signed(s.attack)}</b></div>`
+    : "";
+  const slots = s ? `<div class="pc-slots">${pcSlotsHtml(x, d.play, live)}</div>` : "";
+  const conc = pcConcentrationHtml(d, x, live);
+  const trackers = pcTrackersHtml(d, x, live);
+  if (!nums && !conc && !trackers) return "";
+  return `
+    <div class="cs-panel pc-fight">
+      <div class="cs-panel-title">${t("Im Kampf")}</div>
+      ${nums}${slots}${conc}
+      ${trackers ? `<div class="pc-slots pc-trackers">${trackers}</div>` : ""}
+      ${s || d.spell_list.length ? `<button type="button" class="pc-tab-link" data-sheet-tab="spells">${t("Alle Zauber im Register Zauberwirken")} →</button>` : ""}
+    </div>`;
+}
 
 const spellLibrary = () => (typeof state !== "undefined" && state.spells) || [];
 
@@ -1285,7 +1343,8 @@ function magicBonus(it) {
 function itemWeapon(it) {
   if (!it) return null;
   const sb = it.stat_block || {};
-  if (sb.weapon) return { ...sb.weapon, bonus: magicBonus(it), base: it.name };
+  // The bonus of the item form, else "+1" in the name or description.
+  if (sb.weapon) return { ...sb.weapon, bonus: sb.weapon.bonus || magicBonus(it), base: it.name };
   const m = /weapon\s*\(([^)]+)\)/i.exec(it.item_type || "");
   const base = m && state.items.find((b) => b.stat_block && b.stat_block.weapon && weaponKey(b.name) === weaponKey(m[1]));
   return base ? { ...base.stat_block.weapon, bonus: magicBonus(it), base: base.name } : null;
@@ -1316,7 +1375,8 @@ function weaponProficient(w, d) {
 // offhand: the second light weapon when fighting with two (bonus action, no positive modifier on damage).
 function weaponAttack(entry, d, x, offhand = false) {
   const item = libItem(entry.item_id);
-  const w = (item && itemWeapon(item)) || entry.weapon || {};
+  const w0 = (item && itemWeapon(item)) || entry.weapon || {};
+  const w = entry.magic_bonus ? { ...w0, bonus: entry.magic_bonus } : w0;
   const props = weaponProps(w);
   const has = (k) => props.some((p) => p.key === k);
   const ranged = /ranged/i.test(w.category || "");
@@ -1359,6 +1419,63 @@ function weaponRowsHtml(d, x) {
       const a = weaponAttack(entry, d, x, dual && i === 1);
       const data = escapeHtml(JSON.stringify(a));
       return `<tr class="pc-weapon-row"><td><span class="cs-info-link" data-info="weapon" data-weapon="${data}">${escapeHtml(a.name)}</span>${a.prof ? "" : ` <span class="pc-warn" title="${t("Nicht geübt: kein Übungsbonus")}">⚠</span>`}</td><td>${signed(a.toHit)}</td><td>${escapeHtml(a.damage)}</td></tr>`;
+    })
+    .join("");
+}
+
+// ---------- spells in the attack table ----------
+
+const SAVE_ABILITY = { strength: "str", dexterity: "dex", constitution: "con", intelligence: "int", wisdom: "wis", charisma: "cha" };
+const DAMAGE_RE = /(\d+d\d+)(?:\s*\+\s*(\d+|your spellcasting ability modifier))?\s+([a-z]+)\s+damage/i;
+const HEAL_RE = /regains?\s+(?:a number of\s+)?hit points equal to\s+(\d+d\d+)(\s*\+\s*your spellcasting ability modifier)?/i;
+const UPCAST_RE = /increases by (\d+d\d+) for each (?:slot )?level above/i;
+
+// What a spell does in a fight, read from its (English) library text: spell attack or saving throw, and
+// the damage or healing at its own level. null for spells with neither (buffs, utility).
+function spellAttack(s, d, x) {
+  const sp = findSpell(s);
+  if (!sp || !x.spell) return null;
+  const text = String(sp.desc || "");
+  const attack = /\b(?:ranged|melee) spell attack\b/i.test(text);
+  const save = /\b(strength|dexterity|constitution|intelligence|wisdom|charisma) saving throw/i.exec(text);
+  const abilityMod = x.m[x.spell.ability] || 0;
+  let effect = null;
+  if (s.level === 0) {
+    const cd = cantripDamage(s, d, x);
+    if (cd) effect = cd.text;
+  }
+  if (!effect) {
+    const m = DAMAGE_RE.exec(text);
+    if (m) {
+      const plus = m[2] ? (/\d/.test(m[2]) ? Number(m[2]) : abilityMod) : 0;
+      effect = `${diceDe(m[1])}${plus ? ` ${plus > 0 ? "+" : "−"} ${Math.abs(plus)}` : ""} ${DAMAGE_TYPE_DE[m[3].toLowerCase()] || m[3]}`;
+    }
+  }
+  if (!effect) {
+    const h = HEAL_RE.exec(text);
+    if (h) effect = `${t("Heilung")} ${diceDe(h[1])}${h[2] && abilityMod ? ` ${abilityMod > 0 ? "+" : "−"} ${Math.abs(abilityMod)}` : ""}`;
+  }
+  if (!attack && !save && !effect) return null;
+  const up = s.level > 0 ? UPCAST_RE.exec(String(sp.higher_level || "")) : null;
+  return {
+    hit: attack ? signed(x.spell.attack) : save ? `${t("SG")} ${x.spell.dc}` : "–",
+    saveOn: save ? ABILITY_SHORT[SAVE_ABILITY[save[1].toLowerCase()]] : null,
+    effect: effect || "–",
+    upcast: up ? t("+{dice} pro Grad höher", { dice: diceDe(up[1]) }) : "",
+  };
+}
+
+// Rows for the castable spells that attack, force a save, damage or heal (a wizard's only when prepared).
+function spellAttackRowsHtml(d, x) {
+  return d.spell_list
+    .filter((s) => !isSpellbook(d) || !s.level || s.prepared || s.extra)
+    .map((s) => ({ s, a: spellAttack(s, d, x) }))
+    .filter(({ a }) => a)
+    .sort((p, q) => (p.s.level ?? 99) - (q.s.level ?? 99) || p.s.name.localeCompare(q.s.name))
+    .map(({ s, a }) => {
+      const sp = findSpell(s);
+      const lvl = s.level ? t("Grad {n}", { n: s.level }) : t("Trick");
+      return `<tr class="pc-spell-attack"><td><span class="cs-info-link" ${infoAttr(`spell:${s.id ?? ""}:${s.name}`)}>${escapeHtml(s.name)}</span> <span class="pc-mark" title="${s.level ? t("Zauber des Grades {n}", { n: s.level }) : t("Zaubertrick")}">${lvl}</span>${sp && sp.concentration ? `<span class="pc-mark" title="${t("Konzentration")}">${t("K")}</span>` : ""}</td><td${a.saveOn ? ` title="${t("Rettungswurf auf {ability}", { ability: a.saveOn })}"` : ""}>${escapeHtml(a.hit)}${a.saveOn ? `<small class="pc-save-on">${escapeHtml(a.saveOn)}</small>` : ""}</td><td${a.upcast ? ` title="${escapeHtml(a.upcast)}"` : ""}>${escapeHtml(a.effect)}${a.upcast ? " <span class=\"pc-upcast\">↑</span>" : ""}</td></tr>`;
     })
     .join("");
 }
@@ -1468,9 +1585,10 @@ function inventoryHtml(d, live) {
           : e.two_handed ? '<span class="pc-2h">2H</span>' : ""
         : "";
       const attune = info && info.attune ? `<span class="pc-mark" title="${t("Erfordert Einstimmung")}">${t("E")}</span>` : "";
+      const weight = invWeightHtml(e, i, live);
       return live
-        ? `<div class="pc-ammo-row">${box}<span class="pc-ammo-name">${name}${attune}${twoHand}</span><button type="button" class="pc-hp-btn" data-inv-step="-1" data-inv="${i}">−</button><span class="pc-ammo-count">${e.qty}</span><button type="button" class="pc-hp-btn" data-inv-step="1" data-inv="${i}">+</button><button type="button" class="pc-x" data-inv-remove="${i}" title="${t("Entfernen")}">✕</button></div>`
-        : `<div class="pc-ammo-row">${box}<span class="pc-ammo-name">${name}${attune}${twoHand}</span><span class="pc-ammo-count">${e.qty}</span></div>`;
+        ? `<div class="pc-ammo-row">${box}<span class="pc-ammo-name">${name}${attune}${twoHand}</span>${weight}<button type="button" class="pc-hp-btn" data-inv-step="-1" data-inv="${i}">−</button><span class="pc-ammo-count">${e.qty}</span><button type="button" class="pc-hp-btn" data-inv-step="1" data-inv="${i}">+</button><button type="button" class="pc-x" data-inv-remove="${i}" title="${t("Entfernen")}">✕</button></div>`
+        : `<div class="pc-ammo-row">${box}<span class="pc-ammo-name">${name}${attune}${twoHand}</span>${weight}<span class="pc-ammo-count">${e.qty}</span></div>`;
     })
     .join("");
   if (!live) return rows || `<div class="pc-hint">${t("Leer.")}</div>`;
@@ -1481,8 +1599,148 @@ function inventoryHtml(d, live) {
       <input data-inv-name list="${listId}" placeholder="${t("Gegenstand suchen oder eintippen …")}" />
       <datalist id="${listId}">${state.items.map((it) => `<option value="${escapeHtml(it.name)}">${escapeHtml(it.item_type || "")}</option>`).join("")}</datalist>
       <input type="number" min="1" data-inv-qty value="1" title="${t("Anzahl")}" />
+      <input type="text" inputmode="decimal" class="pc-inv-weight" data-inv-weight-new placeholder="${weightUnit()}" title="${t("Gewicht pro Stück in {unit}, nur nötig, wenn es nicht aus der Gegenstandsliste kommt", { unit: weightUnit() })}" />
       <button type="button" class="ghost pc-btn" data-inv-add>${t("Hinzufügen")}</button>
+    </div>
+    ${magicWeaponRowHtml()}`;
+}
+
+const armorNameDe = (name) => ARMOR_DE[weaponKey(name)] || name;
+// The name an item of the list is shown with: German weapon and armor names where known.
+const plainItemName = (it) => (UI_DE ? (itemArmor(it) ? armorNameDe(it.name) : weaponNameDe(it.name)) : it.name);
+
+// The plain weapons, armor and shields of the item list (own stats), by their shown name.
+const plainItems = (test) =>
+  state.items
+    .filter((it) => it.stat_block && test(it) && !(itemWeapon(it) || itemArmorFull(it) || {}).bonus)
+    .map((it) => ({ it, label: plainItemName(it) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+// "+1 Langschwert", "+2 Kettenhemd", "+1 Schild": bonus and item picked, added as that item of the list
+// with its bonus (attack and damage, or AC), its weight and its info.
+function magicWeaponRowHtml() {
+  const groups = [
+    [t("Waffen"), plainItems((it) => it.stat_block.weapon)],
+    [t("Rüstungen"), plainItems((it) => itemArmor(it) && itemArmor(it).category !== "shield")],
+    [t("Schilde"), plainItems((it) => itemArmor(it) && itemArmor(it).category === "shield")],
+  ].filter(([, list]) => list.length);
+  if (!groups.length) return "";
+  return `
+    <div class="pc-add-row pc-magic-row">
+      <span class="pc-armor-label">${t("Magische Waffe oder Rüstung")}</span>
+      <select data-magic-bonus>${[1, 2, 3].map((n) => `<option value="${n}">+${n}</option>`).join("")}</select>
+      <select data-magic-base><option value="">${t("Gegenstand wählen …")}</option>${groups
+        .map(([label, list]) => `<optgroup label="${escapeHtml(label)}">${list.map(({ it, label: l }) => `<option value="${it.id}">${escapeHtml(l)}</option>`).join("")}</optgroup>`)
+        .join("")}</select>
+      <button type="button" class="ghost pc-btn" data-magic-add>${t("Hinzufügen")}</button>
     </div>`;
+}
+
+// Library items that stand for any weapon, armor or shield with a bonus ("Weapon, +1, +2, or +3"), without
+// stats of their own: picked with the row above.
+const isAnyMagicWeapon = (it) =>
+  /^(weapon|armor|shield)\b/i.test(it.item_type || "") && /\+1/.test(it.name || "") && !(it.stat_block && (it.stat_block.weapon || it.stat_block.armor));
+
+// ---------- rations and load ----------
+
+// Day rations (play_state.rations): counted down on the road like ammunition, without the editor.
+function rationsHtml(d, live) {
+  const n = Math.max(0, parseInt(d.play.rations, 10) || 0);
+  const row = live
+    ? `<div class="pc-ammo-row"><span class="pc-ammo-name">${t("Tage Verpflegung")}</span><button type="button" class="pc-hp-btn" data-ration-step="-1">−</button><span class="pc-ammo-count">${n}</span><button type="button" class="pc-hp-btn" data-ration-step="1">+</button><button type="button" class="pc-hp-btn" data-ration-step="5" title="${t("Fünf Tagesrationen dazu")}">+5</button></div>`
+    : `<div class="pc-ammo-row"><span class="pc-ammo-name">${t("Tage Verpflegung")}</span><span class="pc-ammo-count">${n}</span></div>`;
+  return `<div class="pc-armor pc-ammo pc-rations">
+      <span class="pc-armor-label cs-info-link" ${infoAttr("term:rations")}>${t("Tagesrationen")}</span>
+      ${row}
+    </div>`;
+}
+
+// "3 lb.", "1/2 lb", "0.5" → pounds; null when there is no number.
+function parseWeightLb(w) {
+  if (w === null || w === undefined) return null;
+  if (typeof w === "number") return w;
+  const m = String(w).replace(",", ".").match(/(\d+)\s*\/\s*(\d+)|\d+(?:\.\d+)?/);
+  if (!m) return null;
+  return m[1] ? Number(m[1]) / Number(m[2]) : Number(m[0]);
+}
+
+// Weight of one piece of an inventory entry in pounds: the item list first, then the common gear of
+// the PHB by name; null when unknown.
+function entryWeightLb(e) {
+  if (e.weight != null) return parseWeightLb(e.weight);
+  const it = libItem(e.item_id);
+  const lib = it && it.stat_block ? parseWeightLb(it.stat_block.weight) : null;
+  if (lib != null) return lib;
+  const name = String((it && it.name) || e.name || "").toLowerCase().trim();
+  const bare = name.replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
+  return GEAR_WEIGHTS[name] ?? GEAR_WEIGHTS[bare] ?? null;
+}
+
+// The weight the item list or the gear table knows for an entry, without its own (entered) weight.
+const knownWeightLb = (e) => entryWeightLb({ ...e, weight: null });
+
+// Weight per piece of an inventory row: while playing a small field (empty: the known weight as
+// placeholder, an own value overrides it), otherwise the number. Highlighted while unknown.
+function invWeightHtml(e, i, live) {
+  const own = e.weight != null ? parseWeightLb(e.weight) : null;
+  const known = knownWeightLb(e);
+  const shown = own ?? known;
+  if (!live) return `<span class="pc-inv-weight-read ${shown == null ? "unknown" : ""}">${shown == null ? "?" : weightText(shown)}</span>`;
+  return `<label class="pc-inv-wt"><input type="text" inputmode="decimal" class="pc-inv-weight ${shown == null ? "unknown" : ""}" data-inv-weight="${i}"
+    value="${own == null ? "" : weightNumber(own)}" placeholder="${known == null ? "?" : weightNumber(known)}"
+    title="${known == null ? t("Gewicht pro Stück in {unit} eintragen, damit es in der Traglast zählt", { unit: weightUnit() }) : t("Gewicht pro Stück in {unit}. Leer lassen für den Wert aus der Liste ({known}).", { unit: weightUnit(), known: weightText(known) })}" /><small>${weightUnit()}</small></label>`;
+}
+
+// Weights are stored in pounds and shown in the unit of the language (German books: kilograms, halved).
+const weightUnit = () => (UI_DE ? "kg" : "lb");
+const weightNumber = (lb) => {
+  const s = (Math.round((UI_DE ? lb / 2 : lb) * 100) / 100).toString();
+  return UI_DE ? s.replace(".", ",") : s;
+};
+// Typed weight (in the shown unit) → pounds; null for empty, undefined for nonsense.
+function readWeightInput(value) {
+  const v = String(value || "").trim();
+  if (!v) return null;
+  const n = parseWeightLb(v);
+  if (n == null || !isFinite(n) || n < 0) return undefined;
+  return UI_DE ? n * 2 : n;
+}
+
+const ammoWeightLb = (name) => {
+  const hit = AMMO_WEIGHTS.find(([re]) => re.test(String(name || "")));
+  return hit ? hit[1] : null;
+};
+
+// Everything carried against the carrying capacity (STR × 15 lb, PHB; doubled by Powerful Build).
+// The German books halve pounds into kilograms, so 1 lb counts as 0.5 kg.
+function pcLoad(d, x) {
+  let lb = 0;
+  const unknown = [];
+  for (const e of equipInventory(d)) {
+    const w = entryWeightLb(e);
+    if (w == null) unknown.push(e.name);
+    else lb += w * (e.qty ?? 1);
+  }
+  for (const a of d.play.ammo || []) lb += (ammoWeightLb(a.name) || 0) * (a.count || 0);
+  lb += 2 * Math.max(0, parseInt(d.play.rations, 10) || 0);
+  lb += COINS.reduce((s, [k]) => s + (Number(d.coins[k]) || 0), 0) / 50;
+  const str = d.abilities.str ?? 10;
+  const cap = str * 15 * (POWERFUL_BUILD.test(d.race || "") ? 2 : 1);
+  return { lb, cap, unknown };
+}
+
+const weightText = (lb) => `${weightNumber(lb)} ${weightUnit()}`;
+
+function pcLoadHtml(d, x) {
+  const { lb, cap, unknown } = pcLoad(d, x);
+  const pct = cap ? Math.min(100, (lb / cap) * 100) : 0;
+  const level = lb > cap ? "over" : lb > cap * 2 / 3 ? "heavy" : lb > cap / 3 ? "medium" : "";
+  return `
+    <div class="cs-panel-title"><span class="cs-info-link" ${infoAttr("term:load")}>${t("Traglast")}</span></div>
+    <div class="pc-load-nums"><b>${weightText(Math.round(lb * 10) / 10)}</b> / ${weightText(cap)}</div>
+    <div class="pc-load-bar ${level}" role="meter" aria-valuemin="0" aria-valuemax="${cap}" aria-valuenow="${Math.round(lb)}"><span style="width:${pct}%"></span></div>
+    ${lb > cap ? `<div class="pc-hint pc-load-warn">${t("Überladen: mehr als die Tragkraft. Schieben, ziehen oder heben geht bis {max}, die Bewegungsrate sinkt dabei auf 1,5 m.", { max: weightText(cap * 2) })}</div>` : ""}
+    ${unknown.length ? `<div class="pc-hint">${t("Ohne bekanntes Gewicht, nicht mitgezählt:")} ${unknown.map(escapeHtml).join(", ")}. ${t("Das Gewicht lässt sich im Inventar neben dem Namen eintragen.")}</div>` : ""}`;
 }
 
 // ---------- speed ----------
@@ -1554,6 +1812,14 @@ const ARMOR_CATEGORIES = [
   ["shield", t("Schild")],
 ];
 const ARMOR_DEX_CAP = { light: null, medium: 2, heavy: 0, shield: 0 };
+// Item stat_block.weapon.category as Open5e writes it.
+const WEAPON_CATEGORIES = [
+  ["Simple Melee", t("Einfache Nahkampfwaffe")],
+  ["Simple Ranged", t("Einfache Fernkampfwaffe")],
+  ["Martial Melee", t("Kriegswaffe (Nahkampf)")],
+  ["Martial Ranged", t("Kriegswaffe (Fernkampf)")],
+];
+const weaponCategoryLabel = (c) => (WEAPON_CATEGORIES.find(([v]) => v.toLowerCase() === String(c || "").toLowerCase()) || [])[1] || c;
 const MAGE_ARMOR = "mage";
 
 const itemArmor = (it) => (it && it.stat_block && it.stat_block.armor) || null;
@@ -1577,7 +1843,8 @@ const libItem = (id) => (id === null || id === undefined ? null : state.items.fi
 function itemArmorFull(it) {
   if (!it) return null;
   const own = itemArmor(it);
-  if (own) return own;
+  // A copied "+1 Kettenpanzer" without the bonus filled in still counts the +1 of its name.
+  if (own) return own.bonus ? own : { ...own, bonus: magicBonus(it) };
   const type = it.item_type || "";
   const m = /^armor\s*\(([^)]+)\)/i.exec(type);
   const isShield = /^shield/i.test(type) || (m && /shield/i.test(m[1]));
@@ -1591,12 +1858,18 @@ function itemArmorFull(it) {
 // What an inventory entry is when equipped; null for things that aren't worn or held (potions, gear).
 function equipInfo(entry) {
   const it = libItem(entry.item_id);
-  const armor = itemArmorFull(it) || entry.armor || null;
+  // "+1 Kettenhemd": the armor (or shield) of the list with the bonus of the entry on top. The stored copy
+  // (entry.armor, for items gone from the list) already holds it.
+  const libArmor = itemArmorFull(it);
+  const armor = libArmor
+    ? entry.magic_bonus ? { ...libArmor, bonus: (libArmor.bonus || 0) + entry.magic_bonus } : libArmor
+    : entry.armor || null;
   const weapon = (it && itemWeapon(it)) || entry.weapon || null;
   const type = String((it && it.item_type) || "");
   const attune = !!(it && it.requires_attunement);
   if (armor) return { kind: armor.category === "shield" ? "shield" : "armor", armor, attune };
-  if (weapon) return { kind: "weapon", weapon, attune };
+  // A "+1 Langschwert" is the plain weapon of the list with its bonus kept on the entry (magic_bonus).
+  if (weapon) return { kind: "weapon", weapon: entry.magic_bonus ? { ...weapon, bonus: entry.magic_bonus } : weapon, attune };
   if (/^ring/i.test(type)) return { kind: "ring", attune };
   if (/wondrous|rod|staff|wand/i.test(type)) return { kind: "worn", attune };
   return null;
@@ -1637,7 +1910,7 @@ function equipmentFromInventory(inv) {
     if (!info) continue;
     if (info.kind === "armor") eq.armor = { name: e.name, item_id: e.item_id ?? null, ...info.armor };
     else if (info.kind === "shield") eq.shield = { name: e.name, item_id: e.item_id ?? null, ...info.armor };
-    else if (info.kind === "weapon") eq.weapons.push({ item_id: e.item_id ?? null, name: e.name, weapon: info.weapon, two_handed: !!e.two_handed });
+    else if (info.kind === "weapon") eq.weapons.push({ item_id: e.item_id ?? null, name: e.name, weapon: info.weapon, two_handed: !!e.two_handed, ...(e.magic_bonus ? { magic_bonus: e.magic_bonus } : {}) });
     else eq.worn.push({ name: (libItem(e.item_id) || e).name, item_id: e.item_id ?? null });
   }
   return eq;
@@ -1784,6 +2057,38 @@ function pcArmorInfoHtml(r) {
   return `${escapeHtml(r.breakdown)}${r.notes.map((n) => `<br><span class="pc-warn">⚠ ${escapeHtml(n)}</span>`).join("")}`;
 }
 
+// Registers of the player sheet (pcSheetHtml with opts.tabs): key, label and the short label for phones.
+const PC_SHEET_TABS = [
+  ["stats", t("Stats"), t("Stats")],
+  ["gear", t("Ausrüstung"), t("Ausrüstung")],
+  ["features", t("Merkmale &amp; Fähigkeiten"), t("Merkmale")],
+  ["spells", t("Zauberwirken"), t("Zauber")],
+];
+
+// Switches the registers of a sheet made with opts.tabs without redrawing it; onChange(key) lets the
+// page remember the open one for the next redraw. The register bar sticks below the page's header
+// (CSS variable --sheet-sticky-top); switching while it sticks starts the new register at its top.
+function bindSheetTabs(root, onChange) {
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sheet-tab]");
+    if (!b) return;
+    const key = b.dataset.sheetTab;
+    const bar = root.querySelector(".pc-tabs");
+    if (!bar) return;
+    const stuck = window.scrollY > 0 && bar.getBoundingClientRect().top <= (parseFloat(getComputedStyle(bar).top) || 0) + 1;
+    for (const tab of bar.querySelectorAll("[data-sheet-tab]")) {
+      tab.classList.toggle("active", tab.dataset.sheetTab === key);
+      tab.setAttribute("aria-selected", String(tab.dataset.sheetTab === key));
+    }
+    for (const p of root.querySelectorAll("[data-sheet-pane]")) p.hidden = p.dataset.sheetPane !== key;
+    if (stuck) {
+      const pane = root.querySelector(`[data-sheet-pane="${key}"]`);
+      window.scrollBy(0, pane.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 8);
+    }
+    if (onChange) onChange(key);
+  });
+}
+
 // opts.live: HP, spell slots, ammunition and rests can be changed while reading (player sheets,
 // see bindPcLive); everywhere else they are only shown. opts.portrait: picture URL for the top left corner.
 function pcSheetHtml(entity, editable, opts = {}) {
@@ -1878,10 +2183,13 @@ function pcSheetHtml(entity, editable, opts = {}) {
     editable
       ? `<input data-attack="${i}" data-attack-key="${key}" value="${esc(a[key])}" placeholder="${placeholder}" />`
       : esc(a[key]);
-  const attacks = attackRows.length || d.weapons.length || editable
+  // Spells with an attack, save, damage or healing follow while reading (the editor changes the list).
+  const spellRows = editable ? "" : spellAttackRowsHtml(d, x);
+  const attacks = attackRows.length || d.weapons.length || spellRows || editable
     ? `<table class="pc-attacks">
         <tr><th>${t("Name")}</th><th>${t("Bonus")}</th><th>${t("Schaden / Art")}</th></tr>
         <tbody data-derived="weapon-attacks">${weaponRowsHtml(d, x)}</tbody>
+        ${spellRows ? `<tbody class="pc-spell-attacks">${spellRows}</tbody>` : ""}
         ${attackRows
           .map(
             (a, i) =>
@@ -1894,7 +2202,11 @@ function pcSheetHtml(entity, editable, opts = {}) {
   const coins = COINS.map(
     ([key, label]) => `
       <div class="pc-coin">
-        ${editable ? `<input type="number" min="0" data-coin="${key}" value="${valOrEmpty(d.coins[key])}" placeholder="0" />` : `<div>${show(d.coins[key])}</div>`}
+        ${editable
+          ? `<input type="number" min="0" data-coin="${key}" value="${valOrEmpty(d.coins[key])}" placeholder="0" />`
+          : live
+            ? `<input type="number" min="0" inputmode="numeric" data-coin-live="${key}" value="${valOrEmpty(d.coins[key])}" placeholder="0" title="${t("{coin}: Anzahl direkt ändern", { coin: COIN_NAMES[key] })}" />`
+            : `<div>${show(d.coins[key])}</div>`}
         <div class="cs-small-label">${label}</div>
       </div>`
   ).join("");
@@ -1932,8 +2244,7 @@ function pcSheetHtml(entity, editable, opts = {}) {
   // opts.portraitFallback: picture shown while there is no portrait (the class's, Charaktererstellung).
   const portraitSlot = pcPortraitSlotHtml(opts.portrait, portraitEdit, opts.portraitFallback);
 
-  return `
-    <div class="char-sheet pc-sheet ${editable ? "editing" : ""}">
+  const header = `
       <div class="cs-header ${portraitSlot ? "with-portrait" : ""}">
         ${portraitSlot}
         <div class="cs-name">
@@ -1950,10 +2261,9 @@ function pcSheetHtml(entity, editable, opts = {}) {
           ${info(input("xp", "cs-info-val", { type: "number", min: 0, placeholder: "0" }), t("Erfahrungspunkte"))}
           ${info(`<div class="cs-info-val" data-derived="prof">${signed(x.prof)}</div>`, t("Übungsbonus"))}
         </div>
-      </div>
+      </div>`;
 
-      <div class="pc-grid">
-        <div class="pc-col pc-col-a">
+  const colA = `
           <div class="pc-abil-wrap">
             <div class="pc-abil-stack">${abilities}</div>
             <div class="pc-abil-side">
@@ -1980,10 +2290,9 @@ function pcSheetHtml(entity, editable, opts = {}) {
             ${area("languages", languagePlaceholder(d), 2)}
             <div class="cs-panel-title pc-sub">${t("Weitere Übungen")}</div>
             ${area("proficiencies", x.cls ? x.cls.profs : t("Rüstungen, Waffen, Werkzeuge"), 3)}
-          </div>
-        </div>
+          </div>`;
 
-        <div class="pc-col pc-col-b">
+  const combat = `
           <div class="cs-combat">
             <div class="cs-ac" title="${t("Rüstungsklasse (berechnet)")}">
               <svg viewBox="0 0 24 28" aria-hidden="true"><path d="${SHEET_SHIELD_PATH}" /></svg>
@@ -2027,30 +2336,46 @@ function pcSheetHtml(entity, editable, opts = {}) {
               <div class="cs-small-label cs-info-link" ${infoAttr("term:hitdice")}>${t("Trefferwürfel")}</div>
             </div>
           </div>
-          ${pcHpHtml(d, live)}
+          ${pcHpHtml(d, live)}`;
+
+  const attacksPanel = `
           <div class="cs-panel">
             <div class="cs-panel-title cs-info-link" ${infoAttr("term:attack")}>${t("Angriffe &amp; Zauberwirken")}</div>
             ${attacks}
-          </div>
+          </div>`;
+
+  const ammoBlock = live || (d.play.ammo || []).length
+    ? `<div class="pc-armor pc-ammo">
+        <span class="pc-armor-label cs-info-link" ${infoAttr("term:ammo")}>${t("Munition")}</span>
+        ${ammoHtml(d, live)}
+      </div>`
+    : "";
+
+  const equipPanel = `
           <div class="cs-panel">
             <div class="cs-panel-title">${t("Ausrüstung")}</div>
             ${armorControls}
-            ${live || (d.play.ammo || []).length
-              ? `<div class="pc-armor pc-ammo">
-                  <span class="pc-armor-label cs-info-link" ${infoAttr("term:ammo")}>${t("Munition")}</span>
-                  ${ammoHtml(d, live)}
+            ${ammoBlock}
+            ${opts.tabs ? rationsHtml(d, live) : ""}
+            <div class="pc-coins">${coins}</div>
+            ${live
+              ? `<div class="pc-add-row pc-coin-row">
+                  <input type="number" min="1" inputmode="numeric" data-coin-amount placeholder="${t("Anzahl")}" />
+                  <select data-coin-kind>${COINS.map(([k, label]) => `<option value="${k}" ${k === "gp" ? "selected" : ""}>${COIN_NAMES[k]} (${label})</option>`).join("")}</select>
+                  <button type="button" class="ghost pc-btn" data-coin-change="1">${t("Hinzufügen")}</button>
+                  <button type="button" class="ghost pc-btn" data-coin-change="-1">${t("Entfernen")}</button>
                 </div>`
               : ""}
-            <div class="pc-coins">${coins}</div>
             ${area("equipment", t("Waffen, Rüstung, Abenteurerausrüstung …"), 5)}
-          </div>
+          </div>`;
+
+  const inventoryPanel = `
           <div class="cs-panel pc-inventory">
             <div class="cs-panel-title">${t("Inventar")} ${attunementHtml(d)}<span class="pc-legend">☑ ${t("ausgerüstet")} · ${t("Name antippen für Details")}</span></div>
             ${inventoryHtml(d, live)}
-          </div>
-        </div>
+          </div>`;
 
-        <div class="pc-col pc-col-c">
+  const featurePanels = `
           <div class="cs-panel">
             <div class="cs-panel-title">${t("Persönlichkeitsmerkmale")}</div>
             ${area("personality", t("Wie verhält sich der Charakter?"), 2)}
@@ -2060,7 +2385,9 @@ function pcSheetHtml(entity, editable, opts = {}) {
             ${area("bonds", t("Wem oder was fühlt er sich verbunden?"), 2)}
             <div class="cs-panel-title pc-sub">${t("Makel")}</div>
             ${area("flaws", t("Schwächen, Laster, Ängste"), 2)}
-          </div>
+          </div>`;
+
+  const classPanels = `
           <div class="cs-panel">
             <div class="cs-panel-title">${t("Klassenmerkmale")} <span class="pc-legend">${t("automatisch")}</span></div>
             <div class="pc-slots pc-trackers" data-derived="trackers">${pcTrackersHtml(d, x, live)}</div>
@@ -2074,27 +2401,82 @@ function pcSheetHtml(entity, editable, opts = {}) {
             ${editable ? featPickerHtml() : ""}
             <div data-derived="lib-features">${libFeaturesHtml(d, x)}</div>
             ${area("features", t("Volksmerkmale, Hintergrundmerkmal, Talente, Unterklassen-Fähigkeiten …"), 5)}
-          </div>
-        </div>
-      </div>
+          </div>`;
 
-      <div class="cs-panel pc-spells ${x.spell || d.spell_list.length ? "" : "hidden"}" data-derived-show="spell">
+  const isCaster = !!(x.spell || d.spell_list.length);
+  const spellsPanel = `
+      <div class="cs-panel pc-spells ${isCaster ? "" : "hidden"}" data-derived-show="spell">
         <div class="cs-panel-title">${t("Zauberwirken")}</div>
         <div class="pc-hint" data-derived="spell-rules">${escapeHtml(SPELLCASTING_RULES[d.class_key] || "")}</div>
         <div class="cs-combat" data-derived="spell-head">${pcSpellHeadHtml(x, d)}</div>
         <div class="pc-slots" data-derived="slots">${pcSlotsHtml(x, d.play, live)}</div>
+        ${editable ? "" : pcConcentrationHtml(d, x, live)}
         <div class="cs-panel-title pc-sub">${t("Zaubertricks &amp; Zauber")} <span class="pc-legend">${t("K Konzentration · R Ritual")}${isSpellbook(d) ? ` · ★ ${t("vorbereitet")}` : ""}${d.spell_list.some((s) => s.extra) ? ` · ${t("U aus der Unterklasse")}` : ""} · ${t("Name antippen für Details")}</span></div>
         ${editable ? `<input type="hidden" data-spell-list value="${esc(JSON.stringify(d.spell_list))}" />` : ""}
         <div data-derived="spell-list">${pcSpellListHtml(d, editable, live)}</div>
         ${editable ? `<div data-spell-picker>${pcSpellPickerHtml(d, x)}</div>` : ""}
         <div class="cs-panel-title pc-sub">${t("Notizen zu Zaubern")}</div>
         ${area("spells", t("z.B. Domänenzauber, Zauber aus Gegenständen …"), 2)}
-      </div>
+      </div>`;
 
+  const notes = `
       <div class="cs-notes">
         ${editable ? `<input class="cs-notes-val" data-field="notes" value="${esc(d.notes)}" placeholder="${t("Hintergrundgeschichte, Verbündete, Sonstiges …")}" />` : `<div class="cs-notes-val">${show(d.notes)}</div>`}
         <div class="cs-small-label">${t("Notizen")}</div>
+      </div>`;
+
+  if (opts.tabs) {
+    // Player sheets: one register per topic. opts.tabs is the open one; the page keeps it across redraws
+    // and switches with [data-sheet-tab] (see bindSheetTabs). The spell register is only offered to casters
+    // while reading; while editing it stays, so a class change can still fill it.
+    const tabs = PC_SHEET_TABS.filter(([key]) => key !== "spells" || isCaster || editable);
+    const active = tabs.some(([key]) => key === opts.tabs) ? opts.tabs : tabs[0][0];
+    const pane = (key, html) => `<div class="pc-tab-pane" data-sheet-pane="${key}" ${key === active ? "" : "hidden"}>${html}</div>`;
+    return `
+    <div class="char-sheet pc-sheet pc-tabbed ${editable ? "editing" : ""}">
+      ${header}
+      <div class="pc-tabs" role="tablist">${tabs
+        .map(([key, label, short]) => `<button type="button" role="tab" class="pc-tab ${key === active ? "active" : ""}" aria-selected="${key === active}" data-sheet-tab="${key}" title="${label}"><span class="pc-tab-long">${label}</span><span class="pc-tab-short">${short}</span></button>`)
+        .join("")}</div>
+      ${pane("stats", `
+      <div class="pc-grid pc-grid-2">
+        <div class="pc-col pc-col-a">${colA}</div>
+        <div class="pc-col pc-col-b">${combat}${editable ? "" : pcCombatHtml(d, x, live)}${attacksPanel}</div>
       </div>
+      ${notes}`)}
+      ${pane("gear", `
+      <div class="pc-grid pc-grid-2">
+        <div class="pc-col">
+          <div class="cs-panel pc-load">${pcLoadHtml(d, x)}</div>
+          ${equipPanel}
+        </div>
+        <div class="pc-col">${inventoryPanel}</div>
+      </div>`)}
+      ${pane("features", `
+      <div class="pc-grid pc-grid-2">
+        <div class="pc-col">${featurePanels}</div>
+        <div class="pc-col">${classPanels}</div>
+      </div>`)}
+      ${pane("spells", `${spellsPanel}<p class="pc-hint pc-tab-empty">${t("Dieser Charakter wirkt (noch) keine Zauber. Wähle eine zauberkundige Klasse oder füge Zauber hinzu.")}</p>`)}
+    </div>`;
+  }
+
+  return `
+    <div class="char-sheet pc-sheet ${editable ? "editing" : ""}">
+      ${header}
+
+      <div class="pc-grid">
+        <div class="pc-col pc-col-a">${colA}
+        </div>
+
+        <div class="pc-col pc-col-b">${combat}${attacksPanel}${equipPanel}${inventoryPanel}
+        </div>
+
+        <div class="pc-col pc-col-c">${featurePanels}${classPanels}
+        </div>
+      </div>
+      ${spellsPanel}
+      ${notes}
     </div>`;
 }
 
@@ -2524,9 +2906,38 @@ function bindPcLive(root, entity, actions) {
   const d = pcData(entity);
   const play = () => JSON.parse(JSON.stringify(d.play || {}));
   const amount = root.querySelector(".pc-hp-amount");
+  const endConcentration = () => {
+    const st = play();
+    delete st.concentration;
+    return actions.playState(st);
+  };
+  // Damage while concentrating: the CON save to keep the spell (DC 10 or half the damage), or its end at 0 HP.
+  const damage = (n) => {
+    const conc = d.play.concentration;
+    const done = actions.hp({ damage: n });
+    if (!conc || !conc.name || !(n > 0)) return;
+    const hp = d.current_hp ?? d.max_hp ?? 0;
+    const left = hp - Math.max(0, n - Math.min(d.temp_hp || 0, n));
+    const dc = Math.max(10, Math.floor(n / 2));
+    const bonus = signed(pcDerived(d).saves.con);
+    Promise.resolve(done).then(() => {
+      if (left <= 0) {
+        endConcentration();
+        showSheetPopup(t("Konzentration endet"), para(t("Bei 0 Trefferpunkten endet die Konzentration auf {spell}.", { spell: conc.name })));
+        return;
+      }
+      showSheetPopup(t("Konzentrationswurf"), `<p>${t("Für {spell}: Konstitutionsrettungswurf gegen SG {dc}, dein Bonus {bonus}. Misslingt er, endet der Zauber.", { spell: escapeHtml(conc.name), dc: `<b>${dc}</b>`, bonus: `<b>${bonus}</b>` })}</p>
+        <p class="pc-hp-row"><button type="button" class="ghost pc-btn" data-conc-fail>${t("Misslungen: Konzentration beenden")}</button></p>`);
+      const dlg = document.getElementById("cs-popup");
+      dlg.querySelector("[data-conc-fail]").addEventListener("click", () => {
+        dlg.close();
+        endConcentration();
+      });
+    });
+  };
   const apply = (kind) => {
     const v = parseInt(amount.value, 10);
-    if (v > 0) actions.hp({ [kind]: v });
+    if (v > 0) kind === "damage" ? damage(v) : actions.hp({ [kind]: v });
   };
   root.addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -2534,7 +2945,8 @@ function bindPcLive(root, entity, actions) {
     const ds = b.dataset;
     if (ds.hpStep) {
       const n = Number(ds.hpStep);
-      actions.hp(n < 0 ? { damage: -n } : { heal: n });
+      if (n < 0) damage(-n);
+      else actions.hp({ heal: n });
     } else if (ds.hpApply) {
       apply(ds.hpApply);
     } else if (ds.tempStep) {
@@ -2573,6 +2985,32 @@ function bindPcLive(root, entity, actions) {
       const st = play();
       st.ammo = [...(st.ammo || []), { name, count }];
       actions.playState(st);
+    } else if (b.hasAttribute("data-magic-add")) {
+      const base = libItem(root.querySelector("[data-magic-base]").value);
+      if (!base) return showSheetPopup(t("Magische Waffe oder Rüstung"), para(t("Zuerst den Gegenstand wählen.")));
+      const bonus = Number(root.querySelector("[data-magic-bonus]").value) || 1;
+      const st = play();
+      st.inventory = equipInventory(d);
+      const same = st.inventory.find((e) => String(e.item_id) === String(base.id) && e.magic_bonus === bonus);
+      if (same) same.qty += 1;
+      else st.inventory.push({ name: `+${bonus} ${plainItemName(base)}`, qty: 1, item_id: base.id, magic_bonus: bonus });
+      actions.playState(st);
+    } else if (ds.coinChange) {
+      const n = parseInt(root.querySelector("[data-coin-amount]").value, 10);
+      if (!(n > 0)) return showSheetPopup(t("Münzen"), para(t("Zuerst die Anzahl eintragen.")));
+      const kind = root.querySelector("[data-coin-kind]").value;
+      const have = Number(d.coins[kind]) || 0;
+      const sign = Number(ds.coinChange);
+      if (sign < 0 && n > have) {
+        return showSheetPopup(t("Münzen"), para(t("Du hast nur {n} {coin}.", { n: have, coin: COIN_NAMES[kind] })));
+      }
+      saveCoins({ ...d.coins, [kind]: have + sign * n });
+    } else if (b.hasAttribute("data-conc-end")) {
+      endConcentration();
+    } else if (ds.rationStep) {
+      const st = play();
+      st.rations = Math.max(0, (parseInt(st.rations, 10) || 0) + Number(ds.rationStep));
+      actions.playState(st);
     } else if (b.hasAttribute("data-hd-roll")) {
       // Short rest healing: roll the class hit die + CON, mark the die as spent, heal the result.
       const x = pcDerived(d);
@@ -2607,20 +3045,33 @@ function bindPcLive(root, entity, actions) {
       const name = root.querySelector("[data-inv-name]").value.trim();
       if (!name) return;
       const qty = Math.max(1, parseInt(root.querySelector("[data-inv-qty]").value, 10) || 1);
+      const weightEl = root.querySelector("[data-inv-weight-new]");
+      const weight = readWeightInput(weightEl && weightEl.value);
+      if (weight === undefined) return showSheetPopup(t("Geht nicht"), para(t("Das Gewicht ist keine Zahl.")));
       const it = state.items.find((i) => i.name.toLowerCase() === name.toLowerCase());
       const st = play();
       st.inventory = equipInventory(d);
       // The same item again only raises the count.
-      const same = st.inventory.find((e) => (it ? String(e.item_id) === String(it.id) : !e.item_id && e.name.toLowerCase() === name.toLowerCase()));
-      if (same) same.qty += qty;
-      else st.inventory.push({ name: it ? it.name : name, qty, item_id: it ? it.id : null });
+      if (it && isAnyMagicWeapon(it)) {
+        showSheetPopup(t("Magische Waffe oder Rüstung"), para(t("Wähle unter „Magische Waffe oder Rüstung“ den Bonus und den Gegenstand, z.B. +1 und Langschwert.")));
+        return;
+      }
+      const same = st.inventory.find((e) => !e.magic_bonus && (it ? String(e.item_id) === String(it.id) : !e.item_id && e.name.toLowerCase() === name.toLowerCase()));
+      if (same) {
+        same.qty += qty;
+        if (weight != null) same.weight = weight;
+      } else st.inventory.push({ name: it ? it.name : name, qty, item_id: it ? it.id : null, ...(weight != null ? { weight } : {}) });
       actions.playState(st);
     } else if (ds.rest) {
       const text =
         ds.rest === "long"
           ? t("Lange Rast: Alle Trefferpunkte und Zauberplätze kommen zurück, dazu die Hälfte der Trefferwürfel (mindestens einer). Temporäre Trefferpunkte verfallen.")
           : t("Kurze Rast: Paktmagie-Plätze und Ki-Punkte kommen zurück. Trefferwürfel selbst würfeln und als Heilung eintragen.");
-      if (confirm(`${text}\n\n${t("Jetzt rasten?")}`)) actions.rest(ds.rest);
+      if (!confirm(`${text}\n\n${t("Jetzt rasten?")}`)) return;
+      // A long rest may eat a day ration: asked, never taken on its own.
+      const rations = Math.max(0, parseInt(d.play.rations, 10) || 0);
+      const ration = ds.rest === "long" && rations > 0 && confirm(t("Eine Tagesration verbrauchen? Du hast noch {n}.", { n: rations }));
+      actions.rest(ds.rest, ration);
     }
   });
   // Equipping changes the sheet as well: the equipped copy (what the tracker sees) and the AC.
@@ -2633,8 +3084,35 @@ function bindPcLive(root, entity, actions) {
     const ac = pcArmorClass({ ...nd, ac_adjust: adjust }, pcDerived(nd).m).ac;
     actions.playState(st, { sheet: { equipped: nd.equip, ac_adjust: adjust }, ac });
   };
+  // Coins belong to the sheet (stat_block.coins); changed live they go along with the play state.
+  const saveCoins = (coins) => actions.playState(play(), { sheet: { coins } });
   root.addEventListener("change", (e) => {
     const el = e.target;
+    if (el.dataset.coinLive !== undefined) {
+      const v = Math.max(0, parseInt(el.value, 10) || 0);
+      saveCoins({ ...d.coins, [el.dataset.coinLive]: v });
+      return;
+    }
+    if (el.matches("[data-conc-pick]")) {
+      if (!el.value) return;
+      actions.playState({ ...play(), concentration: { name: el.value } });
+      return;
+    }
+    if (el.dataset.invWeight !== undefined) {
+      // An own weight per piece (pounds); empty goes back to the one from the list.
+      const weight = readWeightInput(el.value);
+      if (weight === undefined) {
+        showSheetPopup(t("Geht nicht"), para(t("Das Gewicht ist keine Zahl.")));
+        return;
+      }
+      const st = play();
+      st.inventory = equipInventory(d);
+      const entry = st.inventory[Number(el.dataset.invWeight)];
+      if (weight == null) delete entry.weight;
+      else entry.weight = weight;
+      actions.playState(st);
+      return;
+    }
     if (el.dataset.invEquip === undefined && el.dataset.invTwoHand === undefined) return;
     const inv = equipInventory(d);
     const i = Number(el.dataset.invEquip ?? el.dataset.invTwoHand);
@@ -2666,8 +3144,17 @@ function bindPcLive(root, entity, actions) {
   amount?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") apply(e.shiftKey ? "heal" : "damage");
   });
-  root.querySelector("[data-inv-name]")?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") root.querySelector("[data-inv-add]").click();
+  root.querySelector("[data-coin-amount]")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") root.querySelector('[data-coin-change="1"]').click();
+  });
+  for (const el of root.querySelectorAll("[data-inv-name], [data-inv-weight-new]")) {
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") root.querySelector("[data-inv-add]").click();
+    });
+  }
+  // Enter in a weight field saves it right away (as leaving the field does).
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches("[data-inv-weight], [data-coin-live]")) e.target.blur();
   });
   root.querySelector(".pc-temp-input")?.addEventListener("change", (e) => {
     const v = parseInt(e.target.value, 10);
@@ -2768,9 +3255,16 @@ function itemSheetHtml(it) {
   const weaponBoxes = w
     ? `<div class="cs-combat">
         ${sheetBox(`${diceDe(w.damage_dice) || "–"} ${(w.damage_type && DAMAGE_TYPE_DE[w.damage_type]) || w.damage_type || ""}`.trim(), t("Schaden"))}
-        ${sheetBox(w.category, t("Kategorie"))}
+        ${sheetBox(weaponCategoryLabel(w.category) || "–", t("Kategorie"))}
+        ${itemWeapon(it).bonus ? sheetBox(signed(itemWeapon(it).bonus), t("Magischer Bonus")) : ""}
       </div>`
     : "";
+  // "Vielseitig (1W10)", "Wurfwaffe (Reichweite 20/60 ft)"
+  const propText = (p) => {
+    const label = (WEAPON_PROPERTIES[p.key] || [p.key])[0];
+    const arg = diceDe(p.arg).replace(/^range\s*(.+)$/i, (m, r) => t("Reichweite {range} ft", { range: r }));
+    return `${label}${arg ? ` (${arg})` : ""}`;
+  };
   return `
     <div class="char-sheet item-sheet">
       ${sheetHeader(it.name, t("Gegenstand"), sheetInfo(it.item_type, t("Typ")) + sheetInfo(it.rarity && capitalize(it.rarity), t("Seltenheit")))}
@@ -2778,10 +3272,10 @@ function itemSheetHtml(it) {
       <div class="cs-combat">
         ${sheetBox(it.requires_attunement ? t("Ja") : t("Nein"), t("Attunement"))}
         ${sb.cost ? sheetBox(sb.cost, t("Preis")) : ""}
-        ${sb.weight ? sheetBox(sb.weight, t("Gewicht")) : ""}
+        ${sb.weight ? sheetBox(parseWeightLb(sb.weight) != null ? `${weightNumber(parseWeightLb(sb.weight))} ${weightUnit()}` : sb.weight, t("Gewicht")) : ""}
         ${sheetBox(sourceLabel(it.source), t("Quelle"))}
       </div>
-      ${sheetPanel(t("Eigenschaften"), w && w.properties && w.properties.length ? escapeHtml(w.properties.join(", ")) : "")}
+      ${sheetPanel(t("Eigenschaften"), w && w.properties && w.properties.length ? escapeHtml(weaponProps(w).map(propText).join(", ")) : "")}
       ${sheetPanel(t("Beschreibung"), it.desc ? deTextHtml(it.desc, it.desc_de) : "")}
       ${sheetPanel(t("Hinweis"), it.notes ? escapeHtml(it.notes) : "")}
     </div>`;

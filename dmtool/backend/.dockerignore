@@ -1,0 +1,5 @@
+# The image needs requirements.txt and app/ only; the test venv alone is hundreds of megabytes.
+.venv/
+tests/
+.pytest_cache/
+**/__pycache__/

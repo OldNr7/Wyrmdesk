@@ -306,7 +306,7 @@ def start_instances(lang: str, data: Path) -> list[subprocess.Popen]:
     kb_env = dict(env, DB_PATH=str(data / "kb" / "dmtool.db"), BACKUP_DIR=str(data / "kb" / "backups"),
                   COMBAT_DB_PATH=str(data / "kb" / "combat" / "combattracker.db"),
                   MAP_DB_PATH=str(data / "kb" / "battlemap" / "battlemap.db"),
-                  GM_HOST="127.0.0.1", GM_PORT=str(kb), PUBLIC_LISTEN_PORT=str(kb_pub), OLD_PORTS="0")
+                  GM_HOST="127.0.0.1", GM_PORT=str(kb), PUBLIC_LISTEN_PORT=str(kb_pub))
     cc_env = dict(env, DB_PATH=str(data / "cc" / "charcreator.db"))
     (data / "cc").mkdir(parents=True, exist_ok=True)
     log = open(data / "server.log", "ab")

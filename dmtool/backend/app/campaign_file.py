@@ -29,6 +29,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from . import templates
 from .battlemap.db import MAP_DIR, TOKEN_DIR
@@ -198,50 +199,57 @@ async def import_template(request: Request):
                 if size > MAX_UPLOAD:
                     raise _bad(_t("Die Datei ist zu gross (höchstens {mb} MB).", mb=MAX_UPLOAD // (1024 * 1024)))
                 out.write(chunk)
-        try:
-            z = zipfile.ZipFile(upload)
-        except zipfile.BadZipFile:
-            raise _bad(_t("Das ist keine ZIP-Datei."))
-        with z:
-            meta = _read_data(z)
-            members = _members(z)
-            # New names for every file; the data then points at them.
-            new_names: dict[tuple[str, str], str] = {}
-            for info, folder, name in members:
-                prefix = "tpl-" if folder == "maps" else ""  # maps belong to the template (deleted with it)
-                new = f"{prefix}{uuid4().hex}.{_ext(name)}"
-                dest = FOLDERS[folder] / new
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with z.open(info) as src, dest.open("wb") as out:
-                    shutil.copyfileobj(src, out)
-                written.append(dest)
-                new_names[(folder, name)] = new
-
-        data = meta["template"]
-        text = json.dumps(data, ensure_ascii=False)
-        text = REF.sub(lambda m: f"/{m.group(1)}/{new_names.get((m.group(1), m.group(2)), m.group(2))}", text)
-        data = json.loads(text)
-        for s in data["scenes"]:
-            for k in ("map_file", "fog_base"):
-                if s.get(k):
-                    s[k] = new_names.get(("maps", s[k]))  # a map not in the file: the scene stays without it
-
-        name = str(meta.get("name") or data["campaign"].get("name") or _t("Kampagne")).strip()[:200]
-        note = str(meta.get("note") or "").strip()[:2000]
-        with get_conn() as conn:
-            try:
-                trial = _trial(conn, data, True, False)  # can a campaign be made from it at all?
-            except (sqlite3.Error, KeyError, TypeError, ValueError, AttributeError):
-                raise _bad(_t("Aus dieser Datei lässt sich keine Kampagne anlegen. Sie ist beschädigt oder passt nicht zu dieser Version."))
-            for f in _scene_files(trial):
-                (MAP_DIR / f).unlink(missing_ok=True)
-            tid = conn.execute(
-                "INSERT INTO campaign_templates (name, note, source_campaign_id, source_name, data) VALUES (?, ?, NULL, ?, ?)",
-                (name, note, str(data["campaign"].get("name") or name)[:200], json.dumps(data, ensure_ascii=False))).lastrowid
-            row = conn.execute("SELECT * FROM campaign_templates WHERE id = ?", (tid,)).fetchone()
-        written.clear()  # kept: the template uses them now
-        return templates._template(row)
+        # Unpacking the maps and checking the data in a worker thread: the file can be hundreds of megabytes.
+        return await run_in_threadpool(_import_file, upload, written)
     finally:
         for f in written:  # an import that failed leaves nothing behind
             f.unlink(missing_ok=True)
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _import_file(upload: Path, written: list[Path]) -> dict:
+    """The template in an uploaded file; every file it writes is added to written (removed again if
+    something fails)."""
+    try:
+        z = zipfile.ZipFile(upload)
+    except zipfile.BadZipFile:
+        raise _bad(_t("Das ist keine ZIP-Datei."))
+    with z:
+        meta = _read_data(z)
+        members = _members(z)
+        # New names for every file; the data then points at them.
+        new_names: dict[tuple[str, str], str] = {}
+        for info, folder, name in members:
+            prefix = "tpl-" if folder == "maps" else ""  # maps belong to the template (deleted with it)
+            new = f"{prefix}{uuid4().hex}.{_ext(name)}"
+            dest = FOLDERS[folder] / new
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(info) as src, dest.open("wb") as out:
+                shutil.copyfileobj(src, out)
+            written.append(dest)
+            new_names[(folder, name)] = new
+
+    data = meta["template"]
+    text = json.dumps(data, ensure_ascii=False)
+    text = REF.sub(lambda m: f"/{m.group(1)}/{new_names.get((m.group(1), m.group(2)), m.group(2))}", text)
+    data = json.loads(text)
+    for s in data["scenes"]:
+        for k in ("map_file", "fog_base"):
+            if s.get(k):
+                s[k] = new_names.get(("maps", s[k]))  # a map not in the file: the scene stays without it
+
+    name = str(meta.get("name") or data["campaign"].get("name") or _t("Kampagne")).strip()[:200]
+    note = str(meta.get("note") or "").strip()[:2000]
+    with get_conn() as conn:
+        try:
+            trial = _trial(conn, data, True, False)  # can a campaign be made from it at all?
+        except (sqlite3.Error, KeyError, TypeError, ValueError, AttributeError):
+            raise _bad(_t("Aus dieser Datei lässt sich keine Kampagne anlegen. Sie ist beschädigt oder passt nicht zu dieser Version."))
+        for f in _scene_files(trial):
+            (MAP_DIR / f).unlink(missing_ok=True)
+        tid = conn.execute(
+            "INSERT INTO campaign_templates (name, note, source_campaign_id, source_name, data) VALUES (?, ?, NULL, ?, ?)",
+            (name, note, str(data["campaign"].get("name") or name)[:200], json.dumps(data, ensure_ascii=False))).lastrowid
+        row = conn.execute("SELECT * FROM campaign_templates WHERE id = ?", (tid,)).fetchone()
+    written.clear()  # kept: the template uses them now
+    return templates._template(row)

@@ -1,19 +1,15 @@
 // Switch between the three parts of the Kampagnenbuch from their headers:
 // "Kampagnenbuch | Kampf | Karte", the current one marked. Loaded as a plain script by the
-// Kampagnenbuch (/shared/nav.js), the tracker and the battlemap (kb/shared/nav.js). At the old
-// addresses (ports 8420/8430) the links go to the Kampagnenbuch's port.
+// Kampagnenbuch (/shared/nav.js), the tracker and the battlemap (kb/shared/nav.js).
 (() => {
   const PARTS = [
     ["", "📖", t("Kampagnenbuch")],
     ["tracker/", "⚔", t("Kampf")],
     ["map/", "🗺", t("Karte")],
   ];
-  const onKb = location.port === "8440" || !["8420", "8421", "8430", "8431"].includes(location.port);
-  const base = onKb ? "/" : `${location.protocol}//${location.hostname}:8440/`;
+  const base = "/";
   const path = location.pathname;
-  const current = !onKb
-    ? (location.port === "8430" ? "map/" : "tracker/")
-    : path.startsWith("/tracker/") ? "tracker/" : path.startsWith("/map/") ? "map/" : "";
+  const current = path.startsWith("/tracker/") ? "tracker/" : path.startsWith("/map/") ? "map/" : "";
 
   const style = document.createElement("style");
   style.textContent = `
@@ -59,7 +55,6 @@
     } catch { return null; }
   };
   const remember = () => {
-    if (!onKb) return;
     try { sessionStorage.setItem(LAST_KEY + current, location.pathname + location.search + location.hash); } catch { /* private mode */ }
   };
   remember();
@@ -71,7 +66,7 @@
   nav.setAttribute("aria-label", t("Bereiche"));
   for (const [href, icon, label] of PARTS) {
     const a = document.createElement("a");
-    const last = onKb && href !== current ? lastOf(href) : null;
+    const last = href !== current ? lastOf(href) : null;
     a.href = last || base + href;
     a.innerHTML = `${icon} <span data-label="${label}">${label}</span>`;
     a.title = label;

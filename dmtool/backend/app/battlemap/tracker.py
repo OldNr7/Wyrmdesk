@@ -4,27 +4,20 @@ Follows the encounter the tracker currently shows on its player display, so the
 map knows whose turn it is, who is down and who is still hidden. It reads the
 tracker's tables directly and looks again whenever a fight changes (internal.changed()
 wakes it; POLL_SECONDS is only the fallback). Turn and combatant changes made here
-go through the tracker's DM API, in-process.
+call the tracker's functions directly (act()).
 """
 import asyncio
-import os
-from urllib.parse import urlsplit, urlunsplit
-
-import httpx
+import inspect
 
 from .. import internal
+from ..db import get_conn
 
-TRACKER_URL = os.environ.get("TRACKER_URL", "").rstrip("/")
-# The tracker's player display, loaded by the beamer browser itself (not proxied).
-TRACKER_DISPLAY_URL = os.environ.get("TRACKER_DISPLAY_URL", "").rstrip("/")
-if not TRACKER_DISPLAY_URL and TRACKER_URL:
-    # The tracker serves its display on the port after its DM port (8420 -> 8421).
-    _url = urlsplit(TRACKER_URL)
-    if _url.port:
-        TRACKER_DISPLAY_URL = urlunsplit(_url._replace(netloc=f"{_url.hostname}:{_url.port + 1}"))
+# The tracker's player display, loaded by the beamer browser itself (run.py sets it).
+TRACKER_DISPLAY_URL = ""
 POLL_SECONDS = 5
 
-state: dict = {"configured": bool(TRACKER_URL), "display_url": TRACKER_DISPLAY_URL, "ok": False, "encounter_id": None, "encounter": None,
+# configured: always, the tracker is part of this process (the battlemap page still asks).
+state: dict = {"configured": True, "display_url": TRACKER_DISPLAY_URL, "ok": False, "encounter_id": None, "encounter": None,
                "round": None, "current_combatant_id": None, "combatants": []}
 
 
@@ -82,8 +75,6 @@ async def _fetch() -> dict:
 
 
 async def poll_forever(on_change) -> None:
-    if not TRACKER_URL:
-        return
     while True:
         try:
             new = await _fetch()
@@ -104,55 +95,29 @@ async def poll_forever(on_change) -> None:
 _wake = asyncio.Event()
 
 
-class TrackerError(Exception):
-    def __init__(self, status: int, detail: str):
-        super().__init__(detail)
-        self.status = status
-        self.detail = detail
-
-
-async def call(method: str, path: str, body: dict | None = None) -> dict:
-    """Send one request to the tracker's DM API and poll again straight after."""
-    if not TRACKER_URL:
-        raise TrackerError(409, "TRACKER_URL ist nicht gesetzt.")
-    try:
-        async with internal.client(timeout=5) as client:
-            resp = await client.request(method, f"{TRACKER_URL}{path}", json=body)
-    except httpx.HTTPError:
-        raise TrackerError(502, "Der Combat Tracker antwortet nicht.")
-    if resp.status_code >= 400:
-        try:
-            detail = resp.json().get("detail", resp.text)
-        except ValueError:
-            detail = resp.text
-        raise TrackerError(resp.status_code, str(detail))
+async def act(fn, *args):
+    """A change through one of the tracker's functions (app/combat/main.py), as its DM view would make it:
+    the tracker's DM view, this watcher, the battlemap and the beamer follow at once."""
+    result = fn(*args)
+    if inspect.isawaitable(result):
+        result = await result
+    internal.changed()
     _wake.set()
-    return resp.json()
+    return result
 
 
-async def encounters(campaign_list: list[dict]) -> list[dict]:
-    """Every encounter in the tracker, grouped by the given campaigns (from the Kampagnenbuch), newest first
-    as the tracker lists them."""
-    if not TRACKER_URL:
-        raise TrackerError(409, "TRACKER_URL ist nicht gesetzt.")
-    try:
-        async with internal.client(timeout=5) as client:
-            campaigns = []
-            for camp in campaign_list:
-                enc = await client.get(f"{TRACKER_URL}/api/encounters", params={"campaign_id": camp["id"]})
-                enc.raise_for_status()
-                campaigns.append({"id": camp["id"], "name": camp["name"],
-                                  "encounters": [{"id": e["id"], "name": e["name"]} for e in enc.json()]})
-    except httpx.HTTPError:
-        raise TrackerError(502, "Der Combat Tracker antwortet nicht.")
-    return campaigns
+def encounter(encounter_id: int) -> dict:
+    """An encounter as the tracker shows it (combatants in turn order, with their sheets)."""
+    _, combat = _combat()
+    with get_conn() as conn:
+        return combat._encounter_detail(conn, encounter_id)
 
 
-async def fetch_file(path: str) -> tuple[bytes, str] | None:
-    if not TRACKER_URL:
-        return None
-    async with internal.client(timeout=5) as client:
-        resp = await client.get(f"{TRACKER_URL}/{path}")
-    if resp.status_code != 200:
-        return None
-    return resp.content, resp.headers.get("content-type", "application/octet-stream")
+def encounters() -> list[dict]:
+    """Every encounter, grouped by campaign, newest first as the tracker lists them."""
+    _, combat = _combat()
+    with get_conn() as conn:
+        campaigns = conn.execute("SELECT id, name FROM campaigns ORDER BY id").fetchall()
+    return [{"id": c["id"], "name": c["name"],
+             "encounters": [{"id": e["id"], "name": e["name"]} for e in combat.list_encounters(c["id"])]}
+            for c in campaigns]

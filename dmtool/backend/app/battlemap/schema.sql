@@ -35,12 +35,14 @@ CREATE TABLE IF NOT EXISTS scenes (
     -- weather {fog, fogColor, rain, snow, windFrom, wind, baked}; hidden_objects {id, name, x, y, w, h, rotation,
     -- image (file in the maps folder), iw, ih (its size), revealed}: left out of the map picture (traps), shown
     -- to the DM, on the beamer only once revealed; links {id, kind, x, y, to_floor, to_scene, tx, ty} stairs to another
-    -- floor. building groups the floors of one map (floor_index 0 = lowest).
+    -- floor. building groups the floors of one map (floor_index 0 = lowest). casters {id, points, height
+    -- (low|mid|high)}: objects in the map picture that throw shadows (light.js); a light's obj is its caster's id.
     lights TEXT NOT NULL DEFAULT '[]',
     lighting TEXT NOT NULL DEFAULT '{}',
     weather TEXT NOT NULL DEFAULT '{}',
     hidden_objects TEXT NOT NULL DEFAULT '[]',
     links TEXT NOT NULL DEFAULT '[]',
+    casters TEXT NOT NULL DEFAULT '[]',
     building TEXT,
     floor_index INTEGER,
     floor_name TEXT,

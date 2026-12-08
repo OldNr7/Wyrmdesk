@@ -8,8 +8,6 @@ let spellsClass = null;
 const CHAR_KEY = "spieler_character_id";
 const INIT_KEY = "spieler_show_initiative";
 const TAB_KEY = "spieler_sheet_tab";
-// While reading, check for changes from the DM (or another device) this often.
-const POLL_MS = 3000;
 
 let current = null;
 let editing = false;
@@ -321,9 +319,8 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 // ---------- turn order ----------
-// The tracker's player display in a frame, on its own port of the same host (see compose.yaml);
-// it only loads (and polls) while shown.
-const TRACKER_DISPLAY_PORT = 8421;
+// The tracker's player display in a frame, on this same public port; it only loads while shown.
+const TRACKER_DISPLAY_PATH = "/anzeige/tracker/";
 
 function showInitiative(on) {
   document.getElementById("initiative").hidden = !on;
@@ -331,7 +328,7 @@ function showInitiative(on) {
   btn.setAttribute("aria-pressed", String(on));
   btn.classList.toggle("active", on);
   const frame = document.getElementById("init-frame");
-  if (on && !frame.getAttribute("src")) frame.src = `${location.protocol}//${location.hostname}:${TRACKER_DISPLAY_PORT}/`;
+  if (on && !frame.getAttribute("src")) frame.src = TRACKER_DISPLAY_PATH;
   if (!on) frame.removeAttribute("src");
   store(INIT_KEY, on ? "1" : null);
 }
@@ -357,5 +354,6 @@ new ResizeObserver(setStickyTop).observe(topEl);
   } catch {
     showStatus(t("Keine Verbindung zum Combattracker."), "error");
   }
-  setInterval(poll, POLL_MS);
+  // Changes from the DM (or another device) show up when the server reports them (live-changes.js).
+  onServerChange(poll);
 })();

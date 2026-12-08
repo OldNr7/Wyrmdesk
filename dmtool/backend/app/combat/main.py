@@ -90,18 +90,7 @@ def list_campaigns():
         return [{"id": r["id"], "name": r["name"]} for r in conn.execute("SELECT id, name FROM campaigns ORDER BY id")]
 
 
-@app.post("/api/campaigns/{campaign_id}/delete-encounters")
-def delete_campaign_encounters(campaign_id: int):
-    """Called by the Kampagnenbuch when it deletes a campaign."""
-    with get_conn() as conn:
-        # Combatants go with their encounter (ON DELETE CASCADE).
-        conn.execute("DELETE FROM encounters WHERE campaign_id = ?", (campaign_id,))
-    return {"ok": True}
-
-
-@app.api_route("/kb/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
-async def kb_proxy(path: str, request: Request):
-    return await kb.proxy(path, request)
+# The Kampagnenbuch (its API, scripts and pictures for this app's pages) is mounted at /kb by run.py.
 
 
 def _bump_roster_rev(conn) -> None:
@@ -195,15 +184,25 @@ def list_encounters(campaign_id: int):
             "SELECT * FROM encounters WHERE campaign_id = ? ORDER BY created_at DESC", (campaign_id,)
         ).fetchall()
         encounters = [row_to_dict(r) for r in rows]
+        by_id = {enc["id"]: enc for enc in encounters}
         for enc in encounters:
-            # Only kind/stat_block are needed client-side to compute the difficulty rating.
-            combatants = conn.execute(
-                "SELECT kind, stat_block FROM combatant_view WHERE encounter_id = ?", (enc["id"],)
-            ).fetchall()
-            enc["combatants"] = [
-                {"kind": c["kind"], "stat_block": json.loads(c["stat_block"]) if c["stat_block"] else None}
-                for c in combatants
-            ]
+            enc["combatants"] = []
+        # The list only needs what the difficulty rating reads (the level of a character, the challenge
+        # rating of a monster), not whole sheets: one query for the campaign, a few fields per fighter.
+        combatants = conn.execute(
+            "SELECT v.encounter_id, v.kind, v.stat_block FROM combatant_view v "
+            "JOIN encounters e ON e.id = v.encounter_id WHERE e.campaign_id = ?", (campaign_id,)
+        ).fetchall()
+        for c in combatants:
+            try:
+                sheet = json.loads(c["stat_block"]) if c["stat_block"] else None
+            except ValueError:
+                sheet = None
+            if isinstance(sheet, dict):
+                sheet = {k: sheet[k] for k in ("level", "challenge_rating") if k in sheet}
+            else:
+                sheet = None
+            by_id[c["encounter_id"]]["combatants"].append({"kind": c["kind"], "stat_block": sheet})
         return encounters
 
 
@@ -466,7 +465,7 @@ async def _roster_defaults(ref_id) -> dict:
 
 
 async def _custom_monster_defaults(ref_id) -> dict:
-    row = await kb.call("GET", f"/api/monsters/custom/{ref_id}")
+    row = kb.custom_monster(ref_id)
     # Combatants have no CR column; carry it inside the statblock copy so the encounter sheet can show it.
     stat_block = row["stat_block"] or {}
     if row["challenge_rating"]:
@@ -482,7 +481,7 @@ async def _custom_monster_defaults(ref_id) -> dict:
 
 
 async def _open5e_defaults(ref_id) -> dict:
-    monster = await kb.call("GET", f"/api/monsters/open5e/{ref_id}")
+    monster = await kb.open5e_monster(ref_id)
     return {
         "name": monster["name"], "max_hp": monster["hp"], "ac": monster["ac"],
         "initiative_bonus": monster["initiative_bonus"],
@@ -615,7 +614,7 @@ def _clamp_hp(row: dict, fields: dict, body: CombatantPatch) -> None:
 
 
 @app.patch("/api/encounters/{encounter_id}/combatants/{combatant_id}")
-async def patch_combatant(encounter_id: int, combatant_id: int, body: CombatantPatch):
+def patch_combatant(encounter_id: int, combatant_id: int, body: CombatantPatch):
     with get_conn() as conn:
         # As the tracker shows it: a player character's HP are the character's own.
         row = conn.execute(
@@ -681,7 +680,7 @@ def download_backup(request: Request):
 
 
 @app.post("/api/settings/restore")
-async def restore_backup():
+def restore_backup():
     raise HTTPException(409, _t("Encounter und Kämpfer sind jetzt Teil des Kampagnenbuchs: Sicherungen dort einspielen (⚙ Einrichtung im Kampagnenbuch)."))
 
 

@@ -16,8 +16,8 @@ dessen Container.
 Die drei Teile des Kampagnenbuchs teilen sich eine Datenbank (`dmtool.db`); ein Kämpfer der Gruppe liest
 den Charakter direkt (View `combatant_view`, s. `DATENBANKEN.md`).
 
-Server-Stack: `dmtool/compose.yaml`, lokal: `compose.yaml` im Root. Start, Ports und interne
-Verbindungen: `dmtool/backend/app/run.py`, `internal.py`.
+Server-Stack: `dmtool/compose.yaml`, lokal: `compose.yaml` im Root. Start, Ports und wie die Teile
+zusammenhängen: `dmtool/backend/app/run.py`.
 
 Architektur/Datenbanken im Detail: [DATENBANKEN.md](DATENBANKEN.md).
 Betrieb (URLs, Start/Stop, Backups, lokale vs. Server-Instanz): [LIESMICH.md](LIESMICH.md).
@@ -34,15 +34,29 @@ Betrieb (URLs, Start/Stop, Backups, lokale vs. Server-Instanz): [LIESMICH.md](LI
 - Deploy: Docker Compose, ein `compose.yaml` pro Service plus ein zusammenfassendes `compose.yaml` im
   Root für den lokalen Stack. Auf einem Server laufen `dmtool/compose.yaml` und
   `charcreator/compose.yaml` als eigene Stacks, siehe "Betrieb auf einem Server" in `LIESMICH.md`.
-- Keine Tests im Repo. Keine Linter/Formatter-Config — an vorhandenem Stil orientieren.
+- Tests (pytest) für das Kampagnenbuch mit Tracker und Battlemap unter `dmtool/backend/tests`, siehe
+  „Tests“ unten. Keine Linter/Formatter-Config — an vorhandenem Stil orientieren.
 
 ## Konventionen
 
 - Commit-Messages und UI-Texte sind **Deutsch**. Commit-Stil: `Bereich: kurze Beschreibung`
   (z. B. `Combat Tracker: Encounter-Schwierigkeit live anzeigen`).
-- Jeder Service ist für sich lauffähig; Austausch zwischen den dreien (`dmtool`, `combattracker`,
-  `battlemap`) läuft ausschliesslich über HTTP-APIs zur Laufzeit (`TRACKER_URL`, `DMTOOL_URL`), nie
-  über direkten DB-Zugriff. `charcreator` hat keine Live-Verbindung, nur manuellen JSON-Export/Import (Datei oder Teilen-Link, den der Browser des Kampagnenbuchs abruft, nie dessen Server).
+- Kampagnenbuch, Tracker und Battlemap laufen in einem Prozess auf einer Datenbank und rufen einander als
+  Funktionen auf, ohne HTTP: über die Verbindungsmodule `tracker.py`, `combat/kb.py`, `battlemap/kb.py`,
+  `battlemap/tracker.py` (dort `act()` für Änderungen am Kampf), oder sie lesen die Tabellen der anderen
+  direkt (`combatant_view`). Nach einer Änderung an einem Kampf `internal.changed()` aufrufen, damit Karte
+  und Beamer folgen. Was Tabellen mehrerer Teile ändert (z. B. Kampagne samt Encountern löschen), gehört
+  in **eine** Transaktion.
+  `charcreator` hat keine Live-Verbindung, nur manuellen JSON-Export/Import (Datei oder Teilen-Link, den der Browser des Kampagnenbuchs abruft, nie dessen Server).
+- Datenbankzugriff blockiert: Routen, die nur lesen/schreiben, sind normales `def` (laufen in einem
+  Worker-Thread). In `async def`-Routen (Upload streamen, `await live.notify()`) den schweren Teil mit
+  `await run_in_threadpool(...)` auslagern, damit Beamer und Spielerseiten weiterlaufen.
+  `internal.changed()` darf aus jedem Thread kommen, es reicht die Meldung an die Event-Loop weiter.
+- Live-Updates statt Nachfragen: Jede Verbindung aus `get_conn()`, die etwas geschrieben hat, meldet das
+  (`changes.py`, WebSocket `/ws/changes` auf beiden Ports). Tracker, Kampfanzeige und Spielerseite laden
+  daraufhin neu (`shared_static/live-changes.js`, `onServerChange(load)`). Was eine Seite dabei lädt
+  (GET), darf nichts schreiben, sonst löst jede Änderung die nächste aus (`tests/test_changes.py` prüft
+  das). Die Battlemap meldet hier nichts, sie hat eigene WebSockets (`battlemap/live.py`).
 - Innerhalb eines Service: `main.py` (Haupt-API-Routen), `public.py`/`display.py` (öffentliche/Anzeige-
   Routen ohne Auth), `db.py` (Schema + Migrationen), weitere Module nach Fachbereich (`tracker.py`,
   `kb.py`, `library.py`, …). Statische Frontends liegen als `*_static/`-Ordner daneben und werden von
@@ -99,7 +113,7 @@ Pfad). Was dort anders ist und bei Umbauten beachtet werden muss:
   Umgebungsvariable, nie fest `/data` oder neben dem Code (in der `.exe` nicht beschreibbar). Neue
   Variable mit Container-Standardwert → passenden Wert in `dmtool/desktop/appdata.py` setzen.
 - **Ports/Netzwerk**: In der App lauscht 8440 (Spielleiter) nur auf `127.0.0.1`, nur 8441
-  (`public.py`, Beamer/Spieler) ist im LAN; die alten Ports 8420–8431 gibt es nicht. Alles, was andere
+  (`public.py`, Beamer/Spieler) ist im LAN (wie im Container; die alten Ports 8420–8431 gibt es nirgends mehr). Alles, was andere
   Geräte brauchen, gehört auf die öffentliche App. Feste Ports im JS bleiben 8440/8441. Neue
   Bind-/Port-Einstellungen in `run.py` per Umgebungsvariable, Standard = Container-Verhalten.
 - **Fenster statt Browser** (pywebview): Downloads, Datei-Uploads, neue Tabs/`target="_blank"`
@@ -112,6 +126,25 @@ Pfad). Was dort anders ist und bei Umbauten beachtet werden muss:
 - **Pakete bauen:** Linux (`.deb`, AppImage) per `sh dmtool/desktop/build-linux-packages.sh` (Docker);
   Windows-Installer nur auf Windows: **an einem Windows-Rechner zuerst `dmtool/desktop/WINDOWS.md`
   lesen** und dort den Abschnitt „Stand“ nachführen.
+
+## Tests
+
+`dmtool/backend/tests` prüft die Kernpfade über die HTTP-APIs, so wie `run.py` die Teile zusammensetzt
+(Spielleiter-App und öffentliche App, jede Testfunktion auf einer leeren Datenbank im Temp-Ordner):
+Start/Schema, Kampagnen, Charakterblatt mit Versionsprüfung, Spielzustand, Import aus der
+Charaktererstellung, Tracker (Züge, TP, ein Charakter in mehreren Kämpfen), Battlemap-Anbindung,
+Sicherung/Wiederherstellung. Einmal einrichten, dann vor jedem Commit laufen lassen:
+
+```
+cd dmtool/backend
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements-dev.txt   # Linux: .venv/bin/python
+.venv/Scripts/python -m pytest
+```
+
+Ein gefundener Fehler bekommt zuerst einen Test, der ihn zeigt. Hilfen in `tests/conftest.py`
+(`client`, `public`, `campaign`, `make_character`, `make_monster`). Die Charaktererstellung hat noch keine
+Tests.
 
 ## Lokal starten
 

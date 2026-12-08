@@ -293,6 +293,7 @@ function render() {
     lighting.draw(ctx, {
       width: scene.map_w, height: scene.map_h, walls: l.walls, lights: l.lights, feetPx: scene.grid_size / 5,
       darkness: l.darkness, indoorDarkness: l.indoorDarkness, tint: l.tint, areas: l.areas, viewers: l.viewers,
+      casters: l.casters, castersKey: l.castersKey,
       time: performance.now() / 1000, blurPx: scene.grid_size * 0.08 * s,
     });
   }
@@ -2576,12 +2577,5 @@ setTool("select");
 let savedPanel = "scenes";
 try { savedPanel = localStorage.getItem(PANEL_KEY) ?? "scenes"; } catch {}
 openPanel(savedPanel || null);
-
-// The Kampagnenbuch's Einrichtung, also from the old address (port 8420/8430).
-for (const a of document.querySelectorAll("[data-kb-link]")) {
-  if (!["8440", ""].includes(location.port) && !location.pathname.startsWith("/tracker/") && !location.pathname.startsWith("/map/")) {
-    a.href = `${location.protocol}//${location.hostname}:8440/`;
-  }
-}
 
 loadCampaigns();

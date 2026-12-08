@@ -1,14 +1,16 @@
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
 from .. import i18n
-from . import kb, tracker
+from ..combat.db import AVATAR_DIR
+from ..common import file_in
+from ..db import UPLOAD_DIR
 from .db import BEAMER_IMG_DIR, MAP_DIR, TOKEN_DIR
 
 APP_DIR = Path(__file__).parent
+TRACKER_SHARED_DIR = APP_DIR.parent / "combat" / "shared_static"
 
 
 def setup_common(app: FastAPI) -> None:
@@ -23,37 +25,19 @@ def setup_common(app: FastAPI) -> None:
         return response
 
     @app.get("/tracker/avatars/{name}")
-    async def tracker_avatar(name: str):
-        if "/" in name or ".." in name:
-            raise HTTPException(400, "invalid name")
-        result = await tracker.fetch_file(f"avatars/{name}")
-        if result is None:
-            raise HTTPException(404, "avatar not found")
-        content, media_type = result
-        return Response(content, media_type=media_type, headers={"Cache-Control": "max-age=300"})
+    def tracker_avatar(name: str):
+        # Older portraits, uploaded to the tracker itself.
+        return file_in(AVATAR_DIR, name)
 
     @app.get("/kb/uploads/{name}")
-    async def kb_upload(name: str):
+    def kb_upload(name: str):
         # Portraits of characters and bestiary monsters, kept by the Kampagnenbuch.
-        if "/" in name or ".." in name:
-            raise HTTPException(400, "invalid name")
-        result = await kb.fetch_file(f"uploads/{name}")
-        if result is None:
-            raise HTTPException(404, "picture not found")
-        content, media_type = result
-        # Uploads there never change under the same name.
-        return Response(content, media_type=media_type, headers={"Cache-Control": "max-age=86400"})
+        return file_in(UPLOAD_DIR, name)
 
     @app.get("/tracker/shared/{name}")
-    async def tracker_shared(name: str):
+    def tracker_shared(name: str):
         # The tracker's condition list and icons, so both tools show the same statuses.
-        if "/" in name or ".." in name:
-            raise HTTPException(400, "invalid name")
-        result = await tracker.fetch_file(f"shared/{name}")
-        if result is None:
-            raise HTTPException(404, "file not found")
-        content, media_type = result
-        return Response(content, media_type=media_type)
+        return file_in(TRACKER_SHARED_DIR, name)
 
     # The UI language (UI_LANG), see ../i18n.py.
     i18n.setup(app)

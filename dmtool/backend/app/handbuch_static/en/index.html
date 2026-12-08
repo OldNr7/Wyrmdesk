@@ -153,10 +153,21 @@
           <figcaption>A handout, ready for the beamer.</figcaption>
         </figure>
         <p><b>Notice board:</b> quests with <b>On the notice board</b> ticked hang as notes on a wooden board, which <b>📌 Board</b> at the top puts on the beamer. For each quest you pick the kind (job, wanted poster with the entry's picture, proclamation, note), the notice text, reward and signature (empty: the quest giver). Done, failed and abandoned quests get a stamp, new notes glow briefly the first time they are shown. <b>📌 Show large</b> on the quest brings its note to the front. Changes show at once; the Stream Deck address is in the setup.</p>
+        <p><b>Inviting the players:</b> <b>📱 Players</b> at the top shows the address of the character sheets as a QR code. The players scan it with a phone or tablet, nobody has to look up an IP address. In the native app Wyrmdesk finds the computer's address on the Wi-Fi by itself; if it has several (cable, Wi-Fi, virtual networks), you switch between them. <b>📽 Show on beamer</b> in the same window puts the code on the beamer in large.</p>
+        <p><b>Showing rules:</b> <b>📽 Projector</b> puts spells and items from the library on the beamer, with name and stats, as large as it fits. Hide them like a handout.</p>
 
         <h3 id="cb-party">Party and character sheets</h3>
         <p><b>Party</b> lists the player characters with full character sheets. The sheet works out armour class, attacks, saving throws, skills and speed by the rules. Equip gear in the inventory with the dot on the left; spells come from the library. <b>⬆ Level up</b> walks through the next level step by step.</p>
         <p>Hit points belong to the character. Whether they change in the tracker, on the map or on the sheet, the same value shows everywhere.</p>
+        <p>During play:</p>
+        <ul>
+          <li><b>Concentration:</b> pick the concentration spell being held on the sheet. On damage it reminds you of the Constitution saving throw (DC 10 or half the damage); at 0 hit points and after a long rest concentration ends by itself.</li>
+          <li><b>Class features with charges</b> per rest (Rage, Second Wind, Bardic Inspiration …) have dots to tap, which a rest brings back.</li>
+          <li><b>Coins</b> change directly: amount and coin, then <b>Add</b> or <b>Remove</b>.</li>
+          <li>Under <b>Attacks &amp; spellcasting</b>, after the weapons, come the spells that attack, call for a saving throw, deal damage or heal, with spell attack or DC and the damage at their level.</li>
+          <li><b>Magic weapon or armor</b> in the inventory turns a longsword into a “+1 longsword”; the bonus counts for attack and damage, or for AC.</li>
+          <li>When levelling up, spells already known stay greyed out in the list instead of being offered again.</li>
+        </ul>
         <figure>
           <a href="img/kb-pc.webp"><img src="img/kb-pc.webp" alt="Character sheet of a wizard with abilities, skills, hit points and spells" loading="lazy" /></a>
           <figcaption>The character sheet in the campaign book.</figcaption>
@@ -170,13 +181,21 @@
           <li>filter and search.</li>
         </ul>
         <p>Monsters from the bestiary go straight into encounters; spells and items show up on character sheets.</p>
+        <p><b>Copy</b> makes a copy of an item or monster and opens it for editing at once, for example for your own version of a monster. Items have all their values as fields: price, weight, for weapons damage and properties, for armour base AC, DEX bonus and minimum STR, plus a <b>Magic bonus</b> of +1 to +3, which the character sheet adds in.</p>
         <figure>
           <a href="img/kb-bestiary.webp"><img src="img/kb-bestiary.webp" alt="Bestiary with Open5e search, filters and a list of goblins" loading="lazy" /></a>
           <figcaption>The bestiary, filtered for “Goblin”.</figcaption>
         </figure>
 
         <h3 id="cb-players">Player view</h3>
-        <p>Players open the player page on a phone, tablet or laptop, pick their character at the top and see the full character sheet. They change hit points, spent spell slots, ammunition and rests directly. <b>⚔ Turn order</b> shows the initiative bar. The address of the player page is in the combat tracker under <b>Display</b>.</p>
+        <p>Players open the player page on a phone, tablet or laptop, pick their character at the top and see the full character sheet. They change hit points, spent spell slots, ammunition and rests directly. <b>⚔ Turn order</b> shows the initiative bar. <b>📱 Players</b> at the top of the campaign book shows the address of the player page as a QR code (see <a href="#cb-handouts">Handouts and beamer</a>).</p>
+        <p>On the player page the sheet is split into tabs, which stay in place while you scroll (on a phone in one row with short names):</p>
+        <ul>
+          <li><b>Stats</b>: abilities, skills, AC, hit points and attacks. The <b>In combat</b> box sums up what a turn needs: spell DC, spell slots, concentration and class features with charges.</li>
+          <li><b>Equipment</b>: armour, ammunition, rations, coins and inventory. <b>Carried weight</b> sets the weight against Strength × 15 lb and warns when overloaded. Where an item has no weight, the field is marked and can be filled in directly. A long rest asks whether a ration is used up.</li>
+          <li><b>Features &amp; traits</b>: personality, class features and feats.</li>
+          <li><b>Spellcasting</b> (spellcasters only): spell slots and spells.</li>
+        </ul>
         <figure>
           <a href="img/pub-player.webp"><img src="img/pub-player.webp" alt="Player page with character selection and character sheet" loading="lazy" /></a>
           <figcaption>The player page with Liora's sheet.</figcaption>
@@ -227,9 +246,11 @@
           <li><b>+ Scene from Wyrmforge or Dungeondraft (.uvtt, .zip)</b>: map, grid, walls and doors come in ready to use (Dungeondraft: File → Export → Universal VTT). Maps from Wyrmforge bring more, see <a href="#map-wyrmforge">Maps from Wyrmforge</a>.</li>
         </ul>
         <p>Scenes belong to the chosen campaign. <b>Show this scene on the beamer</b> (in the setup) sends it to the beamer.</p>
+        <p><b>Grid:</b> after measuring with 📏, <b>Select</b> is active again; <kbd>Esc</kbd> leaves any tool. <b>🔒 Lock grid</b> under <b>⚙ Setup → Grid</b> keeps cell size and offset. Maps from Wyrmforge or Dungeondraft bring their grid along and are locked; <b>↺ Grid as imported</b> restores it.</p>
 
         <h3 id="map-fog">Fog of war</h3>
         <p>Under <b>Tools</b> you reveal and hide parts of the map with a rectangle, brush or polygon. You always see the whole map; for you the fog is only half opaque. The <b>Area</b> tool outlines rooms, which you later reveal with one click under <b>Areas</b>.</p>
+        <p>On the beamer the fog is dark grey with soft edges. Pick its colour under <b>⚙ Setup → Set up the table → Fog on the projector</b>; <b>Default</b> brings the grey back.</p>
         <figure>
           <a href="img/map-tools.webp"><img src="img/map-tools.webp" alt="Battlemap tools for revealing and hiding" loading="lazy" /></a>
           <figcaption>Tools for revealing and hiding.</figcaption>
@@ -247,7 +268,7 @@
         <ul>
           <li><b>Wall kinds:</b> secret doors are a wall to the players; you see them in purple and open them like a door. Windows let sight through. One-sided walls (cliff edges) block sight from one side only, short ticks show which.</li>
           <li><b>Rooms</b> become areas you reveal with one click.</li>
-          <li><b>Light:</b> torches and candles shine on the beamer with shadows and flicker. Under <b>Vision → Light</b> you set how dark it is outdoors (time of day) and indoors, and switch on a preview as on the beamer. A click with the select tool on a light puts it out or lights it again.</li>
+          <li><b>Light:</b> torches and candles shine on the beamer with shadows and flicker. Objects set to “Blocks light” in Wyrmforge (crates, pillars) cast shadows, short or long by their height. Under <b>Vision → Light</b> you set how dark it is outdoors (time of day) and indoors, and switch on a preview as on the beamer. A click with the select tool on a light puts it out or lights it again.</li>
           <li><b>Darkvision:</b> a player token with vision sees in the dark in grey within its range. The range comes from the character sheet's senses (“darkvision 60 ft”) or you enter it on the token.</li>
           <li><b>Weather:</b> under <b>Vision → Weather</b> you set fog, rain, snow and wind, for any scene. Rooms that are indoors stay dry. <b>⚡ Lightning</b> lights up the beamer for a moment (Stream Deck: <code>/map/api/remote/lightning</code>).</li>
           <li><b>Floors:</b> the floors of a building stay together in the scene list. Stairs, ladders and trapdoors show ↑ or ↓ and where they lead. A click takes the tokens at the stairs to the other floor; if the beamer shows that floor, it follows with the same view.</li>
@@ -257,7 +278,7 @@
         <h3 id="map-tokens">Tokens</h3>
         <p><b>Tokens from the tracker encounter</b> places a token with portrait for every combatant of the running encounter. A selected token has a name, size, colour, picture and a link to the tracker. With <b>Show on the beamer</b> switched off, a real miniature stands on the table and the beamer leaves the token out.</p>
         <p><b>Several fights on one map:</b> the party’s tokens belong to the character, not to a single encounter. When the tracker shows the next encounter, they stay where the party left off. Monster tokens, on the other hand, belong to their encounter. So you can set up the fights ahead: choose an encounter in the list at the top of the “Tracker” section, <b>Tokens from the tracker encounter</b>, place the monsters, then the next encounter. Tokens of an encounter that isn’t running are invisible on the beamer and faint with a dashed edge for you, listed with ⏳ and the encounter’s name. Once their encounter comes up, they appear. After the fight, <b>Remove this fight’s tokens</b> clears only its monsters.</p>
-        <p><b>Lines of sight:</b> with <b>Lines of sight active</b> switched on, the map reveals what the player tokens see. You choose which tokens see, per token, with <b>👁 Vision</b>. It is only available for player character tokens and starts switched off. Ground that has been seen stays visible as explored, only dimmed.</p>
+        <p><b>Lines of sight:</b> with <b>Lines of sight active</b> switched on, the map reveals what the player tokens see. You choose which tokens see, per token, with <b>👁 Vision</b>. It is only available for player character tokens and starts switched off. Ground that has been seen stays visible as explored, only dimmed. A monster appears on the beamer as soon as about a third of its token is in view. Boss enemies wear a golden frame.</p>
         <figure>
           <a href="img/map-tokens.webp"><img src="img/map-tokens.webp" alt="Tokens section with lines of sight, token list and editor with the Vision checkbox" loading="lazy" /></a>
           <figcaption>Mira sees (👁): lines of sight are computed from her token.</figcaption>
@@ -265,6 +286,11 @@
 
         <h3 id="map-combat">Combat on the map</h3>
         <p>The <b>Tracker</b> section brings the combat tracker into the map: initiative, next turn, hit points and conditions. Clicking a combatant opens HP and conditions and jumps to their token. Player characters carry a small figure icon after their name. On the map, every token shows its place in the turn order.</p>
+        <ul>
+          <li><b>▶ Start encounter</b> (next to <b>🎲 Monster initiative</b>) sets the monsters to full hit points without conditions and starts round 1 with the first in the order. Initiative stays.</li>
+          <li><b>📖</b> next to a monster's hit points opens its stats in a window of their own above the map, which you move by its title bar; several can be open at once. The spells from its spell lists are underlined: hovering over one (tapping on a tablet) shows what the spell does.</li>
+          <li><b>⚔ Encounter marker</b> (Tools, key <kbd>E</kbd>), visible only to you: clicking it shows the encounter in the tracker, dragging moves it, right-click deletes it. The marker of the running encounter glows.</li>
+        </ul>
         <p>Below are the <b>spell areas</b>: cone, circle, cube and line, optionally straight from a spell (e.g. Fireball). Once an area is placed, <b>Select</b> is active again and the new area stays selected to move, turn or resize it; pick the tool again for another area.</p>
         <figure>
           <a href="img/map-tracker.webp"><img src="img/map-tracker.webp" alt="Tracker in the battlemap with an open combatant, hit points and conditions" loading="lazy" /></a>
@@ -321,7 +347,7 @@
           <a href="img/cc-wizard-class.webp"><img src="img/cc-wizard-class.webp" alt="Wizard, class step, with hit die and saving throws of each class" loading="lazy" /></a>
           <figcaption>Step 2: the class, with its features.</figcaption>
         </figure>
-        <p>At the end there is the finished character sheet. Players can open and edit it at any time, upload a portrait and later level up with <b>⬆ Level up</b>. <b>✓ Mark as finished</b> makes the character ready to be imported.</p>
+        <p>At the end there is the finished character sheet. Players can open and edit it at any time, upload a portrait and later level up with <b>⬆ Level up</b>. <b>✓ Mark as finished</b> makes the character ready to be imported. The sheet has the same tabs as the player page (see <a href="#cb-players">Player view</a>).</p>
         <figure>
           <a href="img/cc-sheet.webp"><img src="img/cc-sheet.webp" alt="Finished character sheet in character creation" loading="lazy" /></a>
           <figcaption>The finished character sheet.</figcaption>

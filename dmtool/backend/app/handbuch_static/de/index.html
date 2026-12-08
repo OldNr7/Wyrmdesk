@@ -153,10 +153,21 @@
           <figcaption>Ein Handout, bereit für den Beamer.</figcaption>
         </figure>
         <p><b>Anschlagbrett:</b> Quests mit dem Haken <b>Am Anschlagbrett</b> hängen als Zettel an einem Holzbrett, das <b>📌 Brett</b> oben auf den Beamer bringt. Pro Quest wählst du die Art (Auftrag, Gesucht mit dem Bild des Eintrags, Bekanntmachung, Notiz), den Aushangtext, Lohn und Unterschrift (leer: der Auftraggeber). Erledigte, gescheiterte und aufgegebene Quests bekommen einen Stempel, neue Zettel leuchten beim ersten Zeigen kurz auf. <b>📌 Gross zeigen</b> auf der Quest holt ihren Zettel gross nach vorn. Änderungen erscheinen sofort, die Stream-Deck-Adresse steht in der Einrichtung.</p>
+        <p><b>Spieler einladen:</b> <b>📱 Spieler</b> oben zeigt die Adresse der Charakterblätter als QR-Code. Die Spieler scannen ihn mit Handy oder Tablet, niemand muss eine IP-Adresse heraussuchen. In der nativen App findet Wyrmdesk die Adresse des Rechners im WLAN selbst; hat er mehrere (Kabel, WLAN, virtuelle Netze), schaltest du um. <b>📽 Auf Beamer zeigen</b> im selben Fenster bringt den Code gross auf den Beamer.</p>
+        <p><b>Regeln zeigen:</b> Zauber und Gegenstände aus der Bibliothek bringt <b>📽 Beamer</b> mit Name und Werten auf den Beamer, so gross es geht. Ausgeblendet wird wie bei einem Handout.</p>
 
         <h3 id="kb-gruppe">Gruppe und Charakterblätter</h3>
         <p>Unter <b>Gruppe</b> stehen die Spielercharaktere mit vollem Charakterblatt. Das Blatt rechnet Rüstungsklasse, Angriffe, Rettungswürfe, Fertigkeiten und Bewegung nach den Regeln aus. Ausrüstung legst du im Inventar mit dem Punkt links an, Zauber kommen aus der Bibliothek. <b>⬆ Stufenaufstieg</b> führt Schritt für Schritt durch die nächste Stufe.</p>
         <p>Trefferpunkte gehören zum Charakter. Ob sie im Tracker, auf der Karte oder auf dem Blatt geändert werden: überall steht derselbe Wert.</p>
+        <p>Beim Spielen:</p>
+        <ul>
+          <li><b>Konzentration:</b> Den gerade gehaltenen Konzentrationszauber wählst du auf dem Blatt. Bei Schaden erinnert es an den Konstitutionsrettungswurf (SG 10 oder halber Schaden); bei 0 Trefferpunkten und nach einer langen Rast endet die Konzentration von selbst.</li>
+          <li><b>Klassenmerkmale mit Ladungen</b> pro Rast (Kampfrausch, Zweiter Atem, Bardische Inspiration …) haben antippbare Punkte, die eine Rast zurückbringt.</li>
+          <li><b>Münzen</b> lassen sich direkt ändern: Anzahl und Münzart, dann <b>Hinzufügen</b> oder <b>Entfernen</b>.</li>
+          <li>Unter <b>Angriffe &amp; Zauberwirken</b> stehen nach den Waffen die Zauber, die angreifen, einen Rettungswurf verlangen, Schaden machen oder heilen, mit Zauberangriff oder SG und dem Schaden auf ihrem Grad.</li>
+          <li><b>Magische Waffe oder Rüstung</b> im Inventar macht aus einem Langschwert ein „+1 Langschwert“; der Bonus zählt bei Angriff und Schaden bzw. in der RK.</li>
+          <li>Beim Stufenaufstieg stehen schon bekannte Zauber ausgegraut in der Liste, statt erneut zur Wahl.</li>
+        </ul>
         <figure>
           <a href="img/kb-pc.webp"><img src="img/kb-pc.webp" alt="Charakterblatt einer Magierin mit Attributen, Fertigkeiten, Trefferpunkten und Zaubern" loading="lazy" /></a>
           <figcaption>Das Charakterblatt im Kampagnenbuch.</figcaption>
@@ -170,13 +181,21 @@
           <li>filtern und suchen.</li>
         </ul>
         <p>Monster aus dem Bestiarium nimmst du direkt in Encounter auf, Zauber und Gegenstände erscheinen auf den Charakterblättern.</p>
+        <p><b>Kopieren</b> legt eine Kopie eines Gegenstands oder Monsters an und öffnet sie gleich zum Bearbeiten, etwa für eine eigene Version eines Monsters. Gegenstände haben alle Werte als Felder: Preis, Gewicht, bei Waffen Schaden und Eigenschaften, bei Rüstungen Basis-RK, GES-Bonus und Mindest-STÄ, dazu einen <b>Magischen Bonus</b> von +1 bis +3, den das Charakterblatt einrechnet.</p>
         <figure>
           <a href="img/kb-bestiary.webp"><img src="img/kb-bestiary.webp" alt="Bestiarium mit Open5e-Suche, Filtern und einer Liste von Goblins" loading="lazy" /></a>
           <figcaption>Das Bestiarium, gefiltert nach „Goblin“.</figcaption>
         </figure>
 
         <h3 id="kb-spieler">Ansicht für Spieler</h3>
-        <p>Spieler öffnen die Spielerseite auf Handy, Tablet oder Laptop, wählen oben ihren Charakter und sehen das volle Charakterblatt. Trefferpunkte, verbrauchte Zauberplätze, Munition und Rasten ändern sie direkt. <b>⚔ Kampfreihenfolge</b> blendet die Initiative-Leiste ein. Die Adresse der Spielerseite steht im Combat Tracker unter <b>Anzeige</b>.</p>
+        <p>Spieler öffnen die Spielerseite auf Handy, Tablet oder Laptop, wählen oben ihren Charakter und sehen das volle Charakterblatt. Trefferpunkte, verbrauchte Zauberplätze, Munition und Rasten ändern sie direkt. <b>⚔ Kampfreihenfolge</b> blendet die Initiative-Leiste ein. Die Adresse der Spielerseite zeigt <b>📱 Spieler</b> oben im Kampagnenbuch als QR-Code (siehe <a href="#kb-handouts">Handouts und Beamer</a>).</p>
+        <p>Auf der Spielerseite ist das Blatt in Register geteilt, die beim Scrollen stehen bleiben (auf dem Handy mit kurzen Namen in einer Zeile):</p>
+        <ul>
+          <li><b>Stats</b>: Attribute, Fertigkeiten, RK, Trefferpunkte und Angriffe. Der Kasten <b>Im Kampf</b> fasst zusammen, was ein Zug braucht: Zauber-SG, Zauberplätze, Konzentration und Klassenmerkmale mit Ladungen.</li>
+          <li><b>Ausrüstung</b>: Rüstung, Munition, Tagesrationen, Münzen und Inventar. Die <b>Traglast</b> rechnet das Gewicht gegen Stärke × 7,5 kg und warnt bei Überladung. Fehlt bei einem Gegenstand das Gewicht, ist das Feld markiert und lässt sich direkt eintragen. Eine lange Rast fragt, ob eine Ration verbraucht wird.</li>
+          <li><b>Merkmale &amp; Fähigkeiten</b>: Persönlichkeit, Klassenmerkmale und Talente.</li>
+          <li><b>Zauberwirken</b> (nur bei Zauberkundigen): Zauberplätze und Zauber.</li>
+        </ul>
         <figure>
           <a href="img/pub-player.webp"><img src="img/pub-player.webp" alt="Spielerseite mit Charakterauswahl und Charakterblatt" loading="lazy" /></a>
           <figcaption>Die Spielerseite mit dem Blatt von Liora.</figcaption>
@@ -227,9 +246,11 @@
           <li><b>+ Szene aus Wyrmforge oder Dungeondraft (.uvtt, .zip)</b>: Karte, Raster, Wände und Türen kommen fertig mit (Dungeondraft: Datei → Exportieren → Universal VTT). Karten aus Wyrmforge bringen noch mehr mit, siehe <a href="#karte-wyrmforge">Karten aus Wyrmforge</a>.</li>
         </ul>
         <p>Szenen gehören zur gewählten Kampagne. <b>Diese Szene auf Beamer zeigen</b> (in der Einrichtung) schickt sie auf den Beamer.</p>
+        <p><b>Raster:</b> Nach dem Messen mit 📏 ist wieder die Auswahl aktiv; <kbd>Esc</kbd> verlässt jedes Werkzeug. <b>🔒 Raster sperren</b> unter <b>⚙ Einrichtung → Raster</b> hält Feldgrösse und Versatz fest. Karten aus Wyrmforge oder Dungeondraft bringen ihr Raster mit und sind gesperrt; <b>↺ Raster wie beim Import</b> stellt es wieder her.</p>
 
         <h3 id="karte-nebel">Nebel des Krieges</h3>
         <p>Unter <b>Werkzeuge</b> deckst du Teile der Karte mit Rechteck, Pinsel oder Polygon auf und wieder zu. Du siehst die Karte immer ganz, der Nebel ist für dich nur halb durchsichtig. Mit dem Werkzeug <b>Bereich</b> umrandest du Räume, die du später unter <b>Bereiche</b> mit einem Klick aufdeckst.</p>
+        <p>Auf dem Beamer ist der Nebel dunkelgrau und hat weiche Kanten. Die Farbe wählst du unter <b>⚙ Einrichtung → Tisch einrichten → Nebel auf dem Beamer</b>, <b>Standard</b> holt das Grau zurück.</p>
         <figure>
           <a href="img/map-tools.webp"><img src="img/map-tools.webp" alt="Werkzeuge der Battlemap zum Aufdecken und Verdecken" loading="lazy" /></a>
           <figcaption>Werkzeuge zum Aufdecken und Verdecken.</figcaption>
@@ -247,7 +268,7 @@
         <ul>
           <li><b>Wandarten:</b> Geheimtüren sind für die Spieler eine Wand; du siehst sie violett und öffnest sie wie eine Tür. Fenster lassen die Sicht durch. Einseitige Wände (Klippenkanten) halten die Sicht nur von einer Seite auf, kurze Striche zeigen welche.</li>
           <li><b>Räume</b> werden zu Bereichen, die du mit einem Klick aufdeckst.</li>
-          <li><b>Licht:</b> Fackeln und Kerzen leuchten auf dem Beamer mit Schatten und flackern. Unter <b>Sicht → Licht</b> stellst du ein, wie dunkel es draußen (Tageszeit) und drinnen ist, und schaltest eine Vorschau wie am Beamer ein. Ein Klick mit dem Auswahl-Werkzeug auf ein Licht löscht es oder zündet es wieder an.</li>
+          <li><b>Licht:</b> Fackeln und Kerzen leuchten auf dem Beamer mit Schatten und flackern. Objekte, die in Wyrmforge „Licht blocken“ (Kisten, Säulen), werfen Schatten, je nach Höhe kurz oder lang. Unter <b>Sicht → Licht</b> stellst du ein, wie dunkel es draußen (Tageszeit) und drinnen ist, und schaltest eine Vorschau wie am Beamer ein. Ein Klick mit dem Auswahl-Werkzeug auf ein Licht löscht es oder zündet es wieder an.</li>
           <li><b>Dunkelsicht:</b> Ein Spieler-Token mit Sicht sieht im Dunkeln in Reichweite grau. Die Reichweite steht im Charakterblatt unter Sinne („Dunkelsicht 18 m“) oder du trägst sie beim Token ein.</li>
           <li><b>Wetter:</b> Unter <b>Sicht → Wetter</b> stellst du Nebel, Regen, Schnee und Wind ein, für jede Szene. Räume, die drinnen liegen, bleiben trocken. <b>⚡ Blitz</b> lässt den Beamer kurz aufleuchten (Stream Deck: <code>/map/api/remote/lightning</code>).</li>
           <li><b>Stockwerke:</b> Die Stockwerke eines Gebäudes stehen in der Szenenliste zusammen. Treppen, Leitern und Falltüren zeigen ↑ oder ↓ und ihr Ziel. Ein Klick darauf bringt die Tokens an der Treppe aufs andere Stockwerk; zeigt der Beamer das Stockwerk, folgt er mit demselben Ausschnitt.</li>
@@ -257,7 +278,7 @@
         <h3 id="karte-tokens">Tokens</h3>
         <p><b>Tokens aus Tracker-Encounter</b> setzt für jeden Kämpfer des laufenden Encounters einen Token auf die Karte, mit Porträt. Ein ausgewählter Token hat Name, Größe, Farbe, Bild und eine Verknüpfung zum Tracker. <b>Auf Beamer zeigen</b> ausgeschaltet bedeutet: Auf dem Tisch steht eine echte Miniatur, der Beamer zeigt den Token nicht.</p>
         <p><b>Mehrere Kämpfe auf einer Karte:</b> Die Tokens der Gruppe gehören zum Charakter, nicht zu einem einzelnen Encounter. Zeigt der Tracker den nächsten Encounter, bleiben sie stehen, wo die Gruppe aufgehört hat. Monster-Tokens gehören dagegen zu ihrem Encounter. So stellst du die Kämpfe vorher auf: Encounter in der Liste oben im Bereich „Tracker“ wählen, <b>Tokens aus Tracker-Encounter</b>, Monster hinstellen, dann den nächsten Encounter. Tokens eines Encounters, der gerade nicht läuft, sind auf dem Beamer unsichtbar und für dich blass mit gestricheltem Rand, in der Liste mit ⏳ und dem Namen des Encounters. Kommt ihr Encounter dran, erscheinen sie. Nach dem Kampf räumt <b>Tokens dieses Kampfes entfernen</b> nur dessen Monster weg.</p>
-        <p><b>Sichtlinien:</b> Ist <b>Sichtlinien aktiv</b> eingeschaltet, deckt die Karte auf, was die Spieler-Tokens sehen. Welche Tokens sehen, wählst du pro Token mit <b>👁 Sicht</b>. Das gibt es nur für Tokens von Spielercharakteren und ist anfangs aus. Was einmal gesehen wurde, bleibt als erkundet sichtbar, nur gedimmt.</p>
+        <p><b>Sichtlinien:</b> Ist <b>Sichtlinien aktiv</b> eingeschaltet, deckt die Karte auf, was die Spieler-Tokens sehen. Welche Tokens sehen, wählst du pro Token mit <b>👁 Sicht</b>. Das gibt es nur für Tokens von Spielercharakteren und ist anfangs aus. Was einmal gesehen wurde, bleibt als erkundet sichtbar, nur gedimmt. Ein Monster erscheint auf dem Beamer, sobald etwa ein Drittel seines Tokens im Blickfeld ist. Boss-Gegner tragen einen goldenen Rahmen.</p>
         <figure>
           <a href="img/map-tokens.webp"><img src="img/map-tokens.webp" alt="Tokens-Bereich mit Sichtlinien, Tokenliste und Editor mit dem Häkchen Sicht" loading="lazy" /></a>
           <figcaption>Mira sieht (👁): von ihrem Token aus wird die Sicht berechnet.</figcaption>
@@ -265,6 +286,11 @@
 
         <h3 id="karte-tracker">Kampf auf der Karte</h3>
         <p>Der Bereich <b>Tracker</b> bringt den Combat Tracker in die Karte: Initiative, nächster Zug, Trefferpunkte und Zustände. Ein Klick auf einen Kämpfer klappt TP und Zustände auf und springt zu seinem Token. Spielercharaktere tragen ein kleines Figur-Symbol hinter dem Namen. Auf der Karte zeigt jeder Token seine Position in der Reihenfolge.</p>
+        <ul>
+          <li><b>▶ Encounter starten</b> (neben <b>🎲 Monster-Initiative</b>) setzt die Monster auf volle Trefferpunkte ohne Zustände und beginnt Runde 1 beim Ersten in der Reihenfolge. Die Initiative bleibt.</li>
+          <li><b>📖</b> neben den Trefferpunkten eines Monsters öffnet seine Werte in einem eigenen Fenster über der Karte, verschiebbar an der Titelleiste; mehrere gleichzeitig gehen. Die Zauber aus seinen Zauberlisten sind unterstrichen: Mit der Maus darüberfahren (am Tablet antippen) zeigt, was der Zauber macht.</li>
+          <li><b>⚔ Encounter-Marker</b> (Werkzeuge, Taste <kbd>E</kbd>), nur für dich sichtbar: Ein Klick darauf zeigt den Encounter im Tracker, ziehen verschiebt, Rechtsklick löscht. Der Marker des laufenden Encounters leuchtet.</li>
+        </ul>
         <p>Darunter liegen die <b>Zauberbereiche</b>: Kegel, Kreis, Würfel und Linie, auf Wunsch direkt aus einem Zauber (z. B. Fireball). Nach dem Setzen ist wieder die <b>Auswahl</b> aktiv, der neue Bereich bleibt markiert zum Verschieben, Drehen oder Ändern der Grösse; für einen weiteren Bereich das Werkzeug erneut wählen.</p>
         <figure>
           <a href="img/map-tracker.webp"><img src="img/map-tracker.webp" alt="Tracker in der Battlemap mit aufgeklapptem Kämpfer, Trefferpunkten und Zuständen" loading="lazy" /></a>
@@ -321,7 +347,7 @@
           <a href="img/cc-wizard-class.webp"><img src="img/cc-wizard-class.webp" alt="Assistent, Schritt Klasse, mit Trefferwürfel und Rettungswürfen jeder Klasse" loading="lazy" /></a>
           <figcaption>Schritt 2: die Klasse, mit ihren Merkmalen.</figcaption>
         </figure>
-        <p>Am Ende steht das fertige Charakterblatt. Spieler können es jederzeit wieder öffnen, bearbeiten, ein Porträt hochladen und später mit <b>⬆ Stufenaufstieg</b> aufsteigen. Mit <b>✓ Als fertig melden</b> ist der Charakter bereit für die Übernahme.</p>
+        <p>Am Ende steht das fertige Charakterblatt. Spieler können es jederzeit wieder öffnen, bearbeiten, ein Porträt hochladen und später mit <b>⬆ Stufenaufstieg</b> aufsteigen. Mit <b>✓ Als fertig melden</b> ist der Charakter bereit für die Übernahme. Das Blatt hat dieselben Register wie die Spielerseite (siehe <a href="#kb-spieler">Ansicht für Spieler</a>).</p>
         <figure>
           <a href="img/cc-sheet.webp"><img src="img/cc-sheet.webp" alt="Fertiges Charakterblatt in der Charaktererstellung" loading="lazy" /></a>
           <figcaption>Das fertige Charakterblatt.</figcaption>

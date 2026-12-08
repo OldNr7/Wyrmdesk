@@ -1,11 +1,10 @@
 import json
 import sqlite3
-from contextlib import contextmanager
 from pathlib import Path
 
 # The Kampagnenbuch's database; merge.py copied the old battlemap.db over once.
 # Settings live in the shared app_settings table under "map.<key>"; maps and tokens next to it.
-from ..db import DB_PATH  # noqa: E402
+from ..db import DB_PATH, get_conn as _get_conn  # noqa: E402
 
 SETTING_PREFIX = "map."
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
@@ -68,6 +67,7 @@ MIGRATIONS = {
         ("weather", "TEXT NOT NULL DEFAULT '{}'"),
         ("hidden_objects", "TEXT NOT NULL DEFAULT '[]'"),
         ("links", "TEXT NOT NULL DEFAULT '[]'"),
+        ("casters", "TEXT NOT NULL DEFAULT '[]'"),
         ("building", "TEXT"),
         ("floor_index", "INTEGER"),
         ("floor_name", "TEXT"),
@@ -105,16 +105,9 @@ def init_db() -> None:
         set_setting(conn, "title_screen", True)
 
 
-@contextmanager
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
+    """The Kampagnenbuch's connection (db.py); map changes go out over the battlemap's own WebSockets."""
+    return _get_conn(report=False)
 
 
 def row_to_dict(row: sqlite3.Row) -> dict:

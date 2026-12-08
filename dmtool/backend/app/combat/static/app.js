@@ -42,16 +42,19 @@ async function api(path, method = "GET", body) {
 // ---------- campaigns ----------
 
 async function loadCampaigns() {
-  state.campaigns = (await api(`${KB}/api/campaigns`)).campaigns;
+  // The campaign open in the Kampagnenbuch, so all three parts show the same one; the one chosen
+  // here last only if the Kampagnenbuch has none.
+  const [campaigns, settings] = await Promise.all([
+    api(`${KB}/api/campaigns`),
+    api(`${KB}/api/settings`).catch(() => ({})),
+  ]);
+  state.campaigns = campaigns.campaigns;
 
   if (state.campaigns.length === 0) {
     const name = prompt(t("Noch keine Kampagne vorhanden. Name der ersten Kampagne:"), t("Kampagne 1")) || t("Kampagne 1");
     state.campaigns = [await createCampaign(name)];
   }
 
-  // The campaign open in the Kampagnenbuch, so all three parts show the same one; the one chosen
-  // here last only if the Kampagnenbuch has none.
-  const settings = await api(`${KB}/api/settings`).catch(() => ({}));
   const stored = parseInt(localStorage.getItem(CAMPAIGN_STORAGE_KEY), 10);
   const known = (id) => state.campaigns.some((c) => c.id === id);
   state.currentCampaignId = known(settings.campaign_id) ? settings.campaign_id : known(stored) ? stored : state.campaigns[0].id;
@@ -157,10 +160,11 @@ async function loadRoster() {
   refreshAddRefUI();
 }
 
+// The monster search reads state.customMonsters as it is typed into, so the picker needs no redraw here
+// (one would clear what was typed while the bestiary arrives).
 async function loadCustomMonsters() {
   state.customMonsters = await api(`${KB}/api/monsters/custom`);
   for (const m of state.customMonsters) m.avatar_path = kbPath(m.avatar_path);
-  refreshAddRefUI();
 }
 
 // Character sheets of the combatants show weapons, armor and spells from these.
@@ -759,13 +763,9 @@ document.getElementById("add-combatant-btn").addEventListener("click", async () 
 
 // ---------- player display ----------
 
-// Inside the Kampagnenbuch (/tracker/) the display is on its public port under /anzeige/tracker/; at the
-// old address (port 8420) it is the port after this one.
-const IN_KB = location.pathname.startsWith("/tracker/");
+// The display is on the Kampagnenbuch's public port, under /anzeige/tracker/.
 const PLAYER_SHEET_PORT = 8441;
-const DISPLAY_URL = IN_KB
-  ? `${location.protocol}//${location.hostname}:${PLAYER_SHEET_PORT}/anzeige/tracker/`
-  : `${location.protocol}//${location.hostname}:8421/`;
+const DISPLAY_URL = `${location.protocol}//${location.hostname}:${PLAYER_SHEET_PORT}/anzeige/tracker/`;
 
 async function loadDisplayTab() {
   const sel = document.getElementById("display-encounter-select");
@@ -809,11 +809,12 @@ function escapeHtml(str) {
 
 // ---------- remote control (Stream Deck) ----------
 
-// Stream Deck webhooks change the encounter on the server; poll so this view follows along.
+// Stream Deck webhooks and the battlemap change the encounter on the server; this view follows along
+// whenever the server reports a change (live-changes.js).
 let remoteRev = null;
 // While on, the sheet of whoever's turn it is stays open and moves along with each turn.
 let remoteShowStats = false;
-// Latest character save (from /api/remote/state); undefined until the first poll.
+// Latest character save (from /api/remote/state); undefined until the first look.
 let charactersRev;
 
 const REMOTE_ACTIONS = [
@@ -868,7 +869,7 @@ async function pollRemote() {
 }
 
 renderRemoteUrls();
-setInterval(pollRemote, 1500);
+onServerChange(pollRemote);
 
 // ---------- setup drawer: database backup / restore ----------
 
@@ -888,19 +889,20 @@ document.addEventListener("keydown", (e) => {
 
 (async function init() {
   await loadCampaigns();
-  await loadRoster();
-  await loadCustomMonsters();
-  await loadLibrary();
-  await loadEncounters();
+  await Promise.all([loadRoster(), loadEncounters()]);
   refreshAddRefUI();
   if (state.encounters.length > 0) {
     await selectEncounter(lastEncounterId() || state.encounters[0].id);
   }
+  // Bestiary and library are megabytes and only needed to add a monster or to fill in a sheet: they
+  // follow once the encounters are on screen. Sheets already open are drawn again with them.
+  try {
+    await Promise.all([loadCustomMonsters(), loadLibrary()]);
+  } catch (e) {
+    console.error(e);
+    return;
+  }
+  // Only with a sheet open: a redraw would drop what is being typed into the initiative or HP fields.
+  if (state.currentEncounter && (expandedCombatantStats.size || remoteShowStats)) renderEncounter();
 })();
 
-// The Kampagnenbuch's Einrichtung, also from the old address (port 8420/8430).
-for (const a of document.querySelectorAll("[data-kb-link]")) {
-  if (!["8440", ""].includes(location.port) && !location.pathname.startsWith("/tracker/") && !location.pathname.startsWith("/map/")) {
-    a.href = `${location.protocol}//${location.hostname}:8440/`;
-  }
-}

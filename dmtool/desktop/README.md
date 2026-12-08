@@ -26,7 +26,7 @@ Container.
 Ports wie beim Docker-Stack, nur direkt (Variablen in `appdata.py`, ausgewertet in
 `../backend/app/run.py`): 8440 Spielleiter, nur auf `127.0.0.1` (ohne Passwort, also nicht im LAN),
 8441 Beamer und Spieler im LAN. Die Seiten verlinken fest auf 8440/8441, daher dieselben Nummern.
-Die alten Adressen 8420–8431 fallen weg. Ist ein Port schon belegt (Docker-Stack läuft, App schon
+Ist ein Port schon belegt (Docker-Stack läuft, App schon
 offen), zeigt die App statt der beiden Fenster eine Fehlermeldung; ebenso, wenn der Server nicht
 hochkommt (mit Traceback).
 

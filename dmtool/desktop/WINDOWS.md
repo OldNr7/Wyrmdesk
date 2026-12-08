@@ -6,6 +6,36 @@ gebaut. Ergebnis: `dist\packages\Wyrmdesk-Setup-<Version>.exe`, ein Installer oh
 
 ## Stand (bitte nachführen)
 
+**08.12.2026, Version 0.7.0** (gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an `wyrmdesk.spec` und den
+Requirements:
+
+1. ✅ `build-windows.bat` baut `dist\packages\Wyrmdesk-Setup-0.7.0.exe` (28 MB), ProductVersion „0.7.0“.
+2. ✅ Gebaute App mit leerer Test-Datenbank: Prüfungen wie beim zweiten Prüfbuild unten (Seiten, Kampf,
+   Karte, gzip, Sicherung, Live-Updates auf 8440/8441, nur zwei Server); Einrichtung und Sicherungen melden 0.7.0.
+3. ⏳ Installer von Hand testen (Installation über 0.6.0, Daten bleiben), dann Tag `v0.7.0`.
+
+**08.12.2026, nach 0.6.0, zweiter Prüfbuild** (dazu: alte Ports abgeschaltet, Live-Updates über
+`/ws/changes`). Ohne Änderungen an `wyrmdesk.spec` und den Requirements; `shared_static/live-changes.js`
+und `app.changes` kommen über die bestehenden Einträge mit:
+
+1. ✅ `pyinstaller wyrmdesk.spec` und Inno Setup bauen (Prüf-Installer wieder außerhalb von `dist\`).
+2. ✅ Gebaute App mit leerer Test-Datenbank: dieselben Prüfungen wie unten, dazu eine Änderung kommt über
+   `/ws/changes` auf 8440 und 8441 an (rund 65 ms); nur noch zwei Server.
+3. ✅ Dasselbe im Docker-Image (eigener Testcontainer und -volume): nur noch 8000/8001, Live-Updates auf
+   beiden Ports.
+4. Installer nicht von Hand getestet; das gehört zum nächsten Release.
+
+**08.12.2026, nach 0.6.0, Prüfbuild des Umbaus** (gzip, WAL-Modus, direkte Aufrufe statt HTTP zwischen den
+Teilen, Datenbankzugriffe in Worker-Threads). Ohne Änderungen an `wyrmdesk.spec` und den Requirements:
+
+1. ✅ `pyinstaller wyrmdesk.spec` und Inno Setup bauen (Prüf-Installer in einen Ordner außerhalb von `dist\`,
+   damit `Wyrmdesk-Setup-0.6.0.exe` bleibt, wie es veröffentlicht wurde).
+2. ✅ Gebaute App mit leerer Test-Datenbank: alle Seiten, Kampagne/Charakter/Monster/Encounter anlegen,
+   Encounter auf die Anzeige (Karte folgt sofort), Antworten gzip-komprimiert, Sicherung herunterladen und
+   wieder einspielen, Kampagne mit Encountern löschen, automatische Sicherung; Datenbank im WAL-Modus.
+3. ✅ Dasselbe im Docker-Image (eigener Testcontainer und -volume), dort auch ein alter Port.
+4. Installer nicht von Hand getestet; das gehört zum nächsten Release.
+
 **07.12.2026, Version 0.6.0** (Tag `v0.6.0`, gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an
 `wyrmdesk.spec`:
 

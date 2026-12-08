@@ -10,6 +10,35 @@ ist Wyrmdesk in Entwicklung, und von einer Version zur nächsten kann sich noch 
 
 Neue Einträge kommen laufend unter „Unveröffentlicht“; beim Release bekommt der Abschnitt seine Nummer.
 
+## 0.7.0 – Live-Updates, schneller und stabiler
+
+Wichtig beim Update: Die alten Adressen 8420, 8421, 8430 und 8431 gibt es nicht mehr (erster Punkt).
+
+- **Alte Adressen abgeschaltet:** Die Ports 8420, 8421, 8430 und 8431 aus der Zeit vor der Zusammenlegung gibt
+  es nicht mehr. Lesezeichen und Stream-Deck-Webhooks auf 8440 (Spielleiter) bzw. 8441 (Beamer, Spieler)
+  umstellen; die aktuellen Webhook-Adressen stehen im Tracker unter „Anzeige“ und in der Battlemap unter
+  „⚙ Einrichtung“. Wer `compose.yaml` angepasst hat: die vier Port-Zeilen fallen weg.
+- **Sofort statt alle paar Sekunden:** Tracker, Kampfanzeige (Beamer-Leiste, Kampfreihenfolge auf den
+  Tablets) und Spielerseiten erfahren Änderungen direkt vom Server und zeigen sie nach Sekundenbruchteilen,
+  statt alle 1,5 bis 3 Sekunden nachzufragen. Das entlastet Server und WLAN, vor allem mit vielen Tablets.
+- **Kampf öffnet schneller:** Die Encounter-Liste erscheint sofort; Bestiarium und Bibliothek laden danach im
+  Hintergrund. Antworten des Servers werden komprimiert (vor allem über das Internet spürbar), und Aufrufe
+  zwischen Kampagnenbuch, Tracker und Karte kosten unter Windows keine rund 130 ms mehr.
+- **Kein Stocken mehr bei grossen Aktionen:** Während eine Sicherung wiederhergestellt, eine Kampagne oder
+  Karte importiert oder die Open5e-Bibliothek geladen wird, laufen Beamer, Spielerseiten und Tracker weiter.
+- **Datenbank im WAL-Modus:** Lesen und Schreiben behindern sich nicht mehr gegenseitig, wenn Beamer,
+  Spielerseiten und Tracker gleichzeitig zugreifen.
+- **Karten aus Wyrmforge:** Objekte, die in Wyrmforge „Licht blocken“ (Kisten, Säulen), werfen auf dem Beamer
+  und in der Licht-Vorschau Schatten, je nach Höhe kurz (Kiste) oder lang wie eine Wand (Säule). Eine Kerze auf
+  einer Kiste lässt deren Oberseite hell. Gilt für Karten, die mit Wyrmforge neu exportiert und importiert werden.
+- **Fehlerbehebung:** „⚔ Kampfreihenfolge“ auf der Spielerseite blieb in der Desktop-App leer (lud vom alten
+  Port 8421).
+- **Fehlerbehebung:** Wurde der Encounter auf der Anzeige gelöscht (allein oder mit seiner Kampagne), meldete
+  die Karte „Tracker: nicht erreichbar“ statt „kein Encounter“.
+- **Fehlerbehebung:** Eine Kampagne mit Encountern liess sich nicht löschen (Serverfehler).
+- **Fehlerbehebung:** Zwei Speichervorgänge desselben Charakters kurz hintereinander (zwei Geräte) konnten
+  einander überschreiben, statt dass der zweite abgelehnt wird; unter Windows wahrscheinlicher.
+
 ## 0.6.0 – Anschlagbrett, Charakterblatt mit Registern
 
 - **Spieleransicht:** Das Charakterblatt hat oben Register: „Stats“ (Attribute, Fertigkeiten, RK, Trefferpunkte,

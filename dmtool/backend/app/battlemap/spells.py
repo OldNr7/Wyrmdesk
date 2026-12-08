@@ -68,7 +68,7 @@ def parse_area(spell: dict) -> dict | None:
 
 async def library() -> list[dict]:
     if time.monotonic() - _cache["at"] > CACHE_SECONDS:
-        spells = await kb.call("GET", "/api/spells/custom")
+        spells = kb.spells()
         _cache.update(at=time.monotonic(), spells=spells)
     return _cache["spells"]
 

@@ -1,7 +1,8 @@
 """Character rows and saving, shared by the DM view (library.py) and the player sheets (public.py)."""
 
 import json
-from datetime import datetime
+import threading
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import HTTPException
@@ -58,8 +59,21 @@ def set_play_state(conn, char_id: int, play_state: dict) -> None:
     )
 
 
+_last_version = datetime.min
+_version_lock = threading.Lock()  # sync routes run in a thread pool
+
+
 def new_version() -> str:
-    return datetime.now().isoformat(timespec="microseconds")
+    """A new version stamp, later than every one before it in this process. The clock alone is not
+    enough: on Windows it moves only every few milliseconds, so two saves in a row got the same stamp
+    and a save from an outdated sheet passed the version check."""
+    global _last_version
+    with _version_lock:
+        now = datetime.now()
+        if now <= _last_version:
+            now = _last_version + timedelta(microseconds=1)
+        _last_version = now
+    return now.isoformat(timespec="microseconds")
 
 
 def save_character(conn, char_id: int, body: CharacterFields) -> dict:

@@ -1,14 +1,24 @@
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import tracker
 from .db import UPLOAD_DIR
 from . import i18n
 
 APP_DIR = Path(__file__).parent
+
+
+def file_in(directory: Path, name: str) -> FileResponse:
+    """A file of one part served by another (portraits, the tracker's scripts): a plain name inside
+    directory, never a path that climbs out of it."""
+    if not name or "/" in name or "\\" in name or ".." in name:
+        raise HTTPException(400, "invalid name")
+    path = directory / name
+    if not path.is_file():
+        raise HTTPException(404, "file not found")
+    return FileResponse(path)
 
 
 def setup_common(app: FastAPI) -> None:
@@ -23,15 +33,10 @@ def setup_common(app: FastAPI) -> None:
         return response
 
     @app.get("/tracker/avatars/{name}")
-    async def tracker_avatar(name: str):
-        # Player character portraits, served from the tracker.
-        if "/" in name or ".." in name:
-            raise HTTPException(400, "invalid name")
-        result = await tracker.fetch_file(f"avatars/{name}")
-        if result is None:
-            raise HTTPException(404, "avatar not found")
-        content, media_type = result
-        return Response(content, media_type=media_type, headers={"Cache-Control": "max-age=300"})
+    def tracker_avatar(name: str):
+        # Older portraits, uploaded to the tracker itself.
+        from .combat.db import AVATAR_DIR
+        return file_in(AVATAR_DIR, name)
 
     # The UI language (UI_LANG): its texts and i18n.js, loaded by every page first (see i18n.py).
     i18n.setup(app)

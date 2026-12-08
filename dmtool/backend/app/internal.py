@@ -1,35 +1,35 @@
-"""Kampagnenbuch, Combat Tracker and Battlemap in one process.
+"""Kampagnenbuch, Combat Tracker and Battlemap in one process: what follows a change.
 
-The three parts still talk to each other the way they did as separate services, through their HTTP
-APIs, but without the network: a request to a registered host ("http://tracker.intern/…") goes straight
-to that app in this process (httpx.ASGITransport). Any other host goes out over the network as before.
-run.py registers the apps and points the parts' URLs here; phase 2 replaces these calls with shared
-tables.
+The parts call each other's functions directly (tracker.py, combat/kb.py, battlemap/kb.py and
+battlemap/tracker.py). This module only passes on that something changed, to listeners run.py wires up.
+
+Routes written as plain `def` run in a worker thread, the listeners (an asyncio.Event, a task that
+writes to WebSockets) belong to the event loop: a change reported from a thread is handed to the loop
+(bind() tells which one), never run in the thread itself.
 """
-import httpx
+import asyncio
 
-KB_URL = "http://kampagnenbuch.intern"
-TRACKER_URL = "http://tracker.intern"
-
-_apps: dict[str, object] = {}
+_loop: asyncio.AbstractEventLoop | None = None
 
 
-def register(url: str, app) -> None:
-    _apps[httpx.URL(url).host] = app
+def bind(loop: asyncio.AbstractEventLoop) -> None:
+    """The event loop the servers run in (run.py, at the start of the Kampagnenbuch's app)."""
+    global _loop
+    _loop = loop
 
 
-class _Transport(httpx.AsyncBaseTransport):
-    def __init__(self) -> None:
-        self._net = httpx.AsyncHTTPTransport()
-
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        app = _apps.get(request.url.host)
-        if app is None:
-            return await self._net.handle_async_request(request)
-        return await httpx.ASGITransport(app=app).handle_async_request(request)
-
-    async def aclose(self) -> None:
-        await self._net.aclose()
+def _dispatch(listeners: list) -> None:
+    loop = _loop
+    try:
+        running = asyncio.get_running_loop()
+    except RuntimeError:
+        running = None
+    if loop is None or running is loop or not loop.is_running():
+        for fn in listeners:
+            fn()
+    else:
+        for fn in listeners:
+            loop.call_soon_threadsafe(fn)
 
 
 # Called when something in a fight changed (tracker writes, a character's HP): the battlemap's
@@ -42,8 +42,7 @@ def on_change(fn) -> None:
 
 
 def changed() -> None:
-    for fn in _listeners:
-        fn()
+    _dispatch(_listeners)
 
 
 # Called when the campaign changes (Kampagnenbuch, tracker or battlemap): the battlemap lists its scenes.
@@ -55,10 +54,16 @@ def on_campaign(fn) -> None:
 
 
 def campaign_changed() -> None:
-    for fn in _campaign_listeners:
-        fn()
+    _dispatch(_campaign_listeners)
 
 
-def client(**kwargs) -> httpx.AsyncClient:
-    """httpx.AsyncClient that reaches the registered apps in-process."""
-    return httpx.AsyncClient(transport=_Transport(), **kwargs)
+# Called when a database connection wrote something (db.get_conn): changes.py tells the open pages.
+_data_listeners: list = []
+
+
+def on_data(fn) -> None:
+    _data_listeners.append(fn)
+
+
+def data_changed() -> None:
+    _dispatch(_data_listeners)

@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from . import char_options, content_translate, i18n, monster_import, open5e, tracker, translate, wyrmdesk_content
 from .characters import CharacterFields, character_row, get_character, new_version, save_character, set_character_hp
@@ -120,22 +121,22 @@ def read_character(char_id: int):
 
 
 @router.post("/api/characters")
-async def create_character(body: CharacterIn):
+def create_character(body: CharacterIn):
     with get_conn() as conn:
         char = create_character_row(conn, body.campaign_id, body)
     return char
 
 
 @router.put("/api/characters/{char_id}")
-async def update_character(char_id: int, body: CharacterIn):
+def update_character(char_id: int, body: CharacterIn):
     with get_conn() as conn:
         char = save_character(conn, char_id, body)
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
 @router.delete("/api/characters/{char_id}")
-async def delete_character(char_id: int):
+def delete_character(char_id: int):
     with get_conn() as conn:
         row = conn.execute("SELECT entry_id FROM characters WHERE id = ?", (char_id,)).fetchone()
         # Its combatants stay in their encounters, as manual entries with its last values.
@@ -143,7 +144,7 @@ async def delete_character(char_id: int):
         conn.execute("DELETE FROM characters WHERE id = ?", (char_id,))
         if row is not None and row["entry_id"] is not None:
             conn.execute("DELETE FROM entries WHERE id = ?", (row["entry_id"],))
-    await tracker.prune_roster()
+    tracker.prune_roster()
     return {"ok": True}
 
 
@@ -153,16 +154,16 @@ async def upload_character_avatar(char_id: int, filename: str, request: Request)
     with get_conn() as conn:
         get_character(conn, char_id)
         char = set_character_avatar(conn, char_id, save_image(data, filename))
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
 @router.delete("/api/characters/{char_id}/avatar")
-async def delete_character_avatar(char_id: int):
+def delete_character_avatar(char_id: int):
     with get_conn() as conn:
         get_character(conn, char_id)
         char = set_character_avatar(conn, char_id, None)
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
@@ -176,7 +177,7 @@ class HpSet(BaseModel):
 
 
 @router.put("/api/characters/{char_id}/hp")
-async def set_hp(char_id: int, body: HpSet):
+def set_hp(char_id: int, body: HpSet):
     """Set by the tracker (and the battlemap through it) when a combatant of this character takes damage or heals."""
     with get_conn() as conn:
         c = get_character(conn, char_id)
@@ -188,7 +189,7 @@ async def set_hp(char_id: int, body: HpSet):
         set_character_hp(conn, char_id, hp, temp)
         char = get_character(conn, char_id)
     # The same person may stand in other encounters too.
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
@@ -355,17 +356,17 @@ async def upload_custom_monster_avatar(monster_id: int, filename: str, request: 
         _get_monster(conn, monster_id)
         conn.execute("UPDATE custom_monsters SET avatar_path = ? WHERE id = ?", (save_image(data, filename), monster_id))
         monster = _get_monster(conn, monster_id)
-    await tracker.sync_monster(monster)
+    tracker.sync_monster(monster)
     return monster
 
 
 @router.delete("/api/monsters/custom/{monster_id}/avatar")
-async def delete_custom_monster_avatar(monster_id: int):
+def delete_custom_monster_avatar(monster_id: int):
     with get_conn() as conn:
         _get_monster(conn, monster_id)
         conn.execute("UPDATE custom_monsters SET avatar_path = NULL WHERE id = ?", (monster_id,))
         monster = _get_monster(conn, monster_id)
-    await tracker.sync_monster(monster)
+    tracker.sync_monster(monster)
     return monster
 
 
@@ -717,32 +718,42 @@ async def import_open5e_all(kind: str, srd: bool = True, source: str = "open5e")
         return await _import_all_options(kind, srd)
     table, insert = BULK_TARGETS[_bulk_kind(kind)]
     entries = await open5e.fetch_all(kind, srd)
-    added = 0
-    with get_conn() as conn:
-        existing = {r["name"].lower() for r in conn.execute(f"SELECT name FROM {table}")}
-        for entry in sorted(entries, key=lambda e: (e["name"] or "").lower()):
-            name = (entry["name"] or "").strip()
-            if not name or name.lower() in existing:
-                continue
-            insert(conn, entry)
-            existing.add(name.lower())
-            added += 1
+
+    def store() -> int:  # hundreds of rows: in a worker thread, the beamer keeps running meanwhile
+        added = 0
+        with get_conn() as conn:
+            existing = {r["name"].lower() for r in conn.execute(f"SELECT name FROM {table}")}
+            for entry in sorted(entries, key=lambda e: (e["name"] or "").lower()):
+                name = (entry["name"] or "").strip()
+                if not name or name.lower() in existing:
+                    continue
+                insert(conn, entry)
+                existing.add(name.lower())
+                added += 1
+        return added
+
+    added = await run_in_threadpool(store)
     return {"added": added, "skipped": len(entries) - added}
 
 
 async def _import_all_options(kind: str, srd: bool) -> dict:
     """Like the other categories, but 2014 and 2024 versions of the same name are both kept."""
     entries = await char_options.fetch_kind(kind, srd)
-    added = 0
-    with get_conn() as conn:
-        existing = char_options.existing_keys(conn, kind)
-        for entry in sorted(entries, key=lambda e: (e["name"] or "").lower()):
-            keys = char_options.entry_keys(entry)
-            if not keys or keys & existing:
-                continue
-            char_options.insert_open5e(conn, entry)
-            existing |= keys
-            added += 1
+
+    def store() -> int:
+        added = 0
+        with get_conn() as conn:
+            existing = char_options.existing_keys(conn, kind)
+            for entry in sorted(entries, key=lambda e: (e["name"] or "").lower()):
+                keys = char_options.entry_keys(entry)
+                if not keys or keys & existing:
+                    continue
+                char_options.insert_open5e(conn, entry)
+                existing |= keys
+                added += 1
+        return added
+
+    added = await run_in_threadpool(store)
     return {"added": added, "skipped": len(entries) - added}
 
 
@@ -755,8 +766,12 @@ async def _import_wyrmdesk(kind: str) -> dict:
         _bulk_kind(kind)
     entries = await wyrmdesk_content.fetch_kind(kind)
     pairs, fixed = await wyrmdesk_content.translations()
-    with get_conn() as conn:
-        added, german = insert_wyrmdesk(conn, kind, entries, pairs, fixed)
+
+    def store() -> tuple[int, int]:
+        with get_conn() as conn:
+            return insert_wyrmdesk(conn, kind, entries, pairs, fixed)
+
+    added, german = await run_in_threadpool(store)
     return {"added": added, "skipped": len(entries) - added, "german": german}
 
 

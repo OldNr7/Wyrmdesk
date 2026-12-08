@@ -3,8 +3,6 @@
 #
 #   Spielleiter   http://<host>:8440           Kampagnenbuch, /tracker/, /map/
 #   Beamer        http://<host>:8441           handouts, /spieler/, /anzeige/tracker/, /beamer/
-#   Old addresses (bookmarks, Stream Deck): 8420 tracker, 8421 tracker display, 8430 battlemap,
-#                 8431 -> 8441/beamer/
 #
 # Before the first start the old stacks (Kampagnenbuch, Combat Tracker, Battlemap) must be stopped: this
 # one takes over their ports and their data volumes. On the first start merge.py copies the tracker's
@@ -29,10 +27,6 @@ services:
     ports:
       - "8440:8000"   # Spielleiter: Kampagnenbuch, /tracker/, /map/
       - "8441:8001"   # Beamer and players
-      - "8420:8002"   # old address: Combat Tracker
-      - "8421:8003"   # old address: tracker display
-      - "8430:8004"   # old address: Battlemap
-      - "8431:8005"   # old address: battlemap beamer (redirects to 8441/beamer/)
     environment:
       - DEEPL_API_KEY=${DEEPL_API_KEY:-}
       - WYRMDESK_CONTENT_URL=${WYRMDESK_CONTENT_URL:-}

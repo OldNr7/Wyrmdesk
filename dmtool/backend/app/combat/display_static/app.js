@@ -215,7 +215,7 @@ function badge(className, path, value) {
 }
 
 // Only rebuild when something actually changed (state or window width), so portraits and
-// shadows stay put between polls instead of being recreated every 1.5 s.
+// shadows stay put instead of being recreated on every change elsewhere.
 let lastRenderKey = null;
 
 async function tick() {
@@ -227,4 +227,6 @@ async function tick() {
 }
 
 tick();
-setInterval(tick, 1500);
+// Loads again when the server reports a change (live-changes.js); a resized window redraws at once.
+onServerChange(tick);
+window.addEventListener("resize", tick);

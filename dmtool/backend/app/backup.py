@@ -19,6 +19,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from .i18n import t as _t
 from .version import VERSION, parse
 
@@ -69,53 +70,60 @@ async def restore_zip(request: Request, db_path: Path, db_name: str, folders: di
         with upload.open("wb") as out:
             async for chunk in request.stream():
                 out.write(chunk)
-        try:
-            z = zipfile.ZipFile(upload)
-        except zipfile.BadZipFile:
-            raise HTTPException(400, _t("Das ist keine ZIP-Sicherung."))
-        with z:
-            if db_name not in z.namelist():
-                raise HTTPException(400, _t("In der ZIP-Datei fehlt {name}. Ist es eine Sicherung dieses Tools?", name=db_name))
-            made_by = ""
-            if MANIFEST in z.namelist():
-                try:
-                    made_by = str(json.loads(z.read(MANIFEST)).get("version") or "")
-                except (ValueError, AttributeError):
-                    made_by = ""
-            if made_by and parse(made_by) > parse(VERSION) and not force:
-                raise HTTPException(409, _t("Die Sicherung stammt aus Wyrmdesk {backup}, hier läuft {here}. Besser zuerst Wyrmdesk aktualisieren: Eine ältere Version kennt nicht alles, was die neuere gespeichert hat.", backup=made_by, here=VERSION))
-            new_db = tmp / "restore.db"
-            with z.open(db_name) as src, new_db.open("wb") as out:
-                shutil.copyfileobj(src, out)
-            try:
-                conn = sqlite3.connect(new_db)
-                try:
-                    ok = conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-                    has_table = conn.execute(
-                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (required_table,)
-                    ).fetchone() is not None
-                finally:
-                    conn.close()
-            except sqlite3.DatabaseError:
-                ok = has_table = False
-            if not ok or not has_table:
-                raise HTTPException(400, _t("Die Datenbank in der Sicherung ist beschädigt oder gehört zu einem anderen Tool."))
-
-            images = 0
-            for info in z.infolist():
-                prefix, _, name = info.filename.partition("/")
-                # Only plain file names inside the known folders; never paths that climb out.
-                if prefix not in folders or not name or name != Path(name).name or name.startswith("."):
-                    continue
-                with z.open(info) as src, (folders[prefix] / name).open("wb") as out:
-                    shutil.copyfileobj(src, out)
-                images += 1
-
-        _copy_db(db_path, db_path.parent / "before-restore.db")
-        _copy_db(new_db, db_path)
-        return {"ok": True, "images": images}
+        # Checking, unpacking the pictures and copying the database in a worker thread: a backup with
+        # its maps can be hundreds of megabytes, the beamer and the player pages keep running meanwhile.
+        return await run_in_threadpool(_restore_file, upload, tmp, db_path, db_name, folders, required_table, force)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _restore_file(upload: Path, tmp: Path, db_path: Path, db_name: str, folders: dict[str, Path],
+                  required_table: str, force: bool) -> dict:
+    try:
+        z = zipfile.ZipFile(upload)
+    except zipfile.BadZipFile:
+        raise HTTPException(400, _t("Das ist keine ZIP-Sicherung."))
+    with z:
+        if db_name not in z.namelist():
+            raise HTTPException(400, _t("In der ZIP-Datei fehlt {name}. Ist es eine Sicherung dieses Tools?", name=db_name))
+        made_by = ""
+        if MANIFEST in z.namelist():
+            try:
+                made_by = str(json.loads(z.read(MANIFEST)).get("version") or "")
+            except (ValueError, AttributeError):
+                made_by = ""
+        if made_by and parse(made_by) > parse(VERSION) and not force:
+            raise HTTPException(409, _t("Die Sicherung stammt aus Wyrmdesk {backup}, hier läuft {here}. Besser zuerst Wyrmdesk aktualisieren: Eine ältere Version kennt nicht alles, was die neuere gespeichert hat.", backup=made_by, here=VERSION))
+        new_db = tmp / "restore.db"
+        with z.open(db_name) as src, new_db.open("wb") as out:
+            shutil.copyfileobj(src, out)
+        try:
+            conn = sqlite3.connect(new_db)
+            try:
+                ok = conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                has_table = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (required_table,)
+                ).fetchone() is not None
+            finally:
+                conn.close()
+        except sqlite3.DatabaseError:
+            ok = has_table = False
+        if not ok or not has_table:
+            raise HTTPException(400, _t("Die Datenbank in der Sicherung ist beschädigt oder gehört zu einem anderen Tool."))
+
+        images = 0
+        for info in z.infolist():
+            prefix, _, name = info.filename.partition("/")
+            # Only plain file names inside the known folders; never paths that climb out.
+            if prefix not in folders or not name or name != Path(name).name or name.startswith("."):
+                continue
+            with z.open(info) as src, (folders[prefix] / name).open("wb") as out:
+                shutil.copyfileobj(src, out)
+            images += 1
+
+    _copy_db(db_path, db_path.parent / "before-restore.db")
+    _copy_db(new_db, db_path)
+    return {"ok": True, "images": images}
 
 
 # ---------- automatic backups ----------
@@ -131,7 +139,8 @@ log = logging.getLogger("uvicorn.error")
 
 
 def _last_change(db_path: Path, folders: dict[str, Path]) -> float:
-    paths = [db_path, *folders.values()]
+    # With the write-ahead log, the newest changes can be in <db>-wal before they reach the file.
+    paths = [db_path, db_path.with_name(db_path.name + "-wal"), *folders.values()]
     for folder in folders.values():
         paths += [f for f in folder.iterdir() if f.is_file()]
     return max(p.stat().st_mtime for p in paths if p.exists())

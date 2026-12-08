@@ -6,8 +6,14 @@ DISPLAY_ENCOUNTER_KEY = "display_encounter_id"
 
 
 def get_display_encounter_id(conn) -> int | None:
+    """The encounter on the players' display; None also when it was deleted since (alone or with its campaign)."""
     value = get_setting(conn, DISPLAY_ENCOUNTER_KEY)
-    return int(value) if value is not None else None
+    if value is None:
+        return None
+    encounter_id = int(value)
+    if conn.execute("SELECT 1 FROM encounters WHERE id = ?", (encounter_id,)).fetchone() is None:
+        return None
+    return encounter_id
 
 
 def set_display_encounter_id(conn, encounter_id: int | None) -> None:

@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from .. import internal
 from . import kb, links, live, monster_spells, spells, tracker, vision
@@ -266,7 +267,7 @@ def list_campaigns_here():
 
 
 @app.put("/api/campaign")
-async def choose_campaign(body: CampaignChoice):
+def choose_campaign(body: CampaignChoice):
     with get_conn() as conn:
         if conn.execute("SELECT 1 FROM campaigns WHERE id = ?", (body.campaign_id,)).fetchone() is None:
             raise HTTPException(404, "campaign not found")
@@ -345,21 +346,25 @@ async def reset_grid(scene_id: int):
 async def upload_map(scene_id: int, filename: str, width: int, height: int, request: Request):
     ext = _image_ext(filename)
     body = await request.body()
-    with get_conn() as conn:
-        scene = _scene_or_404(conn, scene_id)
-        # A fresh name per upload, so browsers never show a cached older map.
-        dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"
-        dest.write_bytes(body)
-        conn.execute(
-            "UPDATE scenes SET map_file = ?, map_w = ?, map_h = ?, view_x = ?, view_y = ?, grid_import = NULL, "
-            "grid_locked = 0 WHERE id = ?",
-            (dest.name, width, height, width / 2, height / 2, scene_id),
-        )
-        if (width, height) != (scene["map_w"], scene["map_h"]):
-            # The fog image is sized to the old map; its ops stay, they are in map pixels.
-            _drop_fog_base(conn, scene)
-    if scene["map_file"]:
-        (MAP_DIR / scene["map_file"]).unlink(missing_ok=True)
+
+    def store() -> None:  # a map is megabytes: written in a worker thread, the beamer keeps running
+        with get_conn() as conn:
+            scene = _scene_or_404(conn, scene_id)
+            # A fresh name per upload, so browsers never show a cached older map.
+            dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"
+            dest.write_bytes(body)
+            conn.execute(
+                "UPDATE scenes SET map_file = ?, map_w = ?, map_h = ?, view_x = ?, view_y = ?, grid_import = NULL, "
+                "grid_locked = 0 WHERE id = ?",
+                (dest.name, width, height, width / 2, height / 2, scene_id),
+            )
+            if (width, height) != (scene["map_w"], scene["map_h"]):
+                # The fog image is sized to the old map; its ops stay, they are in map pixels.
+                _drop_fog_base(conn, scene)
+        if scene["map_file"]:
+            (MAP_DIR / scene["map_file"]).unlink(missing_ok=True)
+
+    await run_in_threadpool(store)
     await update_vision(scene_id, force=True)
     await live.notify(scene_id=scene_id, scenes=True)
     return {"ok": True}
@@ -382,7 +387,8 @@ def _parse_uvtt(data: dict) -> dict:
     """One Universal VTT file (Dungeondraft .dd2vtt, Wyrmforge .uvtt) as the columns of a scene.
 
     Wyrmforge's extra field "wyrmforge" carries what Universal VTT can't: all wall kinds, rooms,
-    switchable lights, darkness indoors/outdoors, weather, hidden objects and its floor with the stairs.
+    switchable lights, darkness indoors/outdoors, weather, hidden objects, objects that throw shadows and its
+    floor with the stairs.
     """
     try:
         res = data["resolution"]
@@ -428,7 +434,12 @@ def _parse_uvtt(data: dict) -> dict:
         x, y = px(l["position"])
         lights.append({"id": l.get("id") or new_id(), "x": x, "y": y, "bright": l.get("bright", 20), "dim": l.get("dim", 20),
                        "color": l.get("color", "#ffb35c"), "intensity": l.get("intensity", 1),
-                       "effect": l.get("effect", "none"), "on": l.get("on", True) is not False, "obj": bool(l.get("obj"))})
+                       "effect": l.get("effect", "none"), "on": l.get("on", True) is not False,
+                       # Wyrmforge 6 and later: the id of the object (caster) the light belongs to.
+                       "obj": l["obj"] if isinstance(l.get("obj"), str) else bool(l.get("obj"))})
+    casters = [{"id": c.get("id") or new_id(), "points": [px(p) for p in c["points"]],
+                "height": c.get("height") if c.get("height") in ("low", "mid", "high") else "mid"}
+               for c in wf.get("casters") or [] if len(c.get("points") or []) >= 3]
     lighting = {}
     if "darkness" in wf:
         lighting = {"darkness": wf.get("darkness", 0), "indoorDarkness": wf.get("indoorDarkness", 0),
@@ -459,7 +470,7 @@ def _parse_uvtt(data: dict) -> dict:
     return {
         "image": image, "width": width, "height": height, "ppg": ppg, "walls": walls, "areas": areas,
         "lights": lights, "lighting": lighting, "weather": weather, "hidden": hidden, "links": links,
-        "map_name": wf.get("name") or "", "floor_id": floor.get("id"), "floor_name": floor.get("name"),
+        "casters": casters, "map_name": wf.get("name") or "", "floor_id": floor.get("id"), "floor_name": floor.get("name"),
         "floor_index": floor.get("index"),
     }
 
@@ -469,13 +480,13 @@ def _insert_scene(conn, sc: dict, name: str, building: str | None = None) -> int
     order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM scenes").fetchone()["n"]
     scene_id = conn.execute(
         "INSERT INTO scenes (name, sort_order, map_w, map_h, grid_size, view_x, view_y, walls, vision_enabled, "
-        "campaign_id, areas, lights, lighting, weather, hidden_objects, links, building, floor_index, floor_name, "
-        "grid_import, grid_locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+        "campaign_id, areas, lights, lighting, weather, hidden_objects, links, casters, building, floor_index, "
+        "floor_name, grid_import, grid_locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         (name, order, sc["width"], sc["height"], sc["ppg"], sc["width"] / 2, sc["height"] / 2, json.dumps(sc["walls"]),
          1 if sc["walls"] else 0, current_campaign(conn), json.dumps(sc["areas"]), json.dumps(sc["lights"]),
          json.dumps(sc["lighting"]), json.dumps(sc["weather"]),
          json.dumps([{k: v for k, v in h.items() if k != "_png"} for h in sc["hidden"]]), json.dumps(sc["links"]),
-         building, sc["floor_index"] if building else None, sc["floor_name"] if building else None,
+         json.dumps(sc["casters"]), building, sc["floor_index"] if building else None, sc["floor_name"] if building else None,
          json.dumps({"size": sc["ppg"], "ox": 0, "oy": 0})),
     ).lastrowid
     dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"
@@ -498,6 +509,19 @@ async def import_uvtt(filename: str, request: Request):
     """New scenes from Universal VTT: one .dd2vtt/.uvtt file (Dungeondraft, Wyrmforge), or Wyrmforge's ZIP
     with one .uvtt per floor, which become the floors of one building with their stairs linked."""
     body = await request.body()
+    # Unpacking, decoding the pictures and writing the scenes in a worker thread: a file is megabytes.
+    result, scenes = await run_in_threadpool(_import_uvtt, filename, body)
+    await live.notify(scenes=True)
+    count = lambda key, pred=lambda x: True: sum(sum(1 for x in sc[key] if pred(x)) for sc in scenes)  # noqa: E731
+    return {
+        **result,
+        "walls": count("walls", lambda w: w["kind"] != "door"),
+        "doors": count("walls", lambda w: w["kind"] == "door"),
+        "areas": count("areas"), "lights": count("lights"), "links": count("links"),
+    }
+
+
+def _import_uvtt(filename: str, body: bytes) -> tuple[dict, list[dict]]:
     stem = filename.rsplit(".", 1)[0].replace("_", " ").replace("-", " ").strip()
     files = []
     if body[:4] == b"PK\x03\x04":
@@ -533,14 +557,7 @@ async def import_uvtt(filename: str, request: Request):
             for link in sc["links"]:
                 link["to_scene"] = by_floor.get(link["to_floor"])
             conn.execute("UPDATE scenes SET links = ? WHERE id = ?", (json.dumps(sc["links"]), sid))
-    await live.notify(scenes=True)
-    count = lambda key, pred=lambda x: True: sum(sum(1 for x in sc[key] if pred(x)) for sc in scenes)  # noqa: E731
-    return {
-        "id": ids[0], "ids": ids, "floors": len(ids),
-        "walls": count("walls", lambda w: w["kind"] != "door"),
-        "doors": count("walls", lambda w: w["kind"] == "door"),
-        "areas": count("areas"), "lights": count("lights"), "links": count("links"),
-    }
+    return {"id": ids[0], "ids": ids, "floors": len(ids)}, scenes
 
 
 # ---------- walls and doors ----------
@@ -1119,15 +1136,14 @@ class TrackerCombatantPatch(BaseModel):
     is_boss: Optional[bool] = None
 
 
+def _combat():
+    from ..combat import main as combat  # late: the tracker part is loaded next to this one
+    return combat
+
+
 # The tracker's remote actions work on its displayed encounter and make its own DM view follow.
-TRACKER_TURN_ACTIONS = {"next": "next-turn", "prev": "prev-turn", "roll-initiative": "roll-monster-initiative"}
-
-
-async def _tracker_call(method: str, path: str, body: dict | None = None) -> dict:
-    try:
-        return await tracker.call(method, path, body)
-    except tracker.TrackerError as err:
-        raise HTTPException(err.status, err.detail)
+TRACKER_TURN_ACTIONS = {"next": "remote_next_turn", "prev": "remote_prev_turn",
+                        "roll-initiative": "remote_roll_monster_initiative"}
 
 
 def _tracker_encounter_id() -> int:
@@ -1141,25 +1157,18 @@ def _tracker_encounter_id() -> int:
 async def tracker_turn(action: str):
     if action not in TRACKER_TURN_ACTIONS:
         raise HTTPException(404, "unknown action")
-    return await _tracker_call("POST", f"/api/remote/{TRACKER_TURN_ACTIONS[action]}")
+    return await tracker.act(getattr(_combat(), TRACKER_TURN_ACTIONS[action]))
 
 
 @app.get("/api/spells")
 async def search_spells(q: str):
-    """Spells from the tracker's library whose name contains q, each with the area read from its text."""
-    try:
-        return await spells.search(q)
-    except tracker.TrackerError as err:
-        raise HTTPException(err.status, err.detail)
+    """Spells from the Kampagnenbuch's library whose name contains q, each with the area read from its text."""
+    return await spells.search(q)
 
 
 @app.get("/api/tracker/encounters")
-async def tracker_encounters():
-    try:
-        campaigns = (await kb.call("GET", "/api/campaigns"))["campaigns"]
-        return await tracker.encounters(campaigns)
-    except tracker.TrackerError as err:
-        raise HTTPException(err.status, err.detail)
+def tracker_encounters():
+    return tracker.encounters()
 
 
 class TrackerEncounterIn(BaseModel):
@@ -1169,24 +1178,24 @@ class TrackerEncounterIn(BaseModel):
 @app.put("/api/tracker/encounter")
 async def tracker_show_encounter(body: TrackerEncounterIn):
     """Switch the tracker's displayed encounter; its DM view follows. Tokens are not touched."""
-    return await _tracker_call("POST", f"/api/remote/show-encounter/{body.encounter_id}")
+    return await tracker.act(_combat().remote_show_encounter, body.encounter_id)
 
 
 @app.post("/api/tracker/reset")
 async def tracker_reset():
-    return await _tracker_call("POST", f"/api/encounters/{_tracker_encounter_id()}/reset")
+    return await tracker.act(_combat().reset_encounter, _tracker_encounter_id())
 
 
 @app.post("/api/tracker/start")
 async def tracker_start():
     """Start the shown encounter: monsters at full HP without conditions, the first in the order begins."""
-    return await _tracker_call("POST", f"/api/encounters/{_tracker_encounter_id()}/start")
+    return await tracker.act(_combat().start_encounter, _tracker_encounter_id())
 
 
 @app.get("/api/tracker/combatants/{combatant_id}")
 async def tracker_combatant(combatant_id: int):
     """One combatant of the shown encounter with its stat block, for the stats window."""
-    enc = await _tracker_call("GET", f"/api/encounters/{_tracker_encounter_id()}")
+    enc = tracker.encounter(_tracker_encounter_id())
     c = next((c for c in enc["combatants"] if c["id"] == combatant_id), None)
     if c is None:
         raise HTTPException(404, "combatant not found")
@@ -1196,27 +1205,24 @@ async def tracker_combatant(combatant_id: int):
 
 async def _combatant_spells(c: dict) -> list[dict]:
     """The spells in the monster's spell lists with their library entries, for hovering in the stats window.
-    A monster from the bestiary brings its English original along (translated stat blocks have German names).
-    Without the Kampagnenbuch's library the window just shows no hints."""
+    A monster from the bestiary brings its English original along (translated stat blocks have German names)."""
     if c.get("kind") != "monster" or not c.get("stat_block"):
         return []
-    try:
-        library = await spells.library()
-        stat_block_en = None
-        if c.get("source") == "custom" and c.get("ref_id"):
-            try:
-                stat_block_en = (await kb.call("GET", f"/api/monsters/custom/{c['ref_id']}")).get("stat_block_en")
-            except tracker.TrackerError:
-                pass
-        return monster_spells.find(c["stat_block"], stat_block_en, library)
-    except tracker.TrackerError:
-        return []
+    library = await spells.library()
+    stat_block_en = None
+    if c.get("source") == "custom" and c.get("ref_id"):
+        try:
+            stat_block_en = kb.custom_monster(c["ref_id"]).get("stat_block_en")
+        except HTTPException:  # deleted from the bestiary since
+            pass
+    return monster_spells.find(c["stat_block"], stat_block_en, library)
 
 
 @app.patch("/api/tracker/combatants/{combatant_id}")
 async def tracker_patch_combatant(combatant_id: int, body: TrackerCombatantPatch):
-    fields = body.model_dump(exclude_none=True)
-    return await _tracker_call("PATCH", f"/api/encounters/{_tracker_encounter_id()}/combatants/{combatant_id}", fields)
+    combat = _combat()
+    fields = combat.CombatantPatch(**body.model_dump(exclude_none=True))
+    return await tracker.act(combat.patch_combatant, _tracker_encounter_id(), combatant_id, fields)
 
 
 # ---------- remote control (Elgato Stream Deck webhooks) ----------
@@ -1417,7 +1423,7 @@ def download_backup(request: Request):
 
 
 @app.post("/api/backup/restore")
-async def restore_backup():
+def restore_backup():
     raise HTTPException(409, _t("Szenen und Karten sind jetzt Teil des Kampagnenbuchs: Sicherungen dort einspielen (⚙ Einrichtung im Kampagnenbuch)."))
 
 

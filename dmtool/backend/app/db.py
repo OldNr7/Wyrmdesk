@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import internal
 from .i18n import t as _t
 
 DB_PATH = Path(os.environ.get("DB_PATH", "/data/dmtool.db"))
@@ -39,6 +40,10 @@ MIGRATIONS: dict[str, list[tuple[str, str]]] = {
 def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with get_conn() as conn:
+        # Write-ahead log: reading (beamer, player pages, tracker polls) no longer waits for a write in
+        # progress and the other way round. Stays set in the file; backups use SQLite's backup API, which
+        # takes what is still in the log too.
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA_PATH.read_text())
         for table, columns in MIGRATIONS.items():
             existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -73,13 +78,17 @@ def add_intro_chapter(conn, campaign_id: int) -> None:
 
 
 @contextmanager
-def get_conn():
+def get_conn(report: bool = True):
+    """A connection, committed at the end. One that wrote something tells the open pages (changes.py)
+    unless report is off (the battlemap, which has WebSockets of its own)."""
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
         conn.commit()
+        if report and conn.total_changes:
+            internal.data_changed()
     finally:
         conn.close()
 

@@ -9,8 +9,9 @@ einem eigenen. Voraussetzung: Docker (z. B. Docker Desktop) läuft.
 | Combat Tracker | http://localhost:8440/tracker/ | http://localhost:8441/anzeige/tracker/ |
 | Battlemap | http://localhost:8440/map/ | http://localhost:8441/beamer/ (Beamer) |
 
-Die alten Adressen funktionieren übergangsweise weiter (Lesezeichen, Stream-Deck-Webhooks): Tracker
-:8420 und :8421, Battlemap :8430; :8431 leitet auf :8441/beamer/ weiter. Alles liegt in
+Die alten Adressen (:8420, :8421, :8430, :8431) gibt es nicht mehr. Lesezeichen und Stream-Deck-Webhooks
+zeigen auf :8440 bzw. :8441; die aktuellen Webhook-Adressen nennen der Reiter „Anzeige“ im Tracker und
+„⚙ Einrichtung“ in der Battlemap. Alles liegt in
 **einer** Datenbank (`/data/dmtool.db`) mit **einem** Backup (⚙ Einrichtung im Kampagnenbuch); die
 „Sicherung“-Knöpfe in Tracker und Battlemap führen dorthin. Die alten Datenbanken in `/data/combat`
 und `/data/battlemap` wurden beim ersten Start einmal übernommen und bleiben unverändert liegen.
@@ -30,8 +31,8 @@ Monsterbild im Kampagnenbuch, ziehen die Kämpfer in allen Encountern nach.
 ## Charakterblätter für Spieler
 
 Unter http://localhost:8441/spieler/ wählen Spieler ihren Charakter aus einer Liste und sehen und
-bearbeiten das volle Charakterblatt. „⚔ Kampfreihenfolge“ blendet die Anzeige von :8421 darüber ein.
-Die alte Adresse :8421/spieler/ leitet dorthin weiter. Die Liste zeigt die Charaktere der Kampagne, die
+bearbeiten das volle Charakterblatt. „⚔ Kampfreihenfolge“ blendet die Anzeige des Trackers
+(:8441/anzeige/tracker/) darüber ein. Die Liste zeigt die Charaktere der Kampagne, die
 zuletzt im Tracker oder im Kampagnenbuch geöffnet wurde.
 Vom Handy aus statt `localhost` die IP-Adresse des Laptops verwenden (am einfachsten: „📱 Spieler“ oben im
 Kampagnenbuch zeigt die Adresse als QR-Code); die Adresse steht im Tracker
@@ -167,7 +168,7 @@ per Klick ins Bild oder F11 randloses Vollbild, Esc beendet es). Die Spieleransi
 Die Adresse muss niemand heraussuchen: „📱 Spieler“ oben im Kampagnenbuch zeigt sie als QR-Code zum Scannen (auf Wunsch auch auf dem Beamer, per Stream Deck ein- und ausblendbar).
 Die App nutzt dieselben Ports wie der Docker-Stack (8440 Spielleiter, 8441 Beamer/Spieler), beide
 zugleich laufen also nicht; die App meldet das beim Start. Den Spielleiter-Teil (8440) erreicht nur
-der eigene Rechner, die alten Adressen (8420, 8421, 8430, 8431) gibt es in der App nicht.
+der eigene Rechner.
 
 Die Daten liegen dabei nicht in einem Docker-Volume, sondern unter `~/.local/share/Wyrmdesk/`
 (Linux) bzw. `%LOCALAPPDATA%\Wyrmdesk\` (Windows). Build-Anleitung: `dmtool/desktop/README.md`.

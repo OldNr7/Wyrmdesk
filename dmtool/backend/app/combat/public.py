@@ -5,7 +5,8 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .. import i18n
-from . import kb
+from ..common import file_in
+from ..db import UPLOAD_DIR
 from .db import AVATAR_DIR, get_conn
 from .display import display_payload
 
@@ -30,9 +31,9 @@ def get_display_state():
 
 
 @app.get("/kb/uploads/{name}", include_in_schema=False)
-async def kb_picture(name: str, request: Request):
+def kb_picture(name: str):
     # Portraits of characters and bestiary monsters, kept by the Kampagnenbuch.
-    return await kb.proxy(f"uploads/{name}", request)
+    return file_in(UPLOAD_DIR, name)
 
 
 @app.get("/spieler", include_in_schema=False)

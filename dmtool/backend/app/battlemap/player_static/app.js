@@ -289,6 +289,7 @@ function drawLight(c, scene, scale) {
   lighting.draw(c, {
     width: scene.map_w, height: scene.map_h, walls: l.walls, lights: l.lights, feetPx: scene.grid_size / 5,
     darkness: l.darkness, indoorDarkness: l.indoorDarkness, tint: l.tint, areas: l.areas, viewers: l.viewers,
+      casters: l.casters, castersKey: l.castersKey,
     time: performance.now() / 1000, blurPx: scene.grid_size * 0.08 * scale,
   });
 }

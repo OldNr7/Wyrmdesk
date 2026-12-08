@@ -5,10 +5,9 @@ characters and the library); merge.py copied its encounters and combatants over 
 live in the shared app_settings table under "tracker.<key>".
 """
 import sqlite3
-from contextlib import contextmanager
 from pathlib import Path
 
-from ..db import DB_PATH
+from ..db import DB_PATH, get_conn as _get_conn
 
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 SETTING_PREFIX = "tracker."
@@ -78,16 +77,9 @@ def set_setting(conn, key: str, value: str | None) -> None:
     )
 
 
-@contextmanager
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    try:
-        yield conn
-        conn.commit()
-    finally:
-        conn.close()
+    """The Kampagnenbuch's connection (db.py): the same database, changes reported the same way."""
+    return _get_conn()
 
 
 def row_to_dict(row: sqlite3.Row) -> dict:

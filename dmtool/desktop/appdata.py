@@ -25,11 +25,10 @@ def configure_env(dir: Path) -> None:
     os.environ.setdefault("MAP_DB_PATH", str(dir / "battlemap" / "battlemap.db"))
     # The ports the pages link to (8440 Spielleiter, 8441 Beamer/Spieler, as published by compose.yaml),
     # listened on directly. The Spielleiter part has no password, so only this computer reaches it;
-    # Beamer and Spieler stay reachable on the LAN. The old addresses (8420 …) don't exist here.
+    # Beamer and Spieler stay reachable on the LAN.
     os.environ.setdefault("GM_HOST", "127.0.0.1")
     os.environ.setdefault("GM_PORT", str(GM_PORT))
     os.environ.setdefault("PUBLIC_LISTEN_PORT", str(PUBLIC_PORT))
-    os.environ.setdefault("OLD_PORTS", "0")
 
 
 GM_PORT = 8440

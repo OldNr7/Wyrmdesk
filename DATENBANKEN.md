@@ -84,12 +84,17 @@ Datenbank:
 - **Benachrichtigung:** Ändert sich ein Charakter, setzt das Kampagnenbuch `tracker.roster_rev`; die
   Spielleiteransicht des Trackers lädt dann neu. Jede Änderung in einem Kampf weckt über
   `internal.changed()` den Beobachter der Battlemap, der Beamer folgt sofort.
-- **APIs bleiben:** Die Teile rufen einander noch über ihre HTTP-APIs auf (Battlemap → Tracker für
-  Zug/TP/Zustände, Tracker → Kampagnenbuch für Monster und Bilder), aber im Prozess über
-  `internal.py` statt übers Netz.
+- **Live-Updates:** Schreibt eine Verbindung aus `get_conn()` etwas, meldet `changes.py` das über den
+  WebSocket `/ws/changes` (beide Ports) an Tracker, Kampfanzeige und Spielerseiten; die laden dann neu.
+  Ohne Meldung fragen sie nur alle 30 s nach. Die Verbindungen der Battlemap melden nichts (eigene
+  WebSockets), wecken aber wie alle Schreibzugriffe deren Beobachter.
+- **Direkte Aufrufe:** Die Teile rufen einander als Funktionen auf, ohne HTTP dazwischen: Kampagnenbuch →
+  Tracker über `tracker.py`, Tracker → Kampagnenbuch über `combat/kb.py` (Bestiarium, Open5e), Battlemap →
+  Tracker über `battlemap/tracker.py` (`act()` für Zug/TP/Zustände, danach folgen Tracker-Ansicht, Karte
+  und Beamer), Battlemap → Kampagnenbuch über `battlemap/kb.py` (Zauber, Bestiarium). Die Seiten des
+  Trackers erreichen das Kampagnenbuch unter `/tracker/kb/…`: `run.py` hängt es dort ein.
 - **Adressen:** Spielleiter `:8440` (`/tracker/`, `/map/`), Beamer `:8441` (`/anzeige/tracker/`,
-  `/beamer/`, Handouts an der Wurzel). Die alten Ports 8420/8421/8430 bedient derselbe Prozess
-  übergangsweise, 8431 leitet auf `/beamer/` weiter.
+  `/beamer/`, Handouts an der Wurzel). Die alten Ports 8420/8421/8430/8431 gibt es nicht mehr.
 
 ### Charaktererstellung: bewusst ohne Live-Verbindung
 
@@ -123,5 +128,5 @@ als „nicht in der Bibliothek“; die Importmeldung nennt diese Namen.
 
 Bilder/Karten liegen nicht in SQLite, sondern als Dateien neben der DB (`uploads/` beim Kampagnenbuch,
 `avatars/` beim Tracker, `maps/`+`tokens/` bei Battlemap), referenziert über Pfadspalten
-(`avatar_path`, `image`, `map_file`, …). Greift ein Tool auf ein Bild eines anderen Tools zu, geschieht
-das über eine Proxy-Route (`/kb/…`, `/tracker/…`) und nicht über einen direkten Dateizugriff.
+(`avatar_path`, `image`, `map_file`, …). Zeigt ein Teil ein Bild eines anderen, liefert eine Route unter
+`/kb/…` bzw. `/tracker/…` die Datei direkt aus dessen Ordner (`common.file_in`).

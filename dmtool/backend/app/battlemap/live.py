@@ -33,7 +33,7 @@ def scene_detail(conn, scene_id: int) -> dict | None:
     scene["vision_polys"] = json.loads(scene["vision_polys"])
     scene["templates"] = json.loads(scene["templates"])
     scene["notes"] = json.loads(scene.get("notes") or "[]")
-    for key, empty in (("lights", "[]"), ("lighting", "{}"), ("weather", "{}"), ("hidden_objects", "[]"), ("links", "[]")):
+    for key, empty in (("lights", "[]"), ("lighting", "{}"), ("weather", "{}"), ("hidden_objects", "[]"), ("links", "[]"), ("casters", "[]")):
         scene[key] = json.loads(scene.get(key) or empty)
     scene["grid_import"] = json.loads(scene["grid_import"]) if scene.get("grid_import") else None
     scene["map_url"] = f"/maps/{scene['map_file']}" if scene["map_file"] else None
@@ -110,6 +110,8 @@ def light_payload(conn, scene: dict) -> dict | None:
                   for a in scene["areas"] if "outdoor" in a],
         "darkness": lighting.get("darkness", 0), "indoorDarkness": lighting.get("indoorDarkness", 0),
         "tint": lighting.get("tint", "#141a2e"), "viewers": viewers,
+        # Objects that throw shadows; they never change after the import, so the scene is their key.
+        "casters": scene["casters"], "castersKey": str(scene["id"]),
     }
 
 

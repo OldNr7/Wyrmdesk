@@ -75,10 +75,10 @@ def player_get_character(char_id: int):
 
 
 @app.put("/api/player/characters/{char_id}")
-async def player_save_character(char_id: int, body: CharacterFields):
+def player_save_character(char_id: int, body: CharacterFields):
     with get_conn() as conn:
         char = save_character(conn, char_id, body)
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
@@ -89,16 +89,16 @@ async def player_upload_avatar(char_id: int, filename: str, request: Request):
     with get_conn() as conn:
         get_character(conn, char_id)
         char = library.set_character_avatar(conn, char_id, library.save_image(data, filename))
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
 @app.delete("/api/player/characters/{char_id}/avatar")
-async def player_delete_avatar(char_id: int):
+def player_delete_avatar(char_id: int):
     with get_conn() as conn:
         get_character(conn, char_id)
         char = library.set_character_avatar(conn, char_id, None)
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
@@ -109,7 +109,7 @@ class HpChange(BaseModel):
 
 
 @app.post("/api/player/characters/{char_id}/hp")
-async def player_change_hp(char_id: int, body: HpChange):
+def player_change_hp(char_id: int, body: HpChange):
     with get_conn() as conn:
         c = get_character(conn, char_id)
         hp = c["current_hp"] if c["current_hp"] is not None else c["max_hp"]
@@ -124,7 +124,7 @@ async def player_change_hp(char_id: int, body: HpChange):
             temp = max(0, body.temp_hp)
         set_character_hp(conn, char_id, hp, temp)
         char = get_character(conn, char_id)
-    await tracker.sync_character(char)
+    tracker.sync_character(char)
     return char
 
 
@@ -143,7 +143,7 @@ LIVE_SHEET_KEYS = {"equipped", "spell_list", "ac_adjust", "mage_armor", "coins"}
 
 
 @app.put("/api/player/characters/{char_id}/play-state")
-async def player_set_play_state(char_id: int, body: PlayState):
+def player_set_play_state(char_id: int, body: PlayState):
     """Used spell slots, Ki, hit dice, ammunition and inventory, changed during play without the editor.
     Equipping an item or preparing a spell also changes the sheet (and the AC), which the tracker follows."""
     with get_conn() as conn:
@@ -158,12 +158,12 @@ async def player_set_play_state(char_id: int, body: PlayState):
                          (json.dumps(stat_block), body.ac, new_version(), char_id))
         char = get_character(conn, char_id)
     if sheet or body.ac is not None:
-        await tracker.sync_character(char)
+        tracker.sync_character(char)
     return char
 
 
 @app.post("/api/player/characters/{char_id}/rest")
-async def player_rest(char_id: int, kind: str, ration: int = 0):
+def player_rest(char_id: int, kind: str, ration: int = 0):
     """Short rest: pact magic slots and short-rest resources (Ki) come back.
     Long rest: everything, plus all HP and spell slots; temporary HP end.
     ration=1 also eats one day ration (the sheet asks the player first)."""
@@ -187,7 +187,7 @@ async def player_rest(char_id: int, kind: str, ration: int = 0):
         set_play_state(conn, char_id, state)
         char = get_character(conn, char_id)
     if kind == "long":
-        await tracker.sync_character(char)
+        tracker.sync_character(char)
     return char
 
 

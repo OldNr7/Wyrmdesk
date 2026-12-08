@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
 from . import (backup, book_import, campaign_file, char_import, char_options, content_translate, ddb_import, internal, library, live,
                merge, templates, tracker, translate)
@@ -169,13 +170,6 @@ class EncounterDisplayIn(BaseModel):
 
 # ---------- helpers ----------
 
-async def _tracker(method: str, path: str, body: dict | None = None, params: dict | None = None):
-    try:
-        return await tracker.call(method, path, body, params)
-    except tracker.TrackerError as e:
-        raise HTTPException(e.status, e.detail)
-
-
 def _json_cols(d: dict, *cols: str) -> dict:
     for col in cols:
         if col in d and isinstance(d[col], str):
@@ -282,7 +276,8 @@ def _save_upload(data: bytes, ext: str, allowed: set[str] = IMAGE_EXTS) -> str:
 def get_app_settings():
     with get_conn() as conn:
         settings = get_settings(conn)
-    return {**settings, "tracker_configured": bool(tracker.TRACKER_URL),
+    # tracker_configured: the tracker runs in this process now, always there (the page still asks).
+    return {**settings, "tracker_configured": True,
             "deepl_configured": bool(translate._api_key()), "version": VERSION}
 
 
@@ -307,15 +302,11 @@ async def patch_settings(body: SettingsPatch):
 # The Kampagnenbuch keeps the campaign list; the tracker and the battlemap read it from here.
 
 @app.get("/api/campaigns")
-async def list_campaigns():
+def list_campaigns():
     with get_conn() as conn:
         rows = conn.execute("SELECT * FROM campaigns ORDER BY id").fetchall()
-    try:
-        await tracker.call("GET", "/api/display/encounter")
-        tracker_ok = True
-    except tracker.TrackerError:
-        tracker_ok = False
-    return {"tracker_ok": tracker_ok, "campaigns": [_campaign(r) for r in rows]}
+    # tracker_ok: as tracker_configured in /api/settings, always so with the tracker in this process.
+    return {"tracker_ok": True, "campaigns": [_campaign(r) for r in rows]}
 
 
 @app.post("/api/campaigns")
@@ -344,15 +335,19 @@ def patch_campaign(campaign_id: int, body: CampaignPatch):
 
 
 @app.delete("/api/campaigns/{campaign_id}")
-async def delete_campaign(campaign_id: int):
+def delete_campaign(campaign_id: int):
     """The campaign with everything in it, here and its encounters in the tracker."""
     with get_conn() as conn:
         if conn.execute("SELECT COUNT(*) AS n FROM campaigns").fetchone()["n"] <= 1:
             raise HTTPException(400, _t("Die letzte Kampagne kann nicht gelöscht werden."))
+        # Encounters first, in the same transaction: they point to the campaign (foreign key), and their
+        # combatants go with them (ON DELETE CASCADE). Asking the tracker afterwards, as when it was a
+        # service of its own, failed with a constraint error for any campaign that had a fight.
+        conn.execute("DELETE FROM encounters WHERE campaign_id = ?", (campaign_id,))
         for table in ("characters", "events", "sessions", "entries", "documents"):
             conn.execute(f"DELETE FROM {table} WHERE campaign_id = ?", (campaign_id,))
         conn.execute("DELETE FROM campaigns WHERE id = ?", (campaign_id,))
-    await tracker.push(f"/api/campaigns/{campaign_id}/delete-encounters", {})
+    internal.changed()
     return {"ok": True}
 
 
@@ -445,7 +440,7 @@ async def patch_entry(entry_id: int, body: EntryPatch):
             char = character_row(char_row) if char_row else None
         entry = _entry(conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone())
     if char is not None:
-        await tracker.sync_character(char)
+        tracker.sync_character(char)
     if row["type"] == "quest":
         await _refresh_board(row["campaign_id"])
     return entry
@@ -798,15 +793,14 @@ async def remote_display_clear():
 # ---------- tracker: encounters ----------
 
 @app.get("/api/tracker/encounters")
-async def tracker_encounters(campaign_id: int):
-    encounters = await _tracker("GET", "/api/encounters", params={"campaign_id": campaign_id})
-    shown = await _tracker("GET", "/api/display/encounter")
-    return {"encounters": encounters, "display_encounter_id": shown.get("encounter_id")}
+def tracker_encounters(campaign_id: int):
+    return {"encounters": tracker.encounters(campaign_id), "display_encounter_id": tracker.display_encounter_id()}
 
 
 @app.put("/api/tracker/display")
-async def tracker_display(body: EncounterDisplayIn):
-    return await _tracker("PUT", "/api/display/encounter", {"encounter_id": body.encounter_id})
+def tracker_display(body: EncounterDisplayIn):
+    tracker.show_encounter(body.encounter_id)
+    return {"encounter_id": body.encounter_id}
 
 
 # ---------- content export (für die Charaktererstellung auf dem Server) ----------
@@ -853,18 +847,22 @@ async def import_characters(campaign_id: int, request: Request):
         body = body.get("characters")
     if not isinstance(body, list):
         raise HTTPException(400, _t("Erwartet wird die Liste der Charaktere aus der Charaktererstellung."))
-    with get_conn() as conn:
-        if conn.execute("SELECT 1 FROM campaigns WHERE id = ?", (campaign_id,)).fetchone() is None:
-            raise HTTPException(404, _t("Kampagne nicht gefunden."))
-        result = char_import.import_characters(
-            conn, campaign_id, body, library.create_character_row, on_conflict,
-            lambda conn, char_id, data, filename, trusted: library.set_character_avatar(
-                conn, char_id, library.save_image(data, filename, allow_svg=trusted)))
-        changed = [get_character(conn, i) for i in result.pop("replaced_ids")]
-    # Combatants of a replaced sheet follow it.
-    for char in changed:
-        await tracker.sync_character(char)
-    return result
+
+    def store() -> dict:  # a whole group with portraits: in a worker thread
+        with get_conn() as conn:
+            if conn.execute("SELECT 1 FROM campaigns WHERE id = ?", (campaign_id,)).fetchone() is None:
+                raise HTTPException(404, _t("Kampagne nicht gefunden."))
+            result = char_import.import_characters(
+                conn, campaign_id, body, library.create_character_row, on_conflict,
+                lambda conn, char_id, data, filename, trusted: library.set_character_avatar(
+                    conn, char_id, library.save_image(data, filename, allow_svg=trusted)))
+            changed = [get_character(conn, i) for i in result.pop("replaced_ids")]
+        # Combatants of a replaced sheet follow it.
+        for char in changed:
+            tracker.sync_character(char)
+        return result
+
+    return await run_in_threadpool(store)
 
 
 # The DM's sheet is played like the players' (HP, spell slots, rests, inventory): the same code as
@@ -898,11 +896,15 @@ async def restore_backup(request: Request):
                                       force=request.query_params.get("force") == "1")
     # An older backup may lack columns added since, or (from before phase 2) the fights and maps:
     # those come from the old databases again, as on the first start.
-    init_db()
-    combat_db.init_db()
-    map_db.init_db()
-    result["merged"] = merge.run(list(map_db.DEFAULT_SETTINGS))
-    await tracker.prune_roster()
+    def upgrade():
+        init_db()
+        combat_db.init_db()
+        map_db.init_db()
+        merged = merge.run(list(map_db.DEFAULT_SETTINGS))
+        tracker.prune_roster()
+        return merged
+
+    result["merged"] = await run_in_threadpool(upgrade)
     await live.notify()
     return result
 

@@ -108,8 +108,12 @@ def instantiate(conn, data: dict, name: str, with_characters: bool, reset: bool)
     for e in data["entries"]:
         if e["type"] == "pc" and not with_characters:
             continue
-        entry_ids[e["id"]] = _insert(conn, "entries", {**e, "campaign_id": cid, "parent_id": None,
-                                                         "known": 0 if reset else e["known"]}, cols)
+        # Reset: the quests' focus, the DM's notes from the table (quests.py) and the hints given in a
+        # riddle (riddles.py) are play, too.
+        played = {"known": 0, "focus": 0, "dm_log": "[]", "play": "{}"} if reset else {}
+        if reset and e["type"] == "riddle":
+            played["status"] = "offen"  # a riddle solved in the old campaign is to be solved anew
+        entry_ids[e["id"]] = _insert(conn, "entries", {**e, "campaign_id": cid, "parent_id": None, **played}, cols)
     for e in data["entries"]:
         if e["id"] in entry_ids and e.get("parent_id") in entry_ids:
             conn.execute("UPDATE entries SET parent_id = ? WHERE id = ?", (entry_ids[e["parent_id"]], entry_ids[e["id"]]))
@@ -117,7 +121,11 @@ def instantiate(conn, data: dict, name: str, with_characters: bool, reset: bool)
     char_ids: dict[int, int] = {}
     if with_characters:
         for ch in data["characters"]:
-            row = {**ch, "campaign_id": cid, "entry_id": entry_ids.get(ch.get("entry_id"))}
+            # A fresh sync_uid: this is a new character, even when the template's was linked to one in
+            # the Charaktererstellung (two campaigns from one template must not share an identity there).
+            row = {**ch, "campaign_id": cid, "entry_id": entry_ids.get(ch.get("entry_id")), "sync_uid": str(uuid4()),
+                   "sync_rev": 0, "sync_base": None, "synced_at": None, "sync_conflict": None, "sync_restore": None,
+                   "sync_pictures": 0, "sync_off": 0, "sync_missing": 0}
             if reset:
                 row.update(current_hp=None, temp_hp=0, play_state=None, state_updated_at=None)
             char_ids[ch["id"]] = _insert(conn, "characters", row, cols)

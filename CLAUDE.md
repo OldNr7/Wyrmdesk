@@ -11,7 +11,7 @@ dessen Container.
 | `dmtool/backend/app/combat` | Combat Tracker | Encounter/Initiative-Reihenfolge, unter `/tracker/` |
 | `dmtool/backend/app/battlemap` | Battlemap | Karten, Tokens, Nebel/Sicht, unter `/map/`, Beamer `/beamer/` |
 | `dmtool/desktop` | Native App (Windows/Linux) | Dünner `pywebview`/PyInstaller-Wrapper um `dmtool/backend/app`, unverändert; kein eigener Code-Pfad, berührt den Docker-Build nicht |
-| `charcreator` | Charaktererstellung | Eigenständig, öffentlich erreichbar, Austausch nur per JSON-Export/Import (Datei oder Teilen-Link); mit `OPEN_MODE=1` für alle offen (`open_mode.py`) |
+| `charcreator` | Charaktererstellung | Eigenständig, öffentlich erreichbar, Austausch per JSON-Export/Import (Datei oder Teilen-Link) oder laufendem Abgleich, den immer das Kampagnenbuch anstösst (`char_sync_flow.py`, dort `sync.py`); mit `OPEN_MODE=1` für alle offen (`open_mode.py`) |
 
 Die drei Teile des Kampagnenbuchs teilen sich eine Datenbank (`dmtool.db`); ein Kämpfer der Gruppe liest
 den Charakter direkt (View `combatant_view`, s. `DATENBANKEN.md`).
@@ -47,7 +47,7 @@ Betrieb (URLs, Start/Stop, Backups, lokale vs. Server-Instanz): [LIESMICH.md](LI
   direkt (`combatant_view`). Nach einer Änderung an einem Kampf `internal.changed()` aufrufen, damit Karte
   und Beamer folgen. Was Tabellen mehrerer Teile ändert (z. B. Kampagne samt Encountern löschen), gehört
   in **eine** Transaktion.
-  `charcreator` hat keine Live-Verbindung, nur manuellen JSON-Export/Import (Datei oder Teilen-Link, den der Browser des Kampagnenbuchs abruft, nie dessen Server).
+  `charcreator` ruft das Kampagnenbuch nie auf: JSON-Export/Import (Datei oder Teilen-Link, den der Browser des Kampagnenbuchs abruft), und den Charakter-Abgleich stösst der Server des Kampagnenbuchs an (`sync_client.py`).
 - Datenbankzugriff blockiert: Routen, die nur lesen/schreiben, sind normales `def` (laufen in einem
   Worker-Thread). In `async def`-Routen (Upload streamen, `await live.notify()`) den schweren Teil mit
   `await run_in_threadpool(...)` auslagern, damit Beamer und Spielerseiten weiterlaufen.
@@ -73,6 +73,20 @@ Betrieb (URLs, Start/Stop, Backups, lokale vs. Server-Instanz): [LIESMICH.md](LI
 - `battlemap/shared_static/light.js` und `weather.js` (Licht und Wetter auf dem Beamer) sind Kopien aus dem
   Battlemap-Editor Wyrmforge (eigenes Repo, `backend/app/static/`). Geändert wird dort, dann hierher kopiert,
   damit Editor und Spieltisch gleich aussehen.
+- Einträge der Bibliothek (Monster, Items, Zauber, Klassen …) werden überall mit derselben Maske angelegt und
+  bearbeitet: `dmtool/backend/app/static/entryform.js` (`entryFormNode(kind, entry, …)`), auch für importierte
+  Kandidaten. Unveränderte Einträge müssen unverändert wieder herauskommen; Felder, die die Maske nicht zeigt, bleiben.
+- Importiert wird die Bibliothek nur über das Importfenster (`static/importer.js`, Server `library_import.py`): Jede Quelle
+  liefert Kandidaten `{kind, body, source, origin, is_2024, verified}`, Vorschau, Ersetzen/Kopie und Rückgängig sind
+  für alle gleich. Eine neue Quelle bekommt also keinen eigenen Weg in die Tabellen. Der Herkunftstext in `notes`
+  („Importiert von …“) wird deutsch gespeichert und mit `originText()` (`monstersheet.js`) angezeigt.
+- Bibliotheksdatei (`library_file.py`, Fenster `static/exporter.js`): Export und Import müssen verlustfrei bleiben
+  (`tests/test_library_file.py`). Eine neue Spalte in `custom_*`/`char_options` gehört dort in `FIELDS`/`OPTION_FIELDS`.
+  Die Datei kann von Fremden kommen: Texte daraus nur maskiert ausgeben.
+- Dokumentimport (.docx, .odt, .txt, .md, Text): `document_text.py` macht daraus Markdown-Zeilen, `document_import.py` erkennt
+  Bereiche und Einträge, `document_values.py` rechnet Werte um, `monster_import.py` liest Werteblöcke, die Begriffe
+  (DE/EN) stehen in `rule_terms.py`. Kommt in der Maske ein Feld dazu oder heisst es anders, gehört es in `LABELS` und
+  in die Beispiele `import_examples/*.md` (`tests/test_document_import.py` prüft beides).
 - UI-Texte: Deutsch steht im Code und ist selbst der Schlüssel, `t("Gespeichert.")` bzw.
   `t("Stufe {n} erreicht.", { n })`, gezählte Wörter mit `tn(n, "{n} Fertigkeit", "{n} Fertigkeiten")`
   (`shared_static/i18n.js`, Python `i18n.py`). Statisches HTML braucht kein Markup. Englisch in
@@ -123,6 +137,8 @@ Pfad). Was dort anders ist und bei Umbauten beachtet werden muss:
 - Neue Python-Abhängigkeiten in `backend/requirements.txt` müssen PyInstaller-tauglich sein; die
   `.exe` bekommt Updates nur durch neuen Build (DB-Migrationen laufen wie gewohnt beim Start).
 
+- **Änderungen an `launcher.py` unter Linux** mit dem fertigen `.deb` prüfen, auf einem System mit neuem WebKitGTK und
+  installiertem GTK 4 (`gir1.2-gtk-4.0`): `Gtk` nie vor `webview.platforms.gtk` importieren, sonst startet die App nicht.
 - **Pakete bauen:** Linux (`.deb`, AppImage) per `sh dmtool/desktop/build-linux-packages.sh` (Docker);
   Windows-Installer nur auf Windows: **an einem Windows-Rechner zuerst `dmtool/desktop/WINDOWS.md`
   lesen** und dort den Abschnitt „Stand“ nachführen.
@@ -132,8 +148,9 @@ Pfad). Was dort anders ist und bei Umbauten beachtet werden muss:
 `dmtool/backend/tests` prüft die Kernpfade über die HTTP-APIs, so wie `run.py` die Teile zusammensetzt
 (Spielleiter-App und öffentliche App, jede Testfunktion auf einer leeren Datenbank im Temp-Ordner):
 Start/Schema, Kampagnen, Charakterblatt mit Versionsprüfung, Spielzustand, Import aus der
-Charaktererstellung, Tracker (Züge, TP, ein Charakter in mehreren Kämpfen), Battlemap-Anbindung,
-Sicherung/Wiederherstellung. Einmal einrichten, dann vor jedem Commit laufen lassen:
+Charaktererstellung, Charakter-Abgleich mit ihr (`test_char_sync_flow.py`, ihre echte App im selben
+Prozess - andere Tests brauchen das nicht), Tracker (Züge, TP, ein Charakter in mehreren Kämpfen),
+Battlemap-Anbindung, Sicherung/Wiederherstellung. Einmal einrichten, dann vor jedem Commit laufen lassen:
 
 ```
 cd dmtool/backend
@@ -143,8 +160,11 @@ python -m venv .venv
 ```
 
 Ein gefundener Fehler bekommt zuerst einen Test, der ihn zeigt. Hilfen in `tests/conftest.py`
-(`client`, `public`, `campaign`, `make_character`, `make_monster`). Die Charaktererstellung hat noch keine
-Tests.
+(`client`, `public`, `campaign`, `make_character`, `make_monster`).
+
+`charcreator/backend/tests` prüft dieselbe App über ihre eigene HTTP-API, nach demselben Muster (leere
+Datenbank pro Test, `python -m pytest` im eigenen `charcreator/backend`). Hilfen in `tests/conftest.py`
+(`client`, `campaign`, `make_character`, `ADMIN_AUTH`). Noch schmal (Charakter-Abgleich).
 
 ## Lokal starten
 
@@ -163,3 +183,11 @@ Das Repo ist öffentlich. In eingecheckte Dateien kommen **keine persönlichen D
 E-Mail-Adressen, eigenen Server, IP-Adressen, Hostnamen oder Pfade aus dem eigenen Benutzerordner,
 auch nicht als Beispiel (dafür `example.org`, `localhost`). Vor jeder Veröffentlichung den Ablauf in
 `privat/SERVER.md` befolgen (falls vorhanden), inklusive der Prüfung dort.
+
+## Geräteübergreifender Kontext (claude-kontext)
+
+Das Repo `~/projects/claude-kontext` (Gitea) enthält Notizen, die zwischen allen Claude-Sessions und Geräten geteilt werden. Bei Arbeit an diesem Projekt gilt:
+
+- Zu Beginn dort `git pull` ausführen, `CLAUDE.md` im Wurzelverzeichnis lesen und danach `projekte/wyrmdesk/CLAUDE.md` und `projekte/wyrmdesk/STATUS.md` (falls vorhanden; sonst anlegen nach `vorlagen/projekt-vorlage.md`).
+- Am Ende Stand in `STATUS.md` und Entscheidungen in `entscheidungen.md` nachführen, dann committen und pushen.
+- Keine Zugangsdaten und keine Binärdateien in `claude-kontext` ablegen.

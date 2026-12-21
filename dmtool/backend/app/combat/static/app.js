@@ -184,7 +184,7 @@ async function loadEncounters() {
   for (const e of state.encounters) {
     const opt = document.createElement("option");
     opt.value = e.id;
-    opt.textContent = `${e.name} (Runde ${e.round})`;
+    opt.textContent = `${e.name} (${t("Runde {n}", { n: e.round })})`;
     sel.appendChild(opt);
   }
   if (state.currentEncounterId) {
@@ -210,7 +210,7 @@ function renderEncounterSidebar() {
       : "";
     item.innerHTML = `
       <strong>${escapeHtml(enc.name)}</strong>
-      <span class="muted">Runde ${enc.round}</span>
+      <span class="muted">${t("Runde {n}", { n: enc.round })}</span>
       ${pill}
     `;
     item.addEventListener("click", () => selectEncounter(enc.id));
@@ -771,7 +771,7 @@ async function loadDisplayTab() {
   const sel = document.getElementById("display-encounter-select");
   sel.innerHTML =
     `<option value="">${t("-- kein Encounter --")}</option>` +
-    state.encounters.map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (Runde ${e.round})</option>`).join("");
+    state.encounters.map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (${t("Runde {n}", { n: e.round })})</option>`).join("");
 
   const current = await api("api/display/encounter");
   sel.value = current.encounter_id || "";

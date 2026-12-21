@@ -21,7 +21,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Mount, Route, WebSocketRoute
 
-from . import backup, book_import, changes, char_options, internal, library, merge, tracker
+from . import backup, book_import, changes, char_options, char_sync_flow, internal, library, merge, tracker
 from .battlemap import db as map_db, live as map_live, tracker as map_tracker
 from .battlemap.main import app as map_app
 from .battlemap.public import app as map_public_app
@@ -93,6 +93,8 @@ def _connect_parts() -> None:
     internal.on_data(map_tracker._wake.set)
     # Another campaign: the battlemap lists its scenes (DM views get the new list right away).
     internal.on_campaign(_list_scenes)
+    # A synced character's sheet or play state changed: sync its campaign again soon (char_sync_flow.py).
+    internal.on_character_changed(char_sync_flow._on_character_changed)
     # Changes reported from routes in worker threads go to the servers' event loop (internal.py).
     main_app.router.lifespan_context = _bind_loop
 
@@ -147,6 +149,7 @@ async def main() -> None:
     _connect_parts()
     repair = asyncio.create_task(repair_library())  # noqa: F841 - keeps the task referenced
     prune = asyncio.create_task(prune_tracker())  # noqa: F841
+    char_sync_flow.sync_all_configured()
     apps = [(main_app, GM_HOST, GM_PORT), (public_app, "0.0.0.0", PUBLIC_LISTEN_PORT)]
     # One process for all apps, so the WebSocket registries (live.py of each part) are shared.
     servers = [uvicorn.Server(uvicorn.Config(a, host=h, port=p, log_level="info")) for a, h, p in apps]

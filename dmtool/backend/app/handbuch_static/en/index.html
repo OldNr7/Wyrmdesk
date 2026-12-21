@@ -21,7 +21,14 @@
       <h2>Contents</h2>
       <ol>
         <li><a href="#overview">1. Overview</a></li>
-        <li><a href="#installation">2. Installation</a></li>
+        <li><a href="#installation">2. Installation</a>
+          <ol>
+            <li><a href="#inst-app">Desktop app</a></li>
+            <li><a href="#inst-docker">Docker</a></li>
+            <li><a href="#inst-update">Updating and moving</a></li>
+            <li><a href="#inst-problems">If something doesn’t work</a></li>
+          </ol>
+        </li>
         <li><a href="#getting-started">3. Getting started</a></li>
         <li><a href="#campaign-book">4. Campaign book</a>
           <ol>
@@ -43,6 +50,7 @@
             <li><a href="#map-tokens">Tokens</a></li>
             <li><a href="#map-combat">Combat on the map</a></li>
             <li><a href="#map-beamer">Beamer</a></li>
+            <li><a href="#map-lookup">Looking up rules, story, quests and riddles</a></li>
           </ol>
         </li>
         <li><a href="#character-creation">7. Character creation</a></li>
@@ -79,7 +87,85 @@
       <!-- ===================================================================== -->
       <section class="chapter" id="installation">
         <h2>2. Installation</h2>
-        <div class="placeholder">This section is coming soon. It will describe how to set up and start Wyrmdesk.</div>
+        <p>There are two ways. Both show the same interface, and with a <a href="#data">backup</a> you can move from one to the other later.</p>
+        <table>
+          <thead><tr><th></th><th>Desktop app</th><th>Docker</th></tr></thead>
+          <tbody>
+            <tr><td><b>Suited to</b></td><td>a laptop or PC at the table</td><td>a home server or NAS that is always on</td></tr>
+            <tr><td><b>Runs on</b></td><td>Windows 10/11, Linux (64-bit)</td><td>anything that has Docker with Compose</td></tr>
+            <tr><td><b>Includes</b></td><td>campaign book, combat tracker, battlemap</td><td>the same, plus character creation as a separate service</td></tr>
+          </tbody>
+        </table>
+        <p><a href="#character-creation">Character creation</a> is only available with Docker. You only need it if the players should build their characters themselves. It also works together with the desktop app.</p>
+
+        <h3 id="inst-app">Desktop app</h3>
+        <p>The packages are on <a href="https://www.wyrmdesk.ch/en/download">wyrmdesk.ch</a> and on the <a href="https://github.com/OldNr7/Wyrmdesk/releases">releases page</a> of the source code.</p>
+        <p><b>Windows:</b></p>
+        <ol>
+          <li>Download and start <code>Wyrmdesk-Setup-….exe</code>. It needs no admin rights.</li>
+          <li>Windows shows a warning (“Windows protected your PC”) because the app is not digitally signed. Continue with <b>More info → Run anyway</b>.</li>
+          <li>Open Wyrmdesk from the Start menu.</li>
+          <li>If the Windows firewall asks, allow access for <b>private networks</b>. Otherwise the players’ phones and tablets cannot reach the player view.</li>
+        </ol>
+        <p>The app needs Microsoft’s WebView2, which practically every Windows 10/11 system already has.</p>
+        <p><b>Debian, Ubuntu, Mint:</b> download the <code>.deb</code> package and install it from the same folder. Missing system packages are installed along with it. Wyrmdesk then appears in the application menu.</p>
+        <pre><code>sudo apt install ./wyrmdesk_*_amd64.deb</code></pre>
+        <p><b>Other Linux systems:</b> download the AppImage, make it executable and start it. It needs GTK 3 and WebKitGTK 4.1, already installed on most desktops.</p>
+        <pre><code>chmod +x Wyrmdesk-*-x86_64.AppImage
+./Wyrmdesk-*-x86_64.AppImage</code></pre>
+        <p><b>After starting</b>, two windows open:</p>
+        <ul>
+          <li><b>Wyrmdesk – Spielleiter</b> (game master) with campaign book, combat tracker and battlemap. Closing it quits the whole app.</li>
+          <li><b>Wyrmdesk – Beamer</b> (projector) for the players. Drag it onto the projector or second screen; a click into the picture or <kbd>F11</kbd> switches to full screen, <kbd>Esc</kbd> leaves it.</li>
+        </ul>
+        <p>If the interface is in German, switch it to English at the top right.</p>
+        <p>Players need no app: on the same network they scan the QR code under <b>📱 Players</b> (see <a href="#cb-handouts">Handouts and beamer</a>).</p>
+
+        <h3 id="inst-docker">Docker</h3>
+        <p>You need Git and Docker with Compose, for example Docker Desktop. Start <b>campaign book, combat tracker and battlemap</b> like this:</p>
+        <pre><code>git clone https://github.com/OldNr7/Wyrmdesk.git wyrmdesk
+cd wyrmdesk
+docker compose up -d --build</code></pre>
+        <p><b>Character creation</b> is a separate service in the subfolder <code>charcreator</code>:</p>
+        <pre><code>cd charcreator
+docker compose up -d --build</code></pre>
+        <p>Then open in your browser (from another device, use the computer’s name or IP address instead of <code>localhost</code>):</p>
+        <table>
+          <thead><tr><th>Address</th><th>What</th></tr></thead>
+          <tbody>
+            <tr><td><code>http://localhost:8440</code></td><td>Campaign book; combat tracker and battlemap from the header</td></tr>
+            <tr><td><code>http://localhost:8441/beamer/</code></td><td>Projector view, open it on the computer connected to the projector</td></tr>
+            <tr><td><code>http://localhost:8441/spieler/</code></td><td>Player page</td></tr>
+            <tr><td><code>http://localhost:8450/admin/</code></td><td>Administration of character creation</td></tr>
+          </tbody>
+        </table>
+        <p><b>Admin password of character creation:</b> the first start generates a random one. In the folder <code>charcreator</code>, this command shows it:</p>
+        <pre><code>docker compose exec charcreator cat /data/admin-password</code></pre>
+        <p>To set your own, put <code>ADMIN_PASSWORD=…</code> into the file <code>charcreator/.env</code>.</p>
+        <p><b>Settings</b> go into a file <code>.env</code> next to the respective <code>compose.yaml</code>; <code>.env.example</code> is the template. <code>UI_LANG=en</code> makes English the default language, and with <code>DEEPL_API_KEY</code> the campaign book can translate texts into German. Run <code>docker compose up -d</code> after a change.</p>
+        <div class="note warn"><code>docker compose down</code> stops Wyrmdesk, the data stays. Never use <code>docker compose down -v</code>: it deletes all data.</div>
+        <div class="note warn">Campaign book, combat tracker and battlemap have no login. Never open ports 8440 and 8441 to the internet. Only character creation is made for that, ideally behind a reverse proxy with HTTPS.</div>
+
+        <h3 id="inst-update">Updating and moving</h3>
+        <p>Download a <a href="#data">backup</a> first. What’s new is in the <a href="https://github.com/OldNr7/Wyrmdesk/blob/main/CHANGELOG.md">changelog</a> (in German).</p>
+        <ul>
+          <li><b>Windows and <code>.deb</code>:</b> install the new package over the old one, your data stays.</li>
+          <li><b>AppImage:</b> replace the old file with the new one.</li>
+          <li><b>Docker:</b> run the commands below in the folder <code>wyrmdesk</code>, then the last one in <code>charcreator</code> as well. Always update both parts together.</li>
+        </ul>
+        <pre><code>git pull
+docker compose up -d --build</code></pre>
+        <p><b>Moving to another computer, or from the app to Docker:</b> download a backup at the old place and restore it at the new one under <b>⚙ Setup → Backup</b>. The new place should run at least the same version.</p>
+        <p>The desktop app keeps its data in <code>%LOCALAPPDATA%\Wyrmdesk</code> on Windows and in <code>~/.local/share/Wyrmdesk</code> on Linux. With Docker it is in Docker volumes.</p>
+
+        <h3 id="inst-problems">If something doesn’t work</h3>
+        <ul>
+          <li><b>“Port 8440 is already in use”:</b> Wyrmdesk is already running, as the app or with Docker. Both use the same ports and cannot run on one computer at the same time. Quit one before starting the other.</li>
+          <li><b>Players cannot reach the page:</b> is everyone on the same Wi-Fi (not a guest network)? Does the computer’s firewall allow port 8441 on the private network?</li>
+          <li><b>The QR code leads nowhere with Docker:</b> open the campaign book with the computer’s IP address instead of <code>localhost</code>, then the address in the QR code is right too.</li>
+          <li><b>The app does not start on Windows:</b> <code>%LOCALAPPDATA%\Wyrmdesk\wyrmdesk.log</code> has details. Report a bug in the <a href="https://github.com/OldNr7/Wyrmdesk/issues">source code project</a>.</li>
+        </ul>
+        <p>Once everything runs, continue with <a href="#getting-started">Getting started</a>.</p>
       </section>
 
       <!-- ===================================================================== -->
@@ -95,7 +181,7 @@
         <p>Later campaigns are created under <b>⚙ Setup → Campaign → + New campaign…</b>. Switch between them in the header.</p>
 
         <h3>Fill the library</h3>
-        <p>Classes, species, backgrounds, spells, monsters and items come from the <b>library</b> (menu entries at the bottom left of the campaign book). It is shared by all campaigns. Each of these pages can import the freely available rules content (SRD) from Open5e with one click. You can then add to it or create your own entries. See <a href="#cb-library">Library</a>.</p>
+        <p>Classes, species, backgrounds, spells, monsters and items come from the <b>library</b> (menu entries at the bottom left of the campaign book). It is shared by all campaigns. The quickest way to fill it is the freely available rules content (SRD): on one of these pages click <b>⇩ Import</b>, choose <b>All areas</b> under <b>Wyrmdesk content</b>, then <b>Show preview</b> and import. You can then add to it or create your own entries. See <a href="#cb-library">Library</a>.</p>
 
         <h3>A typical workflow</h3>
         <ol>
@@ -145,6 +231,8 @@
           <a href="img/kb-quest.webp"><img src="img/kb-quest.webp" alt="Quest with quest giver, status and a background for the game master only" loading="lazy" /></a>
           <figcaption>An open quest. The background is visible to you only.</figcaption>
         </figure>
+        <p><b>Riddles:</b> under <b>🧩 Riddles</b> you prepare word riddles, wordplay and riddles with symbols or numbers. <b>Task for the players</b> is the text the party gets to see, with a picture if you like (a drawn panel of symbols, say). Below, for you only: the <b>Solution</b>, under <b>On the beamer</b> how it appears there (shown once the riddle is solved, or as an <b>answer box</b>, see below), under <b>Material</b> what it is written on (<b>Parchment</b>, a <b>Stone tablet</b> with chiselled letters, <b>Magically glowing</b>, a <b>Massive wooden door</b> with burnt-in letters, or a <b>Wall of mist</b> the writing emerges from; hints, solution and answer box look the same with every material, in Wyrmdesk's gold), while editing, <b>ᚱ Insert symbols</b> below the task (runes, alchemical signs, zodiac, planets and moon phases; a click puts the symbol at the cursor, and a line of nothing but symbols shows large on the beamer), the <b>Hints</b> in the order you mean to give them (▲ moves one up), then <b>Consequences and notes</b>, such as what a wrong answer brings. <b>Belongs to</b> links the riddle to a quest or a place, where it then stands under “Belonging”. <b>📽 Show on beamer</b> lays the riddle over the display; the players see only the task, the hints given and, once it is solved, the solution. During play you run it from the battlemap (<a href="#map-lookup">Look up → 🧩 Riddles</a>).</p>
+        <p><b>Play notes:</b> what happens at the table around a quest you mostly jot down in the battlemap (<a href="#map-lookup">Look up → ❗ Quests</a>). The notes stand on the quest with date and time under <b>Play notes (DM only)</b>; there you add to them, change them with ✎ or delete them with ✕. <b>🎯 In focus (battlemap)</b> brings the quest to the top in the battlemap. A campaign started from a template with the play reset has no notes and no focus.</p>
 
         <h3 id="cb-handouts">Handouts and beamer</h3>
         <p>A handout is a picture or text for the players, such as a letter or a map. <b>📽 Show on beamer</b> puts it on the beamer view, <b>Show the text too</b> adds its text. Any entry's picture can be shown this way. Entries you show count as known to the players afterwards.</p>
@@ -157,7 +245,7 @@
         <p><b>Showing rules:</b> <b>📽 Projector</b> puts spells and items from the library on the beamer, with name and stats, as large as it fits. Hide them like a handout.</p>
 
         <h3 id="cb-party">Party and character sheets</h3>
-        <p><b>Party</b> lists the player characters with full character sheets. The sheet works out armour class, attacks, saving throws, skills and speed by the rules. Equip gear in the inventory with the dot on the left; spells come from the library. <b>⬆ Level up</b> walks through the next level step by step.</p>
+        <p><b>Party</b> lists the player characters with full character sheets. The sheet works out armour class, attacks, saving throws, skills and speed by the rules. Equip gear in the inventory with the dot on the left; spells come from the library. <b>⬆ Level up</b> walks through the next level step by step; the subclass is picked from picture tiles there.</p>
         <p>Hit points belong to the character. Whether they change in the tracker, on the map or on the sheet, the same value shows everywhere.</p>
         <p>During play:</p>
         <ul>
@@ -167,6 +255,7 @@
           <li>Under <b>Attacks &amp; spellcasting</b>, after the weapons, come the spells that attack, call for a saving throw, deal damage or heal, with spell attack or DC and the damage at their level.</li>
           <li><b>Magic weapon or armor</b> in the inventory turns a longsword into a “+1 longsword”; the bonus counts for attack and damage, or for AC.</li>
           <li>When levelling up, spells already known stay greyed out in the list instead of being offered again.</li>
+          <li><b>Fighting style:</b> fighters, paladins and rangers choose it in the wizard or when levelling up, also later if it is still missing. Under the 2014 rules it is a class feature, under 2024 a Fighting Style feat. Where no feats are listed yet, the sheet says when the next one comes.</li>
         </ul>
         <figure>
           <a href="img/kb-pc.webp"><img src="img/kb-pc.webp" alt="Character sheet of a wizard with abilities, skills, hit points and spells" loading="lazy" /></a>
@@ -174,18 +263,40 @@
         </figure>
 
         <h3 id="cb-library">Library</h3>
-        <p>The library covers the <b>bestiary, items, spells, classes, subclasses, species, backgrounds</b> and <b>feats</b>, shared by all campaigns. Each page can:</p>
-        <ul>
-          <li>import the freely available SRD content from Open5e (one at a time through the search, or all at once),</li>
-          <li>create your own entries and edit existing ones,</li>
-          <li>filter and search.</li>
-        </ul>
+        <p>The library covers the <b>bestiary, items, spells, classes, subclasses, species, backgrounds</b> and <b>feats</b>, shared by all campaigns. Every page has the same three buttons at the top: <b>＋ New</b> for an entry of your own, <b>⇩ Import</b> and <b>⇧ Export</b>. Below them you can filter and search the list.</p>
         <p>Monsters from the bestiary go straight into encounters; spells and items show up on character sheets.</p>
+        <p><b>Your own entries:</b> <b>＋ New</b> opens the same form on every page, and so does <b>Edit</b>: basics, stats, text, and below them lists to unfold. For monsters these are traits, actions, reactions and legendary actions, for classes the features by level, for species and backgrounds their traits and benefits. <b>＋ Action</b> adds a row, <b>↑</b> moves it up, <b>✕</b> removes it. If something required is missing, it says so next to the button, and the field has a red border.</p>
         <p><b>Copy</b> makes a copy of an item or monster and opens it for editing at once, for example for your own version of a monster. Items have all their values as fields: price, weight, for weapons damage and properties, for armour base AC, DEX bonus and minimum STR, plus a <b>Magic bonus</b> of +1 to +3, which the character sheet adds in.</p>
         <figure>
-          <a href="img/kb-bestiary.webp"><img src="img/kb-bestiary.webp" alt="Bestiary with Open5e search, filters and a list of goblins" loading="lazy" /></a>
+          <a href="img/kb-bestiary.webp"><img src="img/kb-bestiary.webp" alt="Bestiary with the buttons New and Import, filters and a list of goblins" loading="lazy" /></a>
           <figcaption>The bestiary, filtered for “Goblin”.</figcaption>
         </figure>
+        <p><b>Import:</b> the window is the same on every page and takes you through three steps.</p>
+        <ol>
+          <li><b>Choose a source.</b>
+            <ul>
+              <li><b>Wyrmdesk content:</b> the free basic rules (SRD 2014 and 2024), all areas at once if you like.</li>
+              <li><b>Open5e:</b> the free collection on the internet, including third-party content. Search by name or load everything.</li>
+              <li><b>D&amp;D Beyond:</b> your purchased subclasses, species, backgrounds and feats, plus monsters and magic items from the appendices of adventures. The window explains how to copy the page. Whole adventures are read by <b>⚙ Setup</b>.</li>
+              <li><b>File or text:</b> a library file (see below) with entries from any area, or your own documents (.docx, .odt, .txt, .md) and copied text for every area, in German or English. What a document must look like is explained below.</li>
+            </ul>
+          </li>
+          <li><b>Look at the preview.</b> The tick boxes decide what is imported. Whatever you already have is left out; per row or for all of them you can choose <b>replace</b> or <b>add as a copy</b> instead. Replacing keeps your own notes and the picture, unless a library file brings another one. Where something required is missing, <b>View</b> opens the form so you can add it. If a name appears several times (say as a 2014 and a 2024 version), only one is ticked; tick the other one too and it becomes a copy.</li>
+          <li><b>Import.</b> The result shows what is new and what was replaced. <b>↶ Undo</b> takes back the whole import, also later under <b>Recent imports</b>. Entries you have changed since stay.</li>
+        </ol>
+        <figure>
+          <a href="img/kb-import.webp"><img src="img/kb-import.webp" alt="Import window with the preview: a list of goblins with tick boxes; those already there can be left out, replaced or added as a copy" loading="lazy" /></a>
+          <figcaption>The preview before importing.</figcaption>
+        </figure>
+        <p><b>Your own documents:</b> <b>File or text → What a document must look like</b> has a filled-in example for every area, in German and English, also as a Word or text file. The easiest way is to download it and write your own entries over it.</p>
+        <ul>
+          <li>At the top stands the area as a heading, for example “Spells”, and below it each entry with its name as a heading. In Word and LibreOffice these are the styles <b>Heading 1</b> and <b>Heading 2</b>, in a text file <code>#</code> and <code>##</code>. One document can also hold several areas.</li>
+          <li>Below that come the values, one per line and with the labels of the entry form: <code>Level: 1</code>, <code>Rarity: rare</code>. What is missing stays empty. After <code>Description:</code> comes the text.</li>
+          <li>Traits and actions begin with their name, in bold or followed by a period. For classes the level comes first: <code>Level 3: Wave Step. You can …</code></li>
+          <li>Write monsters as in the rulebook, in the 2014 or 2024 layout. Copied stat blocks are therefore read as they are, and so are spells and magic items in the layout of the books.</li>
+        </ul>
+        <p>Recognition isn't perfect. Look through the entries in the preview with <b>View</b>. Afterwards, the bestiary marks monsters “⚠ To check” until you have looked at them.</p>
+        <p><b>Export:</b> <b>⇧ Export</b> puts the entries you choose into a <b>library file</b>, from several areas together if you like: to pass on your own monsters and items, take them to another computer or keep them safe. Filter by area, source or name, tick what should go along and download the file. Pictures, German translations and notes are included; you can leave out pictures and your own notes. In another campaign book, <b>⇩ Import → File or text</b> reads the file again. Only pass on content that is your own or free to use, no text or pictures from purchased books.</p>
 
         <h3 id="cb-players">Player view</h3>
         <p>Players open the player page on a phone, tablet or laptop, pick their character at the top and see the full character sheet. They change hit points, spent spell slots, ammunition and rests directly. <b>⚔ Turn order</b> shows the initiative bar. <b>📱 Players</b> at the top of the campaign book shows the address of the player page as a QR code (see <a href="#cb-handouts">Handouts and beamer</a>).</p>
@@ -193,12 +304,17 @@
         <ul>
           <li><b>Stats</b>: abilities, skills, AC, hit points and attacks. The <b>In combat</b> box sums up what a turn needs: spell DC, spell slots, concentration and class features with charges.</li>
           <li><b>Equipment</b>: armour, ammunition, rations, coins and inventory. <b>Carried weight</b> sets the weight against Strength × 15 lb and warns when overloaded. Where an item has no weight, the field is marked and can be filled in directly. A long rest asks whether a ration is used up.</li>
-          <li><b>Features &amp; traits</b>: personality, class features and feats.</li>
+          <li><b>Features &amp; traits</b>: class features, fighting style and feats.</li>
           <li><b>Spellcasting</b> (spellcasters only): spell slots and spells.</li>
+          <li><b>Description</b>: appearance, personality, backstory, motivation, factions and relationships, plus a large picture separate from the portrait (full figure, scene, coat of arms). In the campaign book <b>📽 Show on beamer</b> puts it on the beamer. A page of its own when printed.</li>
         </ul>
         <figure>
           <a href="img/pub-player.webp"><img src="img/pub-player.webp" alt="Player page with character selection and character sheet" loading="lazy" /></a>
           <figcaption>The player page with Liora's sheet.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/pub-describe.webp"><img src="img/pub-describe.webp" alt="Description tab with a large picture, appearance, personality, backstory, factions and relationships" loading="lazy" /></a>
+          <figcaption>The Description tab: the portrait with frame and medal in the class colour, the large picture below.</figcaption>
         </figure>
       </section>
 
@@ -247,6 +363,7 @@
         </ul>
         <p>Scenes belong to the chosen campaign. <b>Show this scene on the beamer</b> (in the setup) sends it to the beamer.</p>
         <p><b>Grid:</b> after measuring with 📏, <b>Select</b> is active again; <kbd>Esc</kbd> leaves any tool. <b>🔒 Lock grid</b> under <b>⚙ Setup → Grid</b> keeps cell size and offset. Maps from Wyrmforge or Dungeondraft bring their grid along and are locked; <b>↺ Grid as imported</b> restores it.</p>
+        <p><b>Compass:</b> under <b>Vision → Compass</b> you show a compass rose on the beamer for a map and set where north is on it. The corner of the beamer picture applies to all maps; next to the tracker display the compass moves aside. When you turn the beamer, N keeps pointing north. On your map you see it in the same corner of the beamer frame. Maps from Wyrmforge bring along where north is; the wind of the weather follows it too.</p>
 
         <h3 id="map-fog">Fog of war</h3>
         <p>Under <b>Tools</b> you reveal and hide parts of the map with a rectangle, brush or polygon. You always see the whole map; for you the fog is only half opaque. The <b>Area</b> tool outlines rooms, which you later reveal with one click under <b>Areas</b>.</p>
@@ -309,16 +426,35 @@
           <li><b>Calibrate</b>: the beamer shows a 10 × 10 cm square. Measure it and adjust <b>pixels per inch</b> until one grid cell is exactly 1 inch (2.54 cm), to match miniatures.</li>
           <li><b>Keystone correction</b>: drag the corners of the beamer image with the mouse.</li>
           <li><b>📝 Note</b> (key <kbd>K</kbd>, under tools) places a note on the map, only for you, never on the beamer. Click the 📝 to open and close it, drag it to move it; the text is saved as you type. <b>Notes visible</b> (<kbd>Shift</kbd>+<kbd>K</kbd>) hides and shows them all. Notes belong to the scene and travel with templates and campaign files.</li>
-          <li><b>Title screen</b> shows the large Wyrmdesk logo with rising embers on the beamer. It runs after every start until you show a scene or a beamer image, and can be turned on again at any time (also from a Stream Deck, address in the setup). Handouts from the campaign book appear on top, the title screen blurs behind them.</li>
+          <li><b>Title screen</b> shows the large Wyrmdesk logo with rising embers on the beamer. It runs after every start until you show a scene or a beamer image, and can be turned on again at any time (also from a Stream Deck, address in the setup). Handouts from the campaign book and cards from the lookup window appear on top, the title screen blurs behind them.</li>
           <li><b>Blackout</b> (key <kbd>B</kbd>) turns the beamer black.</li>
           <li><b>Image instead of battlemap</b>: a picture of your own, e.g. for breaks.</li>
         </ul>
+        <h3 id="map-lookup">Looking up rules, story, quests and riddles</h3>
+        <p><b>🔎 Look up</b> at the top (key <kbd>L</kbd>) opens a window over the map. Its <b>📖 Rules</b> tab searches the bestiary, items, spells, classes, subclasses, species, backgrounds and feats, including single features such as <i>Extra Attack</i> or <i>Land's Stride</i>. That way you don't have to switch to the campaign book during play. A click on a result shows it in full: monsters, items and spells with their sheet as in the campaign book, a feature with just its own text instead of the whole class. <b>⬅ Back to search</b> returns to the result list. Drag the window by its title bar; it remembers its place per browser. <kbd>Esc</kbd> or ✕ closes it.</p>
+        <p><b>📽 Projector</b> shows the open card to the players on the beamer, rotated like the tracker and handouts. It stays there until you close the window, go back to the search or press the button again. The text size follows the beamer's <b>calibration</b>, so it is large enough at the table. A long card is shrunk until it fits on the picture, since nobody can scroll on the beamer. While the card is on the beamer, <b>A−</b> and <b>A+</b> make the text smaller or larger; the setting stays for all cards.</p>
+        <figure>
+          <a href="img/map-lookup.webp"><img src="img/map-lookup.webp" alt="Look-up window over the map with the tabs Rules, Story, Quests and Riddles, showing the spell Fireball" loading="lazy" /></a>
+          <figcaption>The look-up window over the map, here with a spell.</figcaption>
+        </figure>
+        <p><b>📜 Story</b>, the window's second tab, lists the NPCs, places, chapters and factions of the chosen campaign, grouped by kind. A click on a group's title folds it in or out; while searching, every group with hits is open. An entry shows what the campaign book has: with picture, summary, description and secrets. Where something lies (for NPCs their whereabouts), what is found there and the [[links]] in the text take you to the next entry with one click; <b>⬅ Back</b> retraces the way. Story entries are for you only and can't be sent to the beamer. For text for the players there are <a href="#cb-handouts">handouts</a>. The window remembers which tab was open last.</p>
+        <p><b>❗ Quests</b>, the third tab, shows the quests of the chosen campaign grouped by status; done, failed and abandoned ones start folded in. <b>🎯</b> puts a quest in focus, several too: they then stand at the very top under <b>In focus</b> until you release the focus. A quest's card shows the quest giver, reward, text and background. At the top you change its status (if the quest hangs on the notice board, its note gets the stamp on the beamer). At the bottom, under <b>Play notes (DM only)</b>, you write down what happens at the table: <kbd>Enter</kbd> saves the note with date and time, <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line, ✕ deletes it. The notes appear on the quest in the campaign book as well. Quests are for you only and have no beamer button.</p>
+        <p><b>🧩 Riddles</b>, the fourth tab, shows the campaign's riddles, open ones at the top, solved ones below (folded in at first); 📽 marks the one on the beamer. A riddle's card shows task, solution, hints and consequences. <b>📽 Show on beamer</b> lays it over the display in the chosen material; the title screen or the map stay behind it, blurred. The riddle itself stays where it lies: <b>Give</b> on the next hint shows it below (beside it on a wide screen), straight and under the ones before, in golden letters that gather out of a shimmer as if conjured; <b>Take back</b> takes the last one back. <b>Mark as solved</b> makes the riddle light up; the hints dissolve like mist one after another, and the solution appears in their place in gold, letter by letter. Play notes work as on quests.</p>
+        <figure>
+          <a href="img/map-riddle.webp"><img src="img/map-riddle.webp" alt="Riddle in the look-up window with task, solution and answer box" loading="lazy" /></a>
+          <figcaption>A riddle in the look-up window: only you see the solution.</figcaption>
+        </figure>
+        <p><b>Answer box:</b> if chosen for the riddle, the solution stands below the riddle from the start, as a golden line per letter; if it is digits only, as glowing rings with a digit each (a combination lock). The hints come below it, so the answer box stays where it is. Type what the players answer into <b>Players' answer</b> and press Enter: the answer is written onto the lines (the rings roll to the digits). A wrong one flashes red and shakes, then stays, a fine red line glowing behind it until the next answer; the right one shines golden, the hints dissolve and the riddle counts as solved. <b>↺ Reset</b> at the top of the card starts the riddle anew: no hints, no letters uncovered, no answers, open again. Case, spaces and punctuation don't count, and ä counts as ae. If the players are stuck, clicking a letter of the solution uncovers it on the beamer (a second click covers it again). The latest answers are listed below with the time.</p>
+        <figure>
+          <a href="img/beamer-riddle.webp"><img src="img/beamer-riddle.webp" alt="Riddle on the beamer as a stone tablet with runes, beside it the answer box and the first hint" loading="lazy" /></a>
+          <figcaption>The same riddle on the beamer, turned for the table: stone tablet, answer box and the first hint.</figcaption>
+        </figure>
       </section>
 
       <!-- ===================================================================== -->
       <section class="chapter" id="character-creation">
         <h2>7. Character creation</h2>
-        <p>In character creation, players build their characters themselves, without access to the campaign book. It runs separately and exchanges data only through files.</p>
+        <p>In character creation, players build their characters themselves, without access to the campaign book. It runs separately and exchanges data through files, or the campaign book <a href="#character-sync">keeps the characters in sync</a>.</p>
 
         <h3>For the game master: setting up</h3>
         <p>The administration (<code>/admin/</code>) is protected by a password.</p>
@@ -338,7 +474,7 @@
           <a href="img/cc-list.webp"><img src="img/cc-list.webp" alt="Character list of a campaign for players" loading="lazy" /></a>
           <figcaption>The characters of a campaign.</figcaption>
         </figure>
-        <p>A wizard leads through every step: <b>species, class, background, feats, abilities, skills, languages, spells, equipment</b>. Whatever species, class and background grant is filled in already. The bottom line says what is still missing, and <b>Next</b> only works once the step is complete.</p>
+        <p>A wizard leads through every step: <b>species, class, fighting style, background, feats, abilities, skills, languages, spells, equipment, personality</b>. Whatever species, class and background grant is filled in already. The bottom line says what is still missing, and <b>Next</b> only works once the step is complete. The steps hang as runes on a chain: above the current one the finished steps with your choice (tap one to go back), below it the ones still to come, faded.</p>
         <figure>
           <a href="img/cc-wizard-species.webp"><img src="img/cc-wizard-species.webp" alt="Wizard, species step, choosing a variant of elf" loading="lazy" /></a>
           <figcaption>Step 1: the species and its variant.</figcaption>
@@ -358,7 +494,37 @@
           <li>In the administration, <b>Export finished characters</b>.</li>
           <li>In the campaign book, choose the file under <b>⚙ Setup → Character Creation → ⬆ Import characters</b>.</li>
         </ol>
-        <p>The characters appear under <b>Party</b>, with starting equipment and portrait. If a name already exists, the import asks: skip, replace the character sheet or create a copy.</p>
+        <p>The characters appear under <b>Party</b>, with starting equipment, portrait and large picture. If a name already exists, the import asks: skip, replace the character sheet or create a copy.</p>
+
+        <h3 id="character-sync">Keeping characters in sync</h3>
+        <p>Instead of carrying files back and forth, the campaign book can sync the characters itself. Players then edit them between sessions too, and both sides stay on the same state.</p>
+        <ol>
+          <li>In the administration of character creation, choose <b>Generate sync key</b> at the campaign. The key is shown only once.</li>
+          <li>In the campaign book, enter address, campaign token and key under <b>⚙ Setup → Character sync</b> and check the connection.</li>
+        </ol>
+        <p>From then on the sync runs by itself: when you open the <b>Party</b>, shortly after a change, and at the start and end of a session. Characters marked as finished are added automatically. If character creation cannot be reached, you simply go on working and the next sync catches up. Your notes on a character stay in the campaign book.</p>
+        <ul>
+          <li><b>Missing there:</b> if your campaign has characters that character creation doesn't know yet, the party list says so. You create them there, match them to an existing character, or leave them out of the sync. Your notes are not sent.</li>
+          <li><b>Conflict:</b> if you both changed the same field, the party list shows a notice and you choose for each field which version counts. What belongs together, such as everything about the species, is a single decision.</li>
+          <li><b>Deleted:</b> if one side deletes a character, it stays on the other, and you are asked.</li>
+          <li><b>Take out of sync</b> on the character sheet leaves out a single character.</li>
+          <li><b>Outdated content:</b> if your library has changed, a notice reminds you to upload the character content again.</li>
+        </ul>
+        <div class="note warn">The key is stored in readable form in the campaign book's database, and so in every backup. Don't pass backups on. You revoke a key in the administration of character creation.</div>
+
+        <h3 id="character-history">History and snapshots</h3>
+        <p><b>🕓 History</b> shows the earlier states of a character: who changed what, and when. Players find it above the character sheet in character creation; for synced characters you find it on the character sheet in the campaign book.</p>
+        <figure>
+          <a href="img/kb-history.webp"><img src="img/kb-history.webp" alt="History of a character in the campaign book with a snapshot" loading="lazy" /></a>
+          <figcaption>The history of a character, with snapshots highlighted.</figcaption>
+        </figure>
+        <ul>
+          <li><b>View and compare</b> shows the old sheet and what restoring it would change. Untick the parts that should stay, for example to bring back only the spells. The current state is never lost, it stays in the history. Pictures are not set back.</li>
+          <li><b>📌 Keep this state</b> gives the current state a name, for example “Before the level-up”.</li>
+          <li>When you set a session to <b>played</b>, the state of the whole party is kept automatically.</li>
+          <li>A player who goes back behind your changes is warned first. The party list then shows you what was lost, and you can bring it back.</li>
+        </ul>
+        <p>After 90 days only the last state of each day is kept; snapshots all stay.</p>
       </section>
 
       <!-- ===================================================================== -->
@@ -395,6 +561,7 @@
         </table>
         <ul>
           <li>Underlined terms on the character sheet show an explanation when tapped.</li>
+          <li>Every class has its own colour: it frames the portrait and colours the lines of the sheet, and a small medal below the portrait shows the class symbol.</li>
           <li>The search at the top of the campaign book finds entries, sessions and texts across the whole campaign.</li>
           <li>The language is set per browser. Beamer and player displays follow the browser they run in.</li>
         </ul>

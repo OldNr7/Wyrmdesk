@@ -48,6 +48,7 @@ datas = [
     (f"{backend}/app/handbuch_static", "app/handbuch_static"),
     (f"{backend}/app/shared_static", "app/shared_static"),
     (f"{backend}/app/lang", "app/lang"),
+    (f"{backend}/app/import_examples", "app/import_examples"),
     (f"{backend}/app/schema.sql", "app"),
     (f"{backend}/app/VERSION", "app"),
     (f"{backend}/app/battlemap/static", "app/battlemap/static"),

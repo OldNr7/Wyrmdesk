@@ -1,9 +1,10 @@
 import json
+from typing import Optional
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
-from . import live
+from . import kb, live
 from .common import APP_DIR, setup_common
 from .db import get_conn, get_settings, set_setting
 
@@ -14,6 +15,12 @@ app = FastAPI(title="Battlemap Display")
 def get_state():
     with get_conn() as conn:
         return live.player_payload(conn)
+
+
+@app.get("/api/lookup/{kind}/{item_id}")
+def api_lookup_detail(kind: str, item_id: int, feature: Optional[str] = None):
+    # So the beamer can render a card the DM pushed via PATCH /api/settings (lookup).
+    return kb.lookup_detail(kind, item_id, feature)
 
 
 @app.websocket("/ws")

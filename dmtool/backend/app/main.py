@@ -11,15 +11,16 @@ from pydantic import BaseModel
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from . import (backup, book_import, campaign_file, char_import, char_options, content_translate, ddb_import, internal, library, live,
-               merge, templates, tracker, translate)
+from . import (backup, book_import, campaign_file, char_import, char_options, char_sync_flow, content_translate, internal,
+               library, library_file, library_import, live, lookup, merge, quests, riddles, templates, tracker, translate)
 from .battlemap import db as map_db
 from .combat import db as combat_db
 from .common import APP_DIR, setup_common
 from .db import (DB_PATH, DOCUMENT_EXTS, IMAGE_EXTS, UPLOAD_DIR, add_intro_chapter, get_conn, get_settings, init_db,
                  row_to_dict, set_setting)
-from .characters import CharacterFields, character_row, get_character
+from .characters import CharacterFields, character_row, get_character, outside_sheet_changed
 from .links import rename_links
+from .sync_client import SyncError
 from . import public as player_api
 from . import board as qboard
 from . import player_link as plink
@@ -29,14 +30,18 @@ from .version import VERSION
 app = FastAPI(title="Wyrmdesk – Kampagnenbuch")
 app.include_router(library.router)
 app.include_router(char_options.router)
-app.include_router(ddb_import.router)
+app.include_router(lookup.router)
+app.include_router(quests.router)
+app.include_router(riddles.router)
+app.include_router(library_import.router)
+app.include_router(library_file.router)
 app.include_router(book_import.router)
 app.include_router(content_translate.router)
 app.include_router(translate.router)
 app.include_router(campaign_file.router)  # before templates: /api/templates/import is no template id
 app.include_router(templates.router)
 
-ENTRY_TYPES = {"pc", "npc", "place", "location", "faction", "item", "quest", "decision", "handout"}
+ENTRY_TYPES = {"pc", "npc", "place", "location", "faction", "item", "quest", "decision", "handout", "riddle"}
 # [[Name]] or [[Name|shown text]]
 LINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
 
@@ -59,6 +64,12 @@ class CampaignPatch(BaseModel):
     name: Optional[str] = None
     calendar: Optional[dict] = None
     today: Optional[dict] = None
+    # This campaign's Charaktererstellung for the character sync (char_sync_flow.py): its address, the
+    # campaign's token and key there. Meant to be set together; char_sync_flow.py treats "" the same as
+    # unset, so sending "" for any of the three effectively turns the sync off.
+    sync_url: Optional[str] = None
+    sync_campaign_token: Optional[str] = None
+    sync_key: Optional[str] = None
 
 
 class EntryIn(BaseModel):
@@ -178,8 +189,10 @@ def _json_cols(d: dict, *cols: str) -> dict:
 
 
 def _entry(row) -> dict:
-    d = _json_cols(row_to_dict(row), "fields")
+    d = _json_cols(row_to_dict(row), "fields", "dm_log", "play")
     d["known"] = bool(d["known"])
+    if "focus" in d:
+        d["focus"] = bool(d["focus"])
     return d
 
 
@@ -201,7 +214,8 @@ def _table_text(data: str) -> str:
 
 
 def _campaign(row) -> dict:
-    return _json_cols(row_to_dict(row), "calendar", "today")
+    return _json_cols(row_to_dict(row), "calendar", "today", "sync_last_conflicts", "sync_last_restores",
+                      "sync_last_deletions", "sync_last_missing")
 
 
 def _ensure_campaign(conn, campaign_id: int, name: str | None = None) -> None:
@@ -334,6 +348,121 @@ def patch_campaign(campaign_id: int, body: CampaignPatch):
         return _campaign(conn.execute("SELECT * FROM campaigns WHERE id = ?", (campaign_id,)).fetchone())
 
 
+@app.post("/api/campaigns/{campaign_id}/sync")
+def sync_campaign_route(campaign_id: int):
+    """Character sync with this campaign's Charaktererstellung ("Verbindung prüfen", opening the character
+    list, …): fetches its state, applies what only it changed, pushes what only this side changed, merges
+    what both changed. A normal def route - the network calls block this request for a few seconds at
+    most, never the event loop serving other pages."""
+    return char_sync_flow.sync_campaign(campaign_id)
+
+
+class SyncResolveIn(BaseModel):
+    choices: dict[str, str]  # field name -> "local" | "remote"
+
+
+@app.post("/api/characters/{char_id}/sync-resolve")
+def sync_resolve_route(char_id: int, body: SyncResolveIn):
+    """The DM's decision on this character's pending sync conflict (one of base/local/remote per field,
+    char_sync_flow.resolve_conflict): applies it and pushes the agreed sheet to the Charaktererstellung."""
+    try:
+        return char_sync_flow.resolve_conflict(char_id, body.choices)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+class SyncRestoreIn(BaseModel):
+    take_back: list[str]  # field names that get their value from before the restore; empty: accept it
+
+
+@app.post("/api/characters/{char_id}/sync-restore")
+def sync_restore_route(char_id: int, body: SyncRestoreIn):
+    """The DM's answer to "a player went back to an older version" (char_sync_flow.answer_restore)."""
+    try:
+        return char_sync_flow.answer_restore(char_id, body.take_back)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+def _with_sync(fn, *args):
+    """A call that needs the Charaktererstellung right now."""
+    try:
+        return fn(*args)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except SyncError as e:
+        raise HTTPException(502, _t("Die Charaktererstellung ist nicht erreichbar oder zu alt: {error}", error=str(e)[:200]))
+
+
+@app.get("/api/characters/{char_id}/sync-history")
+def sync_history_route(char_id: int):
+    """The Verlauf of a synced character, from the Charaktererstellung."""
+    return _with_sync(char_sync_flow.history, char_id)
+
+
+@app.get("/api/characters/{char_id}/sync-history/{rev}")
+def sync_version_route(char_id: int, rev: int):
+    version = _with_sync(char_sync_flow.version, char_id, rev)
+    if version is None:
+        raise HTTPException(404, "revision not found")
+    return version
+
+
+class SyncSnapshotIn(BaseModel):
+    label: str
+
+
+@app.post("/api/characters/{char_id}/sync-snapshot")
+def sync_snapshot_route(char_id: int, body: SyncSnapshotIn):
+    return _with_sync(char_sync_flow.take_snapshot, char_id, body.label)
+
+
+class SyncRollbackIn(BaseModel):
+    rev: int
+    fields: Optional[list[str]] = None  # only these; none given: the whole version
+
+
+@app.post("/api/characters/{char_id}/sync-rollback")
+def sync_rollback_route(char_id: int, body: SyncRollbackIn):
+    if not _with_sync(char_sync_flow.roll_back, char_id, body.rev, body.fields):
+        raise HTTPException(404, "revision not found")
+    return {"ok": True}
+
+
+class SyncOffIn(BaseModel):
+    off: bool
+
+
+@app.post("/api/characters/{char_id}/sync-off")
+def sync_off_route(char_id: int, body: SyncOffIn):
+    """Takes one character out of the sync, or back in."""
+    try:
+        return char_sync_flow.set_off(char_id, body.off)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+class SyncMissingIn(BaseModel):
+    choices: dict[int, str]  # character id -> "new", or the sync_uid of the one there it is
+
+
+@app.post("/api/campaigns/{campaign_id}/sync-missing")
+def sync_missing_route(campaign_id: int, body: SyncMissingIn):
+    """Characters that exist only here: created in the Charaktererstellung, or matched to one there."""
+    return _with_sync(char_sync_flow.match_missing, campaign_id, body.choices)
+
+
+class SyncDeletedIn(BaseModel):
+    sync_uid: str
+    again: bool  # true: import it again; false: it stays deleted here, don't ask any more
+
+
+@app.post("/api/campaigns/{campaign_id}/sync-deleted")
+def sync_deleted_route(campaign_id: int, body: SyncDeletedIn):
+    """The DM's answer about a character deleted here that is still in the Charaktererstellung."""
+    return char_sync_flow.answer_deleted(campaign_id, body.sync_uid, body.again)
+
+
 @app.delete("/api/campaigns/{campaign_id}")
 def delete_campaign(campaign_id: int):
     """The campaign with everything in it, here and its encounters in the tracker."""
@@ -346,6 +475,7 @@ def delete_campaign(campaign_id: int):
         conn.execute("DELETE FROM encounters WHERE campaign_id = ?", (campaign_id,))
         for table in ("characters", "events", "sessions", "entries", "documents"):
             conn.execute(f"DELETE FROM {table} WHERE campaign_id = ?", (campaign_id,))
+        conn.execute("DELETE FROM sync_deleted WHERE campaign_id = ?", (campaign_id,))
         conn.execute("DELETE FROM campaigns WHERE id = ?", (campaign_id,))
     internal.changed()
     return {"ok": True}
@@ -437,12 +567,16 @@ async def patch_entry(entry_id: int, body: EntryPatch):
             for key, value in char_values.items():
                 conn.execute(f"UPDATE characters SET {key} = ? WHERE entry_id = ?", (value, entry_id))
             char_row = conn.execute("SELECT * FROM characters WHERE entry_id = ?", (entry_id,)).fetchone()
+            if char_row:
+                outside_sheet_changed(conn, char_row["id"])
             char = character_row(char_row) if char_row else None
         entry = _entry(conn.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone())
     if char is not None:
         tracker.sync_character(char)
     if row["type"] == "quest":
         await _refresh_board(row["campaign_id"])
+    if row["type"] == "riddle":
+        await riddles.refresh(entry_id)
     return entry
 
 
@@ -494,10 +628,18 @@ def patch_session(session_id: int, body: SessionPatch):
     if values.get("status") not in (None, "planned", "played"):
         raise HTTPException(400, "Unbekannter Status.")
     with get_conn() as conn:
-        if conn.execute("SELECT id FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
+        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is None:
             raise HTTPException(404, _t("Sitzung nicht gefunden."))
         _update(conn, "sessions", session_id, values)
-        return _session(conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone())
+        session = _session(conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone())
+        played = session["status"] == "played" and row["status"] != "played"
+        if played:
+            char_sync_flow.snapshot_session(conn, session)
+    if played or "game_start" in values or "game_end" in values:
+        # Starting or ending a session at the table: a good moment to sync right away, not after 30 s.
+        char_sync_flow.schedule_sync(row["campaign_id"], delay=0)
+    return session
 
 
 @app.delete("/api/sessions/{session_id}")
@@ -719,6 +861,10 @@ async def remote_display(entry_id: int, text: Optional[bool] = None, toggle: boo
     if toggle and shown and shown.get("entry_id") == entry_id:
         await clear_display()
         return {"ok": True, "shown": None}
+    if row["type"] == "riddle":
+        # As a tablet with only what the players may see (riddles.py).
+        await riddles.show(None, entry_id)
+        return {"ok": True, "shown": row["name"]}
     if text is None:
         text = row["type"] == "handout" and json.loads(row["fields"] or "{}").get("with_text", True)
     handout = await show_on_display(DisplayIn(entry_id=entry_id, with_text=text))
@@ -810,7 +956,7 @@ def export_content():
     """Classes/subclasses/peoples/backgrounds, items and spells as one JSON file, for the
     standalone Charaktererstellung, which has no live connection to this (LAN-only) tool."""
     with get_conn() as conn:
-        body = content_pack(conn)
+        body = {**content_pack(conn), "fingerprint": library.content_fingerprint(conn)}
     filename = f"kampagnenbuch-inhalte-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.json"
     return JSONResponse(body, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
@@ -855,7 +1001,9 @@ async def import_characters(campaign_id: int, request: Request):
             result = char_import.import_characters(
                 conn, campaign_id, body, library.create_character_row, on_conflict,
                 lambda conn, char_id, data, filename, trusted: library.set_character_avatar(
-                    conn, char_id, library.save_image(data, filename, allow_svg=trusted)))
+                    conn, char_id, library.save_image(data, filename, allow_svg=trusted)),
+                lambda conn, char_id, data, filename: (library.check_picture_size(data), library.set_character_image(
+                    conn, char_id, library.save_image(data, filename))))
             changed = [get_character(conn, i) for i in result.pop("replaced_ids")]
         # Combatants of a replaced sheet follow it.
         for char in changed:

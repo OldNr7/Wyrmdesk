@@ -19,7 +19,7 @@ The translation file is written after every DeepL batch, so a stop (quota) loses
 Also written: charaktererstellung.json, the content pack for the Charaktererstellung's open mode (classes,
 peoples, backgrounds, feats, items and spells with their German texts, in the shape the Kampagnenbuch's
 "Charakterinhalte exportieren" gives). It is made by importing the entries into a fresh, temporary
-Kampagnenbuch database with the app's own code (library.insert_wyrmdesk, main.content_pack), so the
+Kampagnenbuch database with the app's own code (library_import.insert_wyrmdesk, main.content_pack), so the
 public Charaktererstellung only ever holds the SRD, never anything else of a library.
 
 Nothing is written to any Kampagnenbuch database of yours.
@@ -196,7 +196,7 @@ def coverage(entries: dict[str, list[dict]], lines: dict[str, str]) -> dict[str,
 
 def content_pack(entries: dict[str, list[dict]], lines: dict[str, str], needed: list[str]) -> dict:
     """The Charaktererstellung's content pack, built in a fresh temporary Kampagnenbuch database."""
-    from app import db, library, main as dm_main  # main: only here, it sets up the whole app
+    from app import db, library_import, main as dm_main  # main: only here, it sets up the whole app
 
     path = Path(os.environ["DB_PATH"])
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -206,12 +206,12 @@ def content_pack(entries: dict[str, list[dict]], lines: dict[str, str], needed: 
     pairs = [(en, lines[en]) for en in needed if en in lines]
     fixed = [(en, de) for en, de in translate.FIXED_TERMS.items() if en in set(needed)]
     with db.get_conn() as conn:
-        library.insert_wyrmdesk(conn, "spells", entries["spells"], pairs, fixed)
-        library.insert_wyrmdesk(conn, "items", entries["items"] + [{**e, "equipment": True} for e in entries["equipment"]],
+        library_import.insert_wyrmdesk(conn, "spells", entries["spells"], pairs, fixed)
+        library_import.insert_wyrmdesk(conn, "items", entries["items"] + [{**e, "equipment": True} for e in entries["equipment"]],
                                 (), ())
         for kind in OPTION_KINDS:
             names = char_options.NAMES_DE[kind]
-            library.insert_wyrmdesk(conn, kind, [{**e, "name": names.get(e["name_en"], e["name_en"])} for e in entries[kind]],
+            library_import.insert_wyrmdesk(conn, kind, [{**e, "name": names.get(e["name_en"], e["name_en"])} for e in entries[kind]],
                                     (), ())
         pack = dm_main.content_pack(conn)
     path.unlink(missing_ok=True)

@@ -478,6 +478,40 @@ def parse_chapter(html: str, intro: bool = False) -> dict:
             "pictures": pictures}
 
 
+def library_entries(page: dict) -> list[tuple[str, dict]]:
+    """(kind, body as the library stores it) of the creatures and magic items in a chapter, for the
+    library's import window (library_import.py): without a campaign, so references become plain words and
+    pictures are left out."""
+    rows = page["rows"]
+    by_anchor = {r["anchor"]: r for r in rows if r["anchor"]}
+
+    def owner(r: Optional[dict]) -> Optional[dict]:
+        while r is not None and r["use"] == "merge":
+            r = by_anchor.get(r["parent"])
+        return r if r is not None and r["use"] in LIBRARY_USES else None
+
+    def words(text: str) -> str:
+        text = _PIC_RE.sub("", _TOKEN_RE.sub(lambda m: m.group(2), text))
+        return _plain(re.sub(r"\n{3,}", "\n\n", text).strip())
+
+    subtitles: dict[int, list[str]] = {}
+    for r in rows:
+        o = owner(r)
+        if o is not None and o is not r:
+            subtitles.setdefault(id(o), []).append(f"{'#' * max(3, min(6, r['level'] + 1))} {r['title']}\n\n{r['text']}".strip())
+    note = f"Importiert von D&D Beyond ({page['book'] or page['chapter'] or 'Buch'})"
+    out = []
+    for r in rows:
+        below = "\n\n".join(subtitles.get(id(r), []))
+        if r["use"] == "monster":
+            lore = words("\n\n".join(x for x in (r["text"], below) if x))
+            out.append(("monsters", {**r["monster"], "name": r["name"], "stat_block": _monster_sheet(r["monster"], lore), "notes": note}))
+        elif r["use"] == "library_item":
+            desc = "\n\n".join(x for x in (r["item"].get("desc") or "", words(below)) if x)
+            out.append(("items", {**r["item"], "name": r["name"], "desc": desc, "notes": note}))
+    return out
+
+
 # ---------- import ----------
 
 class ParseIn(BaseModel):
@@ -808,14 +842,18 @@ def import_rows(body: ImportIn):
     return {"imported": len(done), "ids": done, "sessions": session_ids, "monsters": monster_ids, "items": item_ids}
 
 
+def _monster_sheet(m: dict, lore: str) -> dict:
+    """The sheet shows saving throws, skills, alignment and the book's description (with its lair and
+    variants) in places of their own; the notes keep only where it came from, for the DM's own."""
+    return {**m["stat_block"], "saving_throws": m.get("saves"), "skills": m.get("skills"),
+            "alignment": m.get("alignment"), "description": lore or None}
+
+
 def _save_monster(conn, r: RowIn, lore: str, note: str) -> int:
     """A stat block into the bestiary: new, or over the one picked in the preview (a book's creature
     imported before). The DM's own notes on that one stay."""
     m = r.monster
-    # The sheet shows saving throws, skills, alignment and the book's description (with its lair
-    # and variants) in places of their own; the notes keep only where it came from, for the DM's own.
-    stat_block = {**m["stat_block"], "saving_throws": m.get("saves"), "skills": m.get("skills"),
-                  "alignment": m.get("alignment"), "description": lore or None}
+    stat_block = _monster_sheet(m, lore)
     notes = note
     values = {"name": r.name.strip() or m["name"], "max_hp": m["max_hp"], "ac": m["ac"],
               "initiative_bonus": m.get("initiative_bonus") or 0, "challenge_rating": m.get("challenge_rating"),

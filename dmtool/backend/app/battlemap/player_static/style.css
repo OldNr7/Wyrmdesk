@@ -75,11 +75,48 @@ body.fullscreen #hint, body.idle #hint { opacity: 0; }
 }
 #handout[hidden] { display: none; }
 
-#view, #tracker-strip, #beamer-image, #title-screen { transition: filter 0.4s; }
+#view, #tracker-strip, #beamer-image, #title-screen, #handout { transition: filter 0.4s; }
 body.handout-shown #view, body.handout-shown #tracker-strip, body.handout-shown #beamer-image,
-body.handout-shown #title-screen {
+body.handout-shown #title-screen,
+/* A rules-lookup card lies over everything, a handout included, and blurs it the same way. */
+body.lookup-shown #view, body.lookup-shown #tracker-strip, body.lookup-shown #beamer-image,
+body.lookup-shown #title-screen, body.lookup-shown #handout {
   filter: blur(14px) brightness(0.75);
 }
+
+/* Regelwerk-Karte, die der DM über den Schnellzugriff auf den Beamer geschickt hat. */
+#lookup-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* No dark cover of its own: what lies below stays, only blurred (body.lookup-shown). */
+}
+#lookup-overlay[hidden] { display: none; }
+#lookup-overlay-body {
+  /* Zentriert über links/top 50% + translate(-50%,-50%), nicht über Flexbox: ein rotiertes Flex-Kind
+     mit overflow bekommt in Chromium eine falsche (fast 0) Auto-Breite. Wie Tracker-Streifen und
+     Handout um -90° gedreht, damit es am Tisch lesbar steht; deshalb eine EXPLIZITE Breite (nicht nur
+     max-width) an der jeweils ANDEREN Bildschirmachse bemessen, weil Breite und Höhe nach der Drehung
+     optisch vertauscht erscheinen. */
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  /* Width, zoom and (for cards too long for the picture) max-height come from fitLookup() in app.js. */
+  transform: translate(-50%, -50%) rotate(-90deg);
+  overflow: hidden;
+  box-sizing: border-box; /* fitLookup() sets the outer width, padding included */
+  background: #fffdf8;
+  color: #2a2520;
+  border-radius: 10px;
+  padding: 24px 32px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.lookup-option dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0; }
+.lookup-option dt { color: #74695a; }
+.lookup-option dd { margin: 0; }
+/* Auf dem Beamer nur der deutsche Text: das aufklappbare englische Original klickt dort niemand auf. */
+#lookup-overlay-body details.pc-orig { display: none; }
+.lookup-orig { font-weight: normal; color: #74695a; font-size: 0.85em; }
 
 /* ---------- Wyrmdesk title screen, until a map is started (like the hero of wyrmdesk.ch) ---------- */
 
@@ -130,9 +167,19 @@ body.title-mode #tracker-strip { display: none; }
   border-radius: 50%;
   border: 0.35vmin solid rgb(216 174 90 / 0.55);
   background: radial-gradient(circle at 35% 30%, #5a3324, #14100d);
-  box-shadow: 0 0 0 1.4vmin rgb(13 10 8 / 0.6), 0 0 9vmin -1vmin rgb(216 174 90 / 0.5);
-  animation: title-glow 4.5s ease-in-out infinite;
+  box-shadow: 0 0 0 1.4vmin rgb(13 10 8 / 0.6);
+  position: relative;
+  isolation: isolate;
 }
+/* The glow breathes between gold and ember red: two glows painted once and cross-faded by --glow (0 gold … 1 red).
+   No CSS animation on the title screen: any running one makes the browser compose a new picture at every tick of
+   the screen (144 a second on a fast one). --glow is set by the embers' loop (app.js), 30 times a second, and
+   rests with them under a handout, riddle or rules card. */
+.title-medallion::before, .title-medallion::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 50%; pointer-events: none;
+}
+.title-medallion::before { box-shadow: 0 0 7vmin -1vmin rgb(216 174 90 / 0.4); opacity: calc(1 - var(--glow, 0)); }
+.title-medallion::after { box-shadow: 0 0 12vmin 0 rgb(224 112 95 / 0.55); opacity: var(--glow, 0); }
 .title-medallion img { width: 74%; height: 74%; }
 .title-name {
   font-family: "Cinzel", Georgia, serif;
@@ -147,8 +194,4 @@ body.title-mode #tracker-strip { display: none; }
   color: transparent;
   filter: drop-shadow(0 0.6vmin 3vmin rgb(0 0 0 / 0.6)) drop-shadow(0 0 5vmin rgb(224 112 95 / 0.3));
 }
-@keyframes title-glow {
-  0%, 100% { box-shadow: 0 0 0 1.4vmin rgb(13 10 8 / 0.6), 0 0 7vmin -1vmin rgb(216 174 90 / 0.4); }
-  50% { box-shadow: 0 0 0 1.4vmin rgb(13 10 8 / 0.6), 0 0 12vmin 0 rgb(224 112 95 / 0.55); }
-}
-@media (prefers-reduced-motion: reduce) { .title-medallion { animation: none; } }
+

@@ -7,10 +7,9 @@
   let w = 0, h = 0, sparks = [];
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // In der Auflösung der Seite, nie feiner: Die Funken sind weich, doppelt so fein wären es viermal so viele Pixel.
     w = innerWidth; h = innerHeight;
-    canvas.width = w * dpr; canvas.height = h * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.width = w; canvas.height = h;
     const count = Math.round(Math.min(60, (w * h) / 26000));
     sparks = Array.from({ length: count }, () => spark(true));
   }
@@ -26,12 +25,23 @@
     };
   }
 
-  function frame() {
+  // Höchstens 30 Bilder pro Sekunde (etwas darunter, damit ein 60-Hz-Bildschirm sicher jedes zweite nimmt): Die
+  // Kopfzeile zeichnet den Hintergrund weich, und das kostet die Grafikkarte jedes Bild von Neuem. Im
+  // Hintergrund-Tab hält der Browser requestAnimationFrame selbst an.
+  let last = 0;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (now - last < 1000 / 30 - 2) return;
+    const steps = last ? Math.min(3, Math.round((now - last) / (1000 / 60))) : 2;
+    last = now;
     ctx.clearRect(0, 0, w, h);
     for (const s of sparks) {
-      s.y -= s.vy;
-      s.drift += 0.012;
-      s.x += Math.sin(s.drift) * 0.35;
+      // So weit, wie sie bei 60 Bildern pro Sekunde gestiegen wären, auf jedem Bildschirm gleich schnell.
+      for (let i = 0; i < steps; i++) {
+        s.y -= s.vy;
+        s.drift += 0.012;
+        s.x += Math.sin(s.drift) * 0.35;
+      }
       const fade = Math.max(0, Math.min(1, s.y / h)) * s.life;
       if (s.y < -10) Object.assign(s, spark(false));
       const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r * 4);
@@ -43,11 +53,9 @@
       ctx.arc(s.x, s.y, s.r * 4, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (!document.hidden) requestAnimationFrame(frame);
   }
 
   resize();
   addEventListener("resize", resize);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) requestAnimationFrame(frame); });
   requestAnimationFrame(frame);
 })();

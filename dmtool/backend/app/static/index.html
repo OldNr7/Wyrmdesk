@@ -66,6 +66,7 @@
       <button data-topic="feats"><span class="icon">🏅</span>Talente</button>
       <hr />
       <button data-topic="quest"><span class="icon">❗</span>Quests</button>
+      <button data-topic="riddle"><span class="icon">🧩</span>Rätsel</button>
       <button data-topic="decision"><span class="icon">⚖</span>Entscheide</button>
       <hr />
       <button data-topic="handout"><span class="icon">📽</span>Handouts</button>
@@ -78,44 +79,7 @@
       <!-- Bestiary, items and spells (library.js), shown instead of #page for those topics. -->
       <div id="library" hidden>
       <section id="lib-bestiary" class="lib-tab" hidden>
-        <details class="panel collapsible" open>
-          <summary><h3>Open5e Monster-Suche</h3></summary>
-          <div class="form-row">
-            <input id="open5e-search-input" placeholder="z.B. goblin" />
-            <button id="open5e-search-btn">Suchen</button>
-          </div>
-          <div class="form-row bulk-import" data-kind="monsters" data-label="Monster">
-            <select class="bulk-scope">
-              <option value="wyrmdesk">Wyrmdesk-Inhalte: SRD mit deutschen Texten</option>
-              <option value="srd">Nur 5e-SRD (offizielle Grundregeln)</option>
-              <option value="all">Alle Open5e-Quellen (inkl. Drittanbieter)</option>
-            </select>
-            <button class="ghost bulk-btn">⇩ Alle Monster importieren</button>
-            <span class="muted bulk-status"></span>
-          </div>
-          <div id="open5e-results" class="list"></div>
-        </details>
-  
-        <details class="panel collapsible">
-          <summary><h3>Custom Monster anlegen</h3></summary>
-          <div id="cm-sheet"></div>
-          <div class="form-row">
-            <button id="cm-add-btn">Hinzufügen</button>
-          </div>
-        </details>
-  
-        <details class="panel collapsible">
-          <summary><h3>Monster aus Datei importieren (.odt / .docx)</h3></summary>
-          <p class="muted">
-            Liest Statblocks aus einem Bestiarium-Kapitel (.odt oder .docx). Die Erkennung ist nicht
-            perfekt – jedes gefundene Monster muss vor der Übernahme kontrolliert und bestätigt werden.
-          </p>
-          <div class="form-row">
-            <input type="file" id="odt-import-input" accept=".odt,.docx" />
-            <button id="odt-import-btn">Datei einlesen</button>
-          </div>
-          <div id="odt-import-results"></div>
-        </details>
+        <div class="lib-head" data-kind="monsters"></div>
   
         <div class="encounter-layout">
           <div class="panel encounter-sidebar">
@@ -146,50 +110,7 @@
       </section>
   
       <section id="lib-items" class="lib-tab" hidden>
-        <details class="panel collapsible" open>
-          <summary><h3>Open5e Item-Suche</h3></summary>
-          <div class="form-row">
-            <input id="open5e-item-search-input" placeholder="z.B. ring of protection" />
-            <button id="open5e-item-search-btn">Suchen</button>
-          </div>
-          <div class="form-row srd-row">
-            <button id="srd-equipment-btn" class="ghost">+ SRD-Rüstungen &amp; Waffen importieren</button>
-            <span class="muted">Alle Standard-Rüstungen, Schilde und Waffen aus dem 5e-SRD; bereits vorhandene werden übersprungen.</span>
-          </div>
-          <div class="form-row bulk-import" data-kind="items" data-label="Items">
-            <select class="bulk-scope">
-              <option value="wyrmdesk">Wyrmdesk-Inhalte: SRD mit deutschen Texten</option>
-              <option value="srd">Nur 5e-SRD (offizielle Grundregeln)</option>
-              <option value="all">Alle Open5e-Quellen (inkl. Drittanbieter)</option>
-            </select>
-            <button class="ghost bulk-btn">⇩ Alle Items importieren</button>
-            <span class="muted bulk-status"></span>
-          </div>
-          <div id="open5e-item-results" class="list"></div>
-        </details>
-  
-        <details class="panel collapsible">
-          <summary><h3>Custom Item anlegen</h3></summary>
-          <div class="form-row">
-            <input id="item-name" placeholder="Name" />
-            <input id="item-type" placeholder="Typ (z.B. Wondrous Item, Ring, Waffe)" />
-            <select id="item-rarity">
-              <option value="">-- Seltenheit --</option>
-              <option value="common">Common</option>
-              <option value="uncommon">Uncommon</option>
-              <option value="rare">Rare</option>
-              <option value="very rare">Very Rare</option>
-              <option value="legendary">Legendary</option>
-              <option value="artifact">Artifact</option>
-            </select>
-            <label class="inline-checkbox"><input type="checkbox" id="item-attunement" /> Attunement nötig</label>
-          </div>
-          <div class="form-row" id="item-armor-row"></div>
-          <div class="form-row">
-            <textarea id="item-desc" placeholder="Beschreibung" rows="3"></textarea>
-          </div>
-          <button id="item-add-btn">Hinzufügen</button>
-        </details>
+        <div class="lib-head" data-kind="items"></div>
   
         <div class="encounter-layout">
           <div class="panel encounter-sidebar">
@@ -219,73 +140,7 @@
       </section>
   
       <section id="lib-spells" class="lib-tab" hidden>
-        <details class="panel collapsible" open>
-          <summary><h3>Open5e Zauber-Suche</h3></summary>
-          <div class="form-row">
-            <input id="open5e-spell-search-input" placeholder="z.B. fireball" />
-            <button id="open5e-spell-search-btn">Suchen</button>
-          </div>
-          <div class="form-row bulk-import" data-kind="spells" data-label="Zauber">
-            <select class="bulk-scope">
-              <option value="wyrmdesk">Wyrmdesk-Inhalte: SRD mit deutschen Texten</option>
-              <option value="srd">Nur 5e-SRD (offizielle Grundregeln)</option>
-              <option value="all">Alle Open5e-Quellen (inkl. Drittanbieter)</option>
-            </select>
-            <button class="ghost bulk-btn">⇩ Alle Zauber importieren</button>
-            <span class="muted bulk-status"></span>
-          </div>
-          <div id="open5e-spell-results" class="list"></div>
-        </details>
-  
-        <details class="panel collapsible">
-          <summary><h3>Custom Zauber anlegen</h3></summary>
-          <div class="form-row">
-            <input id="spell-name" placeholder="Name" />
-            <select id="spell-school">
-              <option value="">-- Schule --</option>
-              <option>Abjuration</option>
-              <option>Conjuration</option>
-              <option>Divination</option>
-              <option>Enchantment</option>
-              <option>Evocation</option>
-              <option>Illusion</option>
-              <option>Necromancy</option>
-              <option>Transmutation</option>
-            </select>
-            <select id="spell-level">
-              <option value="">-- Grad --</option>
-              <option value="0">Zaubertrick</option>
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5</option>
-              <option value="6">6</option>
-              <option value="7">7</option>
-              <option value="8">8</option>
-              <option value="9">9</option>
-            </select>
-            <input id="spell-class" placeholder="Klassen (z.B. Wizard, Sorcerer)" />
-          </div>
-          <div class="form-row">
-            <input id="spell-casting-time" placeholder="Zauberdauer (z.B. 1 action)" />
-            <input id="spell-range" placeholder="Reichweite" />
-            <input id="spell-components" placeholder="Komponenten (V, S, M)" />
-            <input id="spell-duration" placeholder="Wirkungsdauer" />
-            <label class="inline-checkbox"><input type="checkbox" id="spell-concentration" /> Konzentration</label>
-            <label class="inline-checkbox"><input type="checkbox" id="spell-ritual" /> Ritual</label>
-          </div>
-          <div class="form-row">
-            <input id="spell-material" placeholder="Materialkomponente (optional)" />
-          </div>
-          <div class="form-row">
-            <textarea id="spell-desc" placeholder="Beschreibung" rows="3"></textarea>
-          </div>
-          <div class="form-row">
-            <textarea id="spell-higher-level" placeholder="Bei höherem Grad (optional)" rows="2"></textarea>
-          </div>
-          <button id="spell-add-btn">Hinzufügen</button>
-        </details>
+        <div class="lib-head" data-kind="spells"></div>
   
         <div class="encounter-layout">
           <div class="panel encounter-sidebar">
@@ -417,6 +272,28 @@
       </section>
 
       <section>
+        <h2>Charakter-Abgleich</h2>
+        <div class="muted small">Für die aktuell gewählte Kampagne (oben in der Kopfzeile). Adresse, Kampagnen-Token und Schlüssel kommen aus der Verwaltung der Charaktererstellung dort (Kampagne → Abgleich-Schlüssel erzeugen).</div>
+        <div class="row" style="margin-top:8px">
+          <label for="sync-url">Adresse</label>
+          <input type="url" id="sync-url" placeholder="https://charaktererstellung.example.org" style="flex:1;min-width:0" />
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label for="sync-token">Kampagnen-Token dort</label>
+          <input type="text" id="sync-token" style="flex:1;min-width:0" />
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label for="sync-key">Schlüssel</label>
+          <input type="password" id="sync-key" style="flex:1;min-width:0" />
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button id="sync-settings-save" class="small-btn">Speichern</button>
+          <button id="sync-settings-check" class="small-btn">Verbindung prüfen</button>
+        </div>
+        <div id="sync-settings-status" class="muted small" style="margin-top:6px"></div>
+      </section>
+
+      <section>
         <h2>Abenteuer von D&amp;D Beyond</h2>
         <button id="btn-book-import" class="wide">📖 Kapitel in diese Kampagne importieren</button>
         <div class="muted small" style="margin-top:6px">Ein gekauftes Abenteuer kapitelweise: Abschnitte kommen unter Kapitel (nummerierte Bereiche darunter), „Roleplaying …“ NPCs, Karten Handouts. Vor dem Import lässt sich jede Zeile ändern.</div>
@@ -460,8 +337,11 @@
   <script src="/shared/charsheet.js"></script>
   <script src="/shared/levelup.js"></script>
   <script src="/shared/monstersheet.js"></script>
+  <script src="entryform.js"></script>
   <script src="library.js"></script>
   <script src="options.js"></script>
+  <script src="importer.js"></script>
+  <script src="exporter.js"></script>
   <script src="translate.js"></script>
   <script type="module" src="app.js"></script>
 </body>

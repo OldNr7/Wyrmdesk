@@ -8,7 +8,6 @@ const state = {
   spells: [],
 };
 
-const editingMonsters = new Set();
 const expandedMonsterStats = new Set();
 
 // A spell or an item on the beamer: its name as the title, the sheet below. Hidden again with the
@@ -40,22 +39,6 @@ async function api(path, method = "GET", body) {
   return resp.json();
 }
 
-// "+ Import" of one Open5e hit. A name the library already has is refused (409), like the import of a
-// whole category skips it.
-async function importOpen5eOne(btn, path, reload) {
-  btn.disabled = true;
-  btn.textContent = t("Importiere...");
-  try {
-    await api(path, "POST");
-  } catch (err) {
-    btn.textContent = err.status === 409 ? t("Schon vorhanden") : t("Fehler");
-    if (err.status !== 409) btn.disabled = false;
-    return;
-  }
-  btn.textContent = t("✓ Importiert");
-  await reload();
-}
-
 async function uploadAvatar(avatarPath, file) {
   const resp = await fetch(`${avatarPath}?filename=${encodeURIComponent(file.name)}`, {
     method: "POST",
@@ -63,14 +46,6 @@ async function uploadAvatar(avatarPath, file) {
   });
   if (!resp.ok) throw new Error(await resp.text());
   return resp.json();
-}
-
-// Shown on every Open5e search result, so the source (and 2024-ruleset
-// content in particular) is visible before the DM imports anything.
-function open5eSourceBadgeHtml(entry) {
-  const source = entry.source_name ? `<span class="muted">${escapeHtml(entry.source_name)}</span>` : "";
-  const badge2024 = entry.is_2024 ? '<span class="warn-text">2024-Regeln</span>' : "";
-  return `${source}${badge2024}`;
 }
 
 function escapeHtml(str) {
@@ -91,6 +66,9 @@ const firstLine = (s) => {
   const lines = String(s || "").split("\n").filter((l) => l.trim());
   return lines.length > 1 ? `${lines[0]} …` : lines[0] || "";
 };
+
+const noEntriesHtml = (all) =>
+  `<p class="muted">${all.length ? t("Keine Treffer für die aktuellen Filter.") : t("Noch leer. „⇩ Importieren“ holt zum Beispiel die Grundregeln.")}</p>`;
 
 // ---------- bestiary: custom monsters ----------
 
@@ -233,7 +211,7 @@ function renderCustomMonsters() {
   el.innerHTML = "";
   const filtered = getFilteredCustomMonsters();
   if (filtered.length === 0) {
-    el.innerHTML = `<p class="muted">${t("Keine Treffer für die aktuellen Filter.")}</p>`;
+    el.innerHTML = noEntriesHtml(state.customMonsters);
     return;
   }
   for (const m of filtered) {
@@ -242,42 +220,24 @@ function renderCustomMonsters() {
     const row = document.createElement("div");
     row.className = "list-item";
 
-    if (editingMonsters.has(m.id)) {
+    if (isEditing("monsters", m.id)) {
       row.classList.add("editing");
-      row.innerHTML = `
-        <div class="e-sheet">${charSheetFormHtml(m, "monster")}</div>
-        <div class="edit-row">
-          <button class="save-btn">${t("Speichern")}</button>
-          <button class="ghost cancel-btn">${t("Abbrechen")}</button>
-        </div>
-      `;
-      bindCharSheetForm(row.querySelector(".e-sheet"));
-      row.querySelector(".save-btn").addEventListener("click", async () => {
-        const body = readCharSheetForm(row.querySelector(".e-sheet"), "monster");
-        if (!body.name || body.max_hp === null || body.ac === null) return alert(t("Name, HP und AC sind nötig."));
-        // Keep the Open5e actions/traits; the sheet only edits the remaining keys.
-        body.stat_block = { ...(m.stat_block || {}), ...body.stat_block };
+      row.append(editorNode("monsters", m, {
+        render: renderCustomMonsters,
+        reload: loadCustomMonsters,
         // Reviewing and re-saving an import is how the DM confirms it's correct.
-        body.verified = true;
-        await api(`/api/monsters/custom/${m.id}`, "PUT", body);
-        editingMonsters.delete(m.id);
-        await loadCustomMonsters();
-      });
-      row.querySelector(".cancel-btn").addEventListener("click", () => {
-        editingMonsters.delete(m.id);
-        renderCustomMonsters();
-      });
+        change: (body) => ({ ...body, verified: true }),
+      }));
     } else {
       const avatarEl = m.avatar_path
         ? `<img class="avatar" src="${m.avatar_path}" />`
         : `<div class="avatar-placeholder">${iconFor("monster", m.creature_type)}</div>`;
       row.innerHTML = `
         ${avatarEl}
-        <strong>${escapeHtml(m.name)}</strong>
+        <div class="row-text"><strong>${escapeHtml(m.name)}</strong>
         ${!m.verified ? `<span class="warn-text">${t("⚠ Zu kontrollieren")}</span>` : ""}
         <span class="muted">HP ${m.max_hp} · AC ${m.ac} · Init ${signed(m.initiative_bonus)} · CR ${escapeHtml(m.challenge_rating || "-")}</span>
-        <span class="muted">${escapeHtml(firstLine(m.notes))}</span>
-        <span class="spacer"></span>
+        <span class="muted">${escapeHtml(firstLine(originText(m.notes)))}</span></div>
         <label class="avatar-upload-label">${t("Bild")}
           <input type="file" accept="image/*" class="avatar-input" hidden />
         </label>
@@ -317,17 +277,12 @@ function renderCustomMonsters() {
           stat_block: m.stat_block,
           creature_type: m.creature_type,
         });
-        editingMonsters.add(copy.id);
+        startEditing("monsters", copy.id);
         await loadCustomMonsters();
-        const input = [...document.querySelectorAll("#custom-monster-list .editing input")].find((el) => el.value === copy.name);
-        if (input) {
-          input.scrollIntoView({ block: "center" });
-          input.focus();
-          input.select();
-        }
+        focusEditor("monsters", copy.id);
       });
       row.querySelector(".edit-btn").addEventListener("click", () => {
-        editingMonsters.add(m.id);
+        startEditing("monsters", m.id);
         renderCustomMonsters();
       });
       row.querySelector(".del-btn").addEventListener("click", async () => {
@@ -337,7 +292,7 @@ function renderCustomMonsters() {
     }
     wrap.appendChild(row);
 
-    if (expandedMonsterStats.has(m.id) && !editingMonsters.has(m.id)) {
+    if (expandedMonsterStats.has(m.id) && !isEditing("monsters", m.id)) {
       const sb = document.createElement("div");
       sb.innerHTML = renderCharSheet(m, "monster");
       wrap.appendChild(sb);
@@ -346,102 +301,6 @@ function renderCustomMonsters() {
     el.appendChild(wrap);
   }
 }
-
-const cmSheetEl = document.getElementById("cm-sheet");
-cmSheetEl.innerHTML = charSheetFormHtml(null, "monster");
-bindCharSheetForm(cmSheetEl);
-
-document.getElementById("cm-add-btn").addEventListener("click", async () => {
-  const body = readCharSheetForm(cmSheetEl, "monster");
-  if (!body.name || body.max_hp === null || body.ac === null) return alert(t("Name, HP und AC sind nötig."));
-  await api("/api/monsters/custom", "POST", body);
-  cmSheetEl.innerHTML = charSheetFormHtml(null, "monster");
-  bindCharSheetForm(cmSheetEl);
-  await loadCustomMonsters();
-});
-
-document.getElementById("open5e-search-btn").addEventListener("click", async () => {
-  const q = document.getElementById("open5e-search-input").value.trim();
-  if (!q) return;
-  const results = await api(`/api/monsters/open5e/search?q=${encodeURIComponent(q)}`);
-  const el = document.getElementById("open5e-results");
-  el.innerHTML = "";
-  for (const m of results) {
-    const row = document.createElement("div");
-    row.className = "list-item";
-    row.innerHTML = `
-      <strong>${escapeHtml(m.name)}</strong>
-      <span class="muted">HP ${m.hp} · AC ${m.ac} · CR ${escapeHtml(m.challenge_rating || "-")} · ${escapeHtml(m.type || "")}</span>
-      ${open5eSourceBadgeHtml(m)}
-      <span class="spacer"></span>
-      <button class="import-btn">${t("+ Import")}</button>
-    `;
-    row.querySelector(".import-btn").addEventListener("click", (ev) => importOpen5eOne(ev.target, `/api/monsters/custom/import-open5e/${m.slug}`, loadCustomMonsters));
-    el.appendChild(row);
-  }
-});
-
-// ---------- bestiary: import monsters from an .odt/.docx sourcebook chapter ----------
-
-async function uploadOdtForParsing(file) {
-  const resp = await fetch(`/api/monsters/custom/parse-doc?filename=${encodeURIComponent(file.name)}`, {
-    method: "POST",
-    body: file,
-  });
-  if (!resp.ok) throw new Error(await resp.text());
-  return resp.json();
-}
-
-document.getElementById("odt-import-btn").addEventListener("click", async () => {
-  const input = document.getElementById("odt-import-input");
-  const file = input.files[0];
-  if (!file) return alert(t("Bitte zuerst eine .odt- oder .docx-Datei auswählen."));
-  const btn = document.getElementById("odt-import-btn");
-  const el = document.getElementById("odt-import-results");
-  btn.disabled = true;
-  btn.textContent = t("Lese ein...");
-  try {
-    const candidates = await uploadOdtForParsing(file);
-    el.innerHTML =
-      candidates.length === 0 ? `<p class="muted">${t("Keine Statblocks erkannt.")}</p>` : "";
-    for (const candidate of candidates) {
-      const wrap = document.createElement("div");
-      wrap.className = "list-item editing";
-      wrap.innerHTML = `
-        <div class="e-sheet"></div>
-        <div class="edit-row">
-          <button class="save-btn">${t("In Bestiarium übernehmen")}</button>
-          <button class="ghost cancel-btn">${t("Verwerfen")}</button>
-        </div>
-      `;
-      const sheetEl = wrap.querySelector(".e-sheet");
-      sheetEl.innerHTML = charSheetFormHtml(candidate, "monster");
-      bindCharSheetForm(sheetEl);
-      wrap.querySelector(".save-btn").addEventListener("click", async (ev) => {
-        const body = readCharSheetForm(sheetEl, "monster");
-        if (!body.name || body.max_hp === null || body.ac === null) {
-          return alert(t("Name, HP und AC sind nötig (ggf. in den Feldern ergänzen)."));
-        }
-        // The simple form only edits the top-level fields; keep the parsed actions/traits.
-        body.stat_block = { ...(candidate.stat_block || {}), ...body.stat_block };
-        body.source = "import";
-        body.verified = false;
-        ev.target.disabled = true;
-        await api("/api/monsters/custom", "POST", body);
-        wrap.remove();
-        await loadCustomMonsters();
-      });
-      wrap.querySelector(".cancel-btn").addEventListener("click", () => wrap.remove());
-      el.appendChild(wrap);
-    }
-  } catch (err) {
-    alert(t("Einlesen fehlgeschlagen: {error}", { error: err.message }));
-  } finally {
-    btn.disabled = false;
-    btn.textContent = t("Datei einlesen");
-    input.value = "";
-  }
-});
 
 // ---------- items & spells: shared generic filter helper ----------
 
@@ -483,7 +342,6 @@ function updateScopedFilterToggleLabels(scope, specs) {
 
 const itemFilters = { search: "", item_type: new Set(), rarity: new Set(), source: new Set() };
 const RARITY_ORDER = ["common", "uncommon", "rare", "very rare", "legendary", "artifact", ""];
-const editingItems = new Set();
 
 async function loadCustomItems() {
   state.items = await api("/api/items/custom");
@@ -558,186 +416,6 @@ function itemIcon(itemType) {
   return hit ? hit[1] : "🎒";
 }
 
-// ---------- item values (stat_block), edited in the item forms ----------
-// Weapon: {category, damage_dice, damage_type, properties, bonus}; armor: see ARMOR_CATEGORIES;
-// besides cost and weight. Stored the way Open5e delivers them (English, pounds, "1d8").
-
-const DAMAGE_TYPES = ["slashing", "piercing", "bludgeoning", "fire", "cold", "lightning", "thunder", "acid", "poison", "necrotic", "radiant", "force", "psychic"];
-// Properties with a value: the range in feet or the two-handed damage.
-const PROP_ARGS = { ammunition: t("z.B. 80/320"), thrown: t("z.B. 20/60"), versatile: t("z.B. 1W10") };
-const diceEn = (s) => String(s || "").trim().replace(/(\d*)\s*[wW]\s*(\d+)/g, "$1d$2");
-const NAME_BONUS_RE = /(^|[\s(])\+([1-3])(?=[\s)]|$)/;
-
-// Weight of one piece: stored in pounds like the Open5e import ("55 lb."), shown in kg on a German UI.
-const itemWeightValue = (it) => {
-  const lb = parseWeightLb(it && it.stat_block && it.stat_block.weight);
-  return lb == null ? "" : weightNumber(lb);
-};
-
-function itemStatsHtml(it) {
-  const sb = (it && it.stat_block) || {};
-  const a = sb.armor || null;
-  const w = sb.weapon || null;
-  const kind = a ? "armor" : w ? "weapon" : "";
-  const bonus = (a ? a.bonus : w ? w.bonus : 0) || (it && kind ? magicBonus(it) : 0);
-  const opt = (v, label, cur) => `<option value="${escapeHtml(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${escapeHtml(label)}</option>`;
-  const props = new Map(weaponProps(w || {}).map((p) => [p.key, p.arg]));
-  const argValue = (key) => {
-    const v = props.get(key) || "";
-    return key === "versatile" ? diceDe(v) : v.replace(/^range\s*/i, "");
-  };
-  const cats = [...WEAPON_CATEGORIES];
-  if (w && w.category && !cats.some(([v]) => v.toLowerCase() === w.category.toLowerCase())) cats.push([w.category, w.category]);
-  const cat = w ? (cats.find(([v]) => v.toLowerCase() === String(w.category || "").toLowerCase()) || ["Simple Melee"])[0] : "Simple Melee";
-  const dex = a ? (a.max_dex == null ? "" : String(a.max_dex)) : "";
-  const dexOptions = [["", t("voll")], ["2", t("höchstens +2")], ["0", t("keiner")]];
-  if (!dexOptions.some(([v]) => v === dex)) dexOptions.push([dex, t("höchstens +{n}", { n: dex })]);
-  const unit = weightUnit();
-  return `
-    <div class="edit-row">
-      <label class="inline-label">${t("Werte")}
-        <select class="e-kind">${opt("", t("keine (Gegenstand)"), kind)}${opt("weapon", t("Waffe"), kind)}${opt("armor", t("Rüstung oder Schild"), kind)}</select>
-      </label>
-      <label class="inline-label e-for-stats">${t("Magischer Bonus")}
-        <select class="e-magic">${[0, 1, 2, 3].map((n) => opt(n, n ? `+${n}` : "–", bonus)).join("")}</select>
-      </label>
-      <label class="inline-label">${t("Preis")}
-        <input class="e-cost" size="8" value="${escapeHtml(sb.cost || "")}" placeholder="${t("z.B. 15 gp")}" />
-      </label>
-      <label class="inline-label">${t("Gewicht ({unit})", { unit })}
-        <input class="e-weight" size="6" type="text" inputmode="decimal" value="${itemWeightValue(it)}" title="${t("Gewicht pro Stück in {unit}", { unit })}" />
-      </label>
-    </div>
-    <div class="edit-row e-for-weapon">
-      <label class="inline-label">${t("Kategorie")}
-        <select class="e-w-cat">${cats.map(([v, l]) => opt(v, l, cat)).join("")}</select>
-      </label>
-      <label class="inline-label">${t("Schaden")}
-        <input class="e-w-dice" size="6" value="${escapeHtml(diceDe(w ? w.damage_dice : ""))}" placeholder="${t("z.B. 1W8")}" />
-      </label>
-      <select class="e-w-type" title="${t("Schadensart")}">${DAMAGE_TYPES.map((k) => opt(k, DAMAGE_TYPE_DE[k] || k, w ? w.damage_type : "slashing")).join("")}</select>
-    </div>
-    <div class="edit-row e-for-weapon">
-      ${Object.entries(WEAPON_PROPERTIES)
-        .map(
-          ([key, [label, info]]) => `<label class="inline-checkbox" title="${escapeHtml(info)}"><input type="checkbox" data-prop="${key}" ${props.has(key) ? "checked" : ""} /> ${escapeHtml(label)}</label>${
-            PROP_ARGS[key] ? `<input class="e-prop-arg" data-prop-arg="${key}" size="7" value="${escapeHtml(argValue(key))}" placeholder="${PROP_ARGS[key]}" />` : ""
-          }`
-        )
-        .join("")}
-    </div>
-    <div class="edit-row e-for-armor">
-      <label class="inline-label">${t("Kategorie")}
-        <select class="e-armor-cat">${ARMOR_CATEGORIES.map(([v, l]) => opt(v, l, a ? a.category : "light")).join("")}</select>
-      </label>
-      <label class="inline-label">${t("Basis-RK")}
-        <input class="e-armor-base" type="number" min="0" style="width: 5em" value="${a ? valOrEmpty(a.base_ac) : ""}" />
-      </label>
-      <label class="inline-label">${t("GES-Bonus")}
-        <select class="e-armor-dex">${dexOptions.map(([v, l]) => opt(v, l, dex)).join("")}</select>
-      </label>
-      <label class="inline-label">${t("Mindest-STÄ")}
-        <input class="e-armor-str" type="number" min="0" style="width: 4em" value="${a && a.str_req ? a.str_req : ""}" />
-      </label>
-      <label class="inline-checkbox"><input type="checkbox" class="e-armor-stealth" ${a && a.stealth_disadvantage ? "checked" : ""} /> ${t("Nachteil auf Heimlichkeit")}</label>
-    </div>`;
-}
-
-// Shows the fields that fit the chosen kind; the armor category sets its usual DEX cap, and
-// "+1" typed into the name sets the magic bonus.
-function bindItemStats(container, nameInput) {
-  const q = (s) => container.querySelector(s);
-  const show = () => {
-    const kind = q(".e-kind").value;
-    container.querySelectorAll(".e-for-weapon").forEach((el) => (el.style.display = kind === "weapon" ? "" : "none"));
-    container.querySelectorAll(".e-for-armor").forEach((el) => (el.style.display = kind === "armor" ? "" : "none"));
-    container.querySelectorAll(".e-for-stats").forEach((el) => (el.style.display = kind ? "" : "none"));
-  };
-  q(".e-kind").addEventListener("change", show);
-  q(".e-armor-cat").addEventListener("change", () => {
-    const cat = q(".e-armor-cat").value;
-    const cap = ARMOR_DEX_CAP[cat];
-    q(".e-armor-dex").value = cap == null ? "" : String(cap);
-    if (cat === "shield" && !q(".e-armor-base").value) q(".e-armor-base").value = 2;
-  });
-  if (nameInput) {
-    nameInput.addEventListener("input", () => {
-      const m = NAME_BONUS_RE.exec(nameInput.value);
-      if (m) q(".e-magic").value = m[2];
-    });
-  }
-  show();
-}
-
-const propKey = (p) => (/^([a-z-]+)/i.exec(String(p).trim()) || [, String(p)])[1].toLowerCase();
-
-// The stat_block of the form; {error} for input that is no number or no dice.
-function readItemStats(container, it) {
-  const q = (s) => container.querySelector(s);
-  const prev = (it && it.stat_block) || {};
-  const sb = { ...prev };
-  delete sb.armor;
-  delete sb.weapon;
-  const cost = q(".e-cost").value.trim();
-  if (cost) sb.cost = cost;
-  else delete sb.cost;
-  // Unchanged weight text keeps the stored value (e.g. "1/4 lb."), empty removes it.
-  const wv = q(".e-weight").value.trim();
-  if (wv !== itemWeightValue(it)) {
-    const lb = readWeightInput(wv);
-    if (lb === undefined) return { error: t("Das Gewicht ist keine Zahl.") };
-    if (lb == null) delete sb.weight;
-    else sb.weight = `${Math.round(lb * 1000) / 1000} lb.`;
-  }
-  const kind = q(".e-kind").value;
-  const bonus = Number(q(".e-magic").value) || 0;
-  if (kind === "weapon") {
-    const dice = diceEn(q(".e-w-dice").value);
-    if (dice && !/^\d*d\d+(\s*[+-]\s*\d+)?$/i.test(dice)) return { error: t("Der Schaden ist kein Würfel wie 1W8.") };
-    // Properties the form doesn't know (e.g. from third-party books) stay.
-    const known = new Set(Object.keys(WEAPON_PROPERTIES));
-    const properties = ((prev.weapon && prev.weapon.properties) || []).filter((p) => !known.has(propKey(p)));
-    for (const box of container.querySelectorAll("[data-prop]:checked")) {
-      const key = box.dataset.prop;
-      const argEl = container.querySelector(`[data-prop-arg="${key}"]`);
-      const arg = argEl ? argEl.value.trim() : "";
-      if (!arg) properties.push(key);
-      else if (key === "versatile") properties.push(`versatile (${diceEn(arg)})`);
-      else properties.push(`${key} (range ${arg.replace(/\s+/g, "")})`);
-    }
-    sb.weapon = {
-      ...(prev.weapon || {}),
-      category: q(".e-w-cat").value,
-      damage_dice: dice || null,
-      damage_type: q(".e-w-type").value,
-      properties,
-      bonus,
-    };
-  } else if (kind === "armor") {
-    const category = q(".e-armor-cat").value;
-    const base = parseInt(q(".e-armor-base").value, 10);
-    const dex = q(".e-armor-dex").value;
-    const str = parseInt(q(".e-armor-str").value, 10);
-    sb.armor = {
-      ...(prev.armor || {}),
-      category,
-      base_ac: isNaN(base) ? (category === "shield" ? 2 : 10) : base,
-      max_dex: dex === "" ? null : Number(dex),
-      bonus,
-      str_req: isNaN(str) || !str ? null : str,
-      stealth_disadvantage: q(".e-armor-stealth").checked,
-    };
-  }
-  return { stat_block: Object.keys(sb).length ? sb : null };
-}
-
-// Item type for weapons and armor left without one, the way the SRD import names them.
-function defaultItemType(sb) {
-  if (sb && sb.weapon) return `Weapon (${String(sb.weapon.category || "").toLowerCase()})`;
-  if (sb && sb.armor) return sb.armor.category === "shield" ? "Shield" : `Armor (${sb.armor.category})`;
-  return null;
-}
-
 function itemSummary(it) {
   const sb = it.stat_block || {};
   const w = itemWeightValue(it);
@@ -758,57 +436,16 @@ function renderCustomItems() {
   el.innerHTML = "";
   const filtered = getFilteredItems();
   if (filtered.length === 0) {
-    el.innerHTML = `<p class="muted">${t("Keine Treffer für die aktuellen Filter.")}</p>`;
+    el.innerHTML = noEntriesHtml(state.items);
     return;
   }
   for (const it of filtered) {
     const wrap = document.createElement("div");
     const row = document.createElement("div");
     row.className = "list-item";
-    if (editingItems.has(it.id)) {
-      row.classList.add("item-edit");
-      row.innerHTML = `
-        <div class="edit-row">
-          <input class="e-name" value="${escapeHtml(it.name)}" placeholder="${t("Name")}" />
-          <input class="e-type" value="${escapeHtml(it.item_type || "")}" placeholder="${t("Typ")}" />
-          <select class="e-rarity">
-            ${["", "common", "uncommon", "rare", "very rare", "legendary", "artifact"]
-              .map((r) => `<option value="${r}" ${it.rarity === r ? "selected" : ""}>${r || t("-- Seltenheit --")}</option>`)
-              .join("")}
-          </select>
-          <label class="inline-checkbox"><input type="checkbox" class="e-attunement" ${it.requires_attunement ? "checked" : ""} /> ${t("Attunement")}</label>
-        </div>
-        ${itemStatsHtml(it)}
-        <div class="edit-row">
-          <textarea class="e-desc" rows="3" placeholder="${t("Beschreibung")}">${escapeHtml(it.desc || "")}</textarea>
-        </div>
-        <div class="edit-row">
-          <button class="save-btn">${t("Speichern")}</button>
-          <button class="ghost cancel-btn">${t("Abbrechen")}</button>
-        </div>
-      `;
-      row.querySelector(".save-btn").addEventListener("click", async () => {
-        const name = row.querySelector(".e-name").value.trim();
-        if (!name) return alert(t("Name ist nötig."));
-        const stats = readItemStats(row, it);
-        if (stats.error) return alert(stats.error);
-        const body = {
-          name,
-          item_type: row.querySelector(".e-type").value.trim() || defaultItemType(stats.stat_block),
-          rarity: row.querySelector(".e-rarity").value || null,
-          requires_attunement: row.querySelector(".e-attunement").checked,
-          desc: row.querySelector(".e-desc").value.trim() || null,
-          stat_block: stats.stat_block,
-        };
-        await api(`/api/items/custom/${it.id}`, "PUT", body);
-        editingItems.delete(it.id);
-        await loadCustomItems();
-      });
-      bindItemStats(row, row.querySelector(".e-name"));
-      row.querySelector(".cancel-btn").addEventListener("click", () => {
-        editingItems.delete(it.id);
-        renderCustomItems();
-      });
+    if (isEditing("items", it.id)) {
+      row.classList.add("editing");
+      row.append(editorNode("items", it, { render: renderCustomItems, reload: loadCustomItems }));
     } else {
       const avatarEl = it.avatar_path
         ? `<img class="avatar" src="${it.avatar_path}" />`
@@ -854,17 +491,12 @@ function renderCustomItems() {
           desc: it.desc,
           stat_block: it.stat_block,
         });
-        editingItems.add(copy.id);
+        startEditing("items", copy.id);
         await loadCustomItems();
-        const input = [...document.querySelectorAll("#custom-item-list .e-name")].find((el) => el.value === copy.name);
-        if (input) {
-          input.scrollIntoView({ block: "center" });
-          input.focus();
-          input.select();
-        }
+        focusEditor("items", copy.id);
       });
       row.querySelector(".edit-btn").addEventListener("click", () => {
-        editingItems.add(it.id);
+        startEditing("items", it.id);
         renderCustomItems();
       });
       row.querySelector(".del-btn").addEventListener("click", async () => {
@@ -874,7 +506,7 @@ function renderCustomItems() {
     }
     wrap.appendChild(row);
 
-    if (expandedItemStats.has(it.id) && !editingItems.has(it.id)) {
+    if (expandedItemStats.has(it.id) && !isEditing("items", it.id)) {
       const sb = document.createElement("div");
       sb.innerHTML = itemSheetHtml(it) + trFieldsHtml([[t("Beschreibung"), it.desc, it.desc_de]]);
       wrap.appendChild(sb);
@@ -883,79 +515,6 @@ function renderCustomItems() {
     el.appendChild(wrap);
   }
 }
-
-document.getElementById("open5e-item-search-btn").addEventListener("click", async () => {
-  const q = document.getElementById("open5e-item-search-input").value.trim();
-  if (!q) return;
-  const results = await api(`/api/items/open5e/search?q=${encodeURIComponent(q)}`);
-  const el = document.getElementById("open5e-item-results");
-  el.innerHTML = "";
-  for (const r of results) {
-    const row = document.createElement("div");
-    row.className = "list-item";
-    row.innerHTML = `
-      <strong>${escapeHtml(r.name)}</strong>
-      <span class="muted">${escapeHtml(r.item_type || "")} · ${escapeHtml(r.rarity || "")}</span>
-      ${open5eSourceBadgeHtml(r)}
-      <span class="spacer"></span>
-      <button class="import-btn">${t("+ Import")}</button>
-    `;
-    row.querySelector(".import-btn").addEventListener("click", (ev) => importOpen5eOne(ev.target, `/api/items/custom/import-open5e/${r.slug}`, loadCustomItems));
-    el.appendChild(row);
-  }
-});
-
-const resetItemStatsForm = () => {
-  const box = document.getElementById("item-armor-row");
-  box.innerHTML = itemStatsHtml(null);
-  bindItemStats(box, null);
-};
-resetItemStatsForm();
-// "+1" typed into the name of a new item sets its magic bonus.
-document.getElementById("item-name").addEventListener("input", (e) => {
-  const m = NAME_BONUS_RE.exec(e.target.value);
-  const sel = document.querySelector("#item-armor-row .e-magic");
-  if (m && sel) sel.value = m[2];
-});
-
-document.getElementById("srd-equipment-btn").addEventListener("click", async (ev) => {
-  const btn = ev.currentTarget;
-  btn.disabled = true;
-  btn.textContent = t("Importiere...");
-  try {
-    const res = await api("/api/items/custom/import-srd-equipment", "POST");
-    btn.textContent = `✓ ${t("{added} importiert, {skipped} schon vorhanden", { added: res.added.length, skipped: res.skipped })}`;
-    await loadCustomItems();
-  } catch (err) {
-    btn.textContent = t("+ SRD-Rüstungen & Waffen importieren");
-    alert(t("Import fehlgeschlagen: ") + err.message);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-document.getElementById("item-add-btn").addEventListener("click", async () => {
-  const name = document.getElementById("item-name").value.trim();
-  if (!name) return alert(t("Name ist nötig."));
-  const stats = readItemStats(document.getElementById("item-armor-row"), null);
-  if (stats.error) return alert(stats.error);
-  const body = {
-    name,
-    item_type: document.getElementById("item-type").value.trim() || defaultItemType(stats.stat_block),
-    rarity: document.getElementById("item-rarity").value || null,
-    requires_attunement: document.getElementById("item-attunement").checked,
-    desc: document.getElementById("item-desc").value.trim() || null,
-    stat_block: stats.stat_block,
-  };
-  await api("/api/items/custom", "POST", body);
-  resetItemStatsForm();
-  document.getElementById("item-name").value = "";
-  document.getElementById("item-type").value = "";
-  document.getElementById("item-rarity").value = "";
-  document.getElementById("item-attunement").checked = false;
-  document.getElementById("item-desc").value = "";
-  await loadCustomItems();
-});
 
 document.getElementById("item-search").addEventListener("input", (e) => {
   itemFilters.search = e.target.value.trim().toLowerCase();
@@ -975,7 +534,6 @@ document.getElementById("item-filter-reset").addEventListener("click", () => {
 // ---------- spells ----------
 
 const spellFilters = { search: "", school: new Set(), level_int: new Set(), dnd_class: new Set(), source: new Set() };
-const editingSpells = new Set();
 const expandedSpellDesc = new Set();
 
 function spellClassList(spell) {
@@ -1055,66 +613,16 @@ function renderCustomSpells() {
   el.innerHTML = "";
   const filtered = getFilteredSpells();
   if (filtered.length === 0) {
-    el.innerHTML = `<p class="muted">${t("Keine Treffer für die aktuellen Filter.")}</p>`;
+    el.innerHTML = noEntriesHtml(state.spells);
     return;
   }
   for (const sp of filtered) {
     const wrap = document.createElement("div");
     const row = document.createElement("div");
     row.className = "list-item";
-    if (editingSpells.has(sp.id)) {
-      row.innerHTML = `
-        <div class="edit-row">
-          <input class="e-name" value="${escapeHtml(sp.name)}" placeholder="${t("Name")}" />
-          <input class="e-school" value="${escapeHtml(sp.school || "")}" placeholder="${t("Schule")}" />
-          <input class="e-level" type="number" min="0" max="9" value="${sp.level_int ?? ""}" placeholder="${t("Grad")}" />
-          <input class="e-class" value="${escapeHtml(sp.dnd_class || "")}" placeholder="${t("Klassen")}" />
-        </div>
-        <div class="edit-row">
-          <input class="e-casting" value="${escapeHtml(sp.casting_time || "")}" placeholder="${t("Zauberdauer")}" />
-          <input class="e-range" value="${escapeHtml(sp.range || "")}" placeholder="${t("Reichweite")}" />
-          <input class="e-components" value="${escapeHtml(sp.components || "")}" placeholder="${t("Komponenten")}" />
-          <input class="e-duration" value="${escapeHtml(sp.duration || "")}" placeholder="${t("Wirkungsdauer")}" />
-        </div>
-        <div class="edit-row">
-          <label class="inline-checkbox"><input type="checkbox" class="e-concentration" ${sp.concentration ? "checked" : ""} /> ${t("Konzentration")}</label>
-          <label class="inline-checkbox"><input type="checkbox" class="e-ritual" ${sp.ritual ? "checked" : ""} /> ${t("Ritual")}</label>
-        </div>
-        <div class="edit-row">
-          <textarea class="e-desc" rows="3" placeholder="${t("Beschreibung")}">${escapeHtml(sp.desc || "")}</textarea>
-        </div>
-        <div class="edit-row">
-          <button class="save-btn">${t("Speichern")}</button>
-          <button class="ghost cancel-btn">${t("Abbrechen")}</button>
-        </div>
-      `;
-      row.querySelector(".save-btn").addEventListener("click", async () => {
-        const name = row.querySelector(".e-name").value.trim();
-        if (!name) return alert(t("Name ist nötig."));
-        const levelVal = row.querySelector(".e-level").value;
-        const body = {
-          name,
-          school: row.querySelector(".e-school").value.trim() || null,
-          level_int: levelVal === "" ? null : parseInt(levelVal, 10),
-          dnd_class: row.querySelector(".e-class").value.trim() || null,
-          casting_time: row.querySelector(".e-casting").value.trim() || null,
-          range: row.querySelector(".e-range").value.trim() || null,
-          components: row.querySelector(".e-components").value.trim() || null,
-          material: sp.material || null,
-          duration: row.querySelector(".e-duration").value.trim() || null,
-          concentration: row.querySelector(".e-concentration").checked,
-          ritual: row.querySelector(".e-ritual").checked,
-          higher_level: sp.higher_level || null,
-          desc: row.querySelector(".e-desc").value.trim() || null,
-        };
-        await api(`/api/spells/custom/${sp.id}`, "PUT", body);
-        editingSpells.delete(sp.id);
-        await loadCustomSpells();
-      });
-      row.querySelector(".cancel-btn").addEventListener("click", () => {
-        editingSpells.delete(sp.id);
-        renderCustomSpells();
-      });
+    if (isEditing("spells", sp.id)) {
+      row.classList.add("editing");
+      row.append(editorNode("spells", sp, { render: renderCustomSpells, reload: loadCustomSpells }));
     } else {
       const levelLabel = sp.level_int === 0 ? t("Zaubertrick") : sp.level_int != null ? `Grad ${sp.level_int}` : "";
       const school = spellSchoolIcon(sp.school);
@@ -1136,7 +644,7 @@ function renderCustomSpells() {
         renderCustomSpells();
       });
       row.querySelector(".edit-btn").addEventListener("click", () => {
-        editingSpells.add(sp.id);
+        startEditing("spells", sp.id);
         renderCustomSpells();
       });
       row.querySelector(".del-btn").addEventListener("click", async () => {
@@ -1146,7 +654,7 @@ function renderCustomSpells() {
     }
     wrap.appendChild(row);
 
-    if (expandedSpellDesc.has(sp.id) && !editingSpells.has(sp.id)) {
+    if (expandedSpellDesc.has(sp.id) && !isEditing("spells", sp.id)) {
       const details = document.createElement("div");
       details.innerHTML = spellSheetHtml(sp) + trFieldsHtml([
         [t("Beschreibung"), sp.desc, sp.desc_de], [t("Bei höherem Grad"), sp.higher_level, sp.higher_level_de], [t("Material"), sp.material, sp.material_de],
@@ -1157,66 +665,6 @@ function renderCustomSpells() {
     el.appendChild(wrap);
   }
 }
-
-document.getElementById("open5e-spell-search-btn").addEventListener("click", async () => {
-  const q = document.getElementById("open5e-spell-search-input").value.trim();
-  if (!q) return;
-  const results = await api(`/api/spells/open5e/search?q=${encodeURIComponent(q)}`);
-  const el = document.getElementById("open5e-spell-results");
-  el.innerHTML = "";
-  for (const r of results) {
-    const row = document.createElement("div");
-    row.className = "list-item";
-    const levelLabel = r.level_int === 0 ? t("Zaubertrick") : `Grad ${r.level_int}`;
-    row.innerHTML = `
-      <strong>${escapeHtml(r.name)}</strong>
-      <span class="muted">${escapeHtml(r.school || "")} · ${levelLabel}</span>
-      ${open5eSourceBadgeHtml(r)}
-      <span class="spacer"></span>
-      <button class="import-btn">${t("+ Import")}</button>
-    `;
-    row.querySelector(".import-btn").addEventListener("click", (ev) => importOpen5eOne(ev.target, `/api/spells/custom/import-open5e/${r.slug}`, loadCustomSpells));
-    el.appendChild(row);
-  }
-});
-
-document.getElementById("spell-add-btn").addEventListener("click", async () => {
-  const name = document.getElementById("spell-name").value.trim();
-  if (!name) return alert(t("Name ist nötig."));
-  const levelVal = document.getElementById("spell-level").value;
-  const body = {
-    name,
-    school: document.getElementById("spell-school").value || null,
-    level_int: levelVal === "" ? null : parseInt(levelVal, 10),
-    dnd_class: document.getElementById("spell-class").value.trim() || null,
-    casting_time: document.getElementById("spell-casting-time").value.trim() || null,
-    range: document.getElementById("spell-range").value.trim() || null,
-    components: document.getElementById("spell-components").value.trim() || null,
-    material: document.getElementById("spell-material").value.trim() || null,
-    duration: document.getElementById("spell-duration").value.trim() || null,
-    concentration: document.getElementById("spell-concentration").checked,
-    ritual: document.getElementById("spell-ritual").checked,
-    higher_level: document.getElementById("spell-higher-level").value.trim() || null,
-    desc: document.getElementById("spell-desc").value.trim() || null,
-  };
-  await api("/api/spells/custom", "POST", body);
-  [
-    "spell-name",
-    "spell-school",
-    "spell-level",
-    "spell-class",
-    "spell-casting-time",
-    "spell-range",
-    "spell-components",
-    "spell-material",
-    "spell-duration",
-    "spell-higher-level",
-    "spell-desc",
-  ].forEach((id) => (document.getElementById(id).value = ""));
-  document.getElementById("spell-concentration").checked = false;
-  document.getElementById("spell-ritual").checked = false;
-  await loadCustomSpells();
-});
 
 document.getElementById("spell-search").addEventListener("input", (e) => {
   spellFilters.search = e.target.value.trim().toLowerCase();
@@ -1234,44 +682,26 @@ document.getElementById("spell-filter-reset").addEventListener("click", () => {
   renderCustomSpells();
 });
 
-// ---------- bulk import of a whole Open5e category ----------
+// ---------- the head of every library page ----------
 
-const BULK_RELOAD = { monsters: () => loadCustomMonsters(), items: () => loadCustomItems(), spells: () => loadCustomSpells() };
-
-// reload: refreshes the list afterwards (the character options in options.js pass their own).
-function bindBulkImport(row, reload) {
-  const { kind, label } = row.dataset;
-  const btn = row.querySelector(".bulk-btn");
-  const status = row.querySelector(".bulk-status");
-  btn.addEventListener("click", async () => {
-    // "wyrmdesk": the SRD from wyrmdesk.ch with German texts; "srd"/"all": straight from Open5e.
-    const scope = row.querySelector(".bulk-scope").value;
-    const srd = scope !== "all";
-    const query = `srd=${srd}&source=${scope === "wyrmdesk" ? "wyrmdesk" : "open5e"}`;
-    btn.disabled = true;
-    status.textContent = t("Zähle Einträge …");
-    try {
-      const { count } = await api(`/api/${kind}/open5e-all/count?${query}`);
-      const where = scope === "wyrmdesk" ? t("aus den Wyrmdesk-Inhalten (SRD mit deutschen Texten)")
-        : srd ? t("aus dem 5e-SRD") : t("aus allen Open5e-Quellen");
-      if (!confirm(t("{count} {what} {where} importieren?\nBereits vorhandene Namen werden übersprungen.", { count, what: label, where }))) {
-        status.textContent = "";
-        return;
-      }
-      status.textContent = t("Importiere {count} {what} … (kann bis zu einer Minute dauern)", { count, what: label });
-      const res = await api(`/api/${kind}/custom/import-open5e-all?${query}`, "POST");
-      status.textContent = `✓ ${t("{added} importiert, {skipped} übersprungen (schon vorhanden)", { added: res.added, skipped: res.skipped })}`;
-      await reload();
-    } catch (err) {
-      status.textContent = "";
-      alert(t("Import fehlgeschlagen: ") + err.message);
-    } finally {
-      btn.disabled = false;
-    }
-  });
+// Title, "＋ Neu" (the entry form below it), "⇩ Importieren" (importer.js) and "⇧ Exportieren" (exporter.js),
+// the same on all pages.
+function bindLibraryHead(head, title, reload) {
+  const { kind } = head.dataset;
+  head.innerHTML = `
+    <div class="lib-title"><h2>${title}</h2><span class="spacer"></span>
+      <button class="lib-new" aria-expanded="false" title="${NEW_ENTRY_TITLES[kind]}">${t("＋ Neu")}</button>
+      <button class="ghost lib-import-btn">${t("⇩ Importieren")}</button>
+      <button class="ghost lib-export-btn">${t("⇧ Exportieren")}</button></div>
+    <div class="panel new-entry" hidden></div>`;
+  bindNewEntry(head.querySelector(".lib-new"), head.querySelector(".new-entry"), kind, reload);
+  head.querySelector(".lib-import-btn").addEventListener("click", () => openImporter(kind));
+  head.querySelector(".lib-export-btn").addEventListener("click", () => openExporter(kind));
 }
 
-for (const row of document.querySelectorAll(".bulk-import")) bindBulkImport(row, BULK_RELOAD[row.dataset.kind]);
+bindLibraryHead(document.querySelector("#lib-bestiary .lib-head"), t("Bestiarium"), () => loadCustomMonsters());
+bindLibraryHead(document.querySelector("#lib-items .lib-head"), t("Items"), () => loadCustomItems());
+bindLibraryHead(document.querySelector("#lib-spells .lib-head"), t("Zauber"), () => loadCustomSpells());
 
 // Loaded once at start; the character sheets need items and spells as well.
 window.libraryReady = Promise.all([loadCustomMonsters(), loadCustomItems(), loadCustomSpells()]);

@@ -110,6 +110,14 @@ def _free_name(name: str, taken: set) -> str:
 CLASS_PORTRAITS = Path(__file__).parent / "shared_static" / "class-portraits"
 
 
+def portrait_class(stat_block: dict) -> Optional[str]:
+    """English class name of a sheet, if there is a placeholder for it (as in the Charaktererstellung)."""
+    key = str(stat_block.get("class_key") or "")
+    ref = stat_block.get("class_ref") or {}
+    en = str(ref.get("name_en") or ref.get("name") or "").strip().lower() if key.startswith("lib:") else key
+    return en if en in {p.stem for p in CLASS_PORTRAITS.glob("*.svg")} else None
+
+
 def _avatar_source(c: dict) -> Optional[tuple[bytes, str, bool]]:
     """The portrait of an exported character as (data, filename, trusted): its own picture from the
     export (avatar_data, base64), or else the placeholder of its class (avatar_class) from this
@@ -126,13 +134,25 @@ def _avatar_source(c: dict) -> Optional[tuple[bytes, str, bool]]:
     return None
 
 
+def _image_source(c: dict) -> Optional[tuple[bytes, str]]:
+    """The large picture of the "Beschreibung" register from the export (image_data, base64)."""
+    data = c.get("image_data")
+    if not (data and c.get("image_name")):
+        return None
+    try:
+        return base64.b64decode(data, validate=True), str(c["image_name"])
+    except (binascii.Error, ValueError):
+        return None
+
+
 def import_characters(conn, campaign_id: int, chars: list, create_row, on_conflict: Optional[dict] = None,
-                      set_avatar: Optional[Callable] = None) -> dict:
+                      set_avatar: Optional[Callable] = None, set_image: Optional[Callable] = None) -> dict:
     """on_conflict says, by name, what happens to a character whose name the campaign already has:
     "skip" (the default) leaves it alone, "replace" takes over the sheet of the export and keeps the play
     state (HP, slots, inventory) of the one here, "copy" adds it as "Name (2)".
     set_avatar(conn, char_id, data, filename, trusted) stores the portrait of the export; a replaced character
-    only gets it when it has none here yet (a picture chosen in the Kampagnenbuch stays)."""
+    only gets it when it has none here yet (a picture chosen in the Kampagnenbuch stays).
+    set_image(conn, char_id, data, filename) stores the large picture the same way (never trusted)."""
     on_conflict = on_conflict or {}
     avatars = 0
 
@@ -145,6 +165,15 @@ def import_characters(conn, campaign_id: int, chars: list, create_row, on_confli
             set_avatar(conn, char_id, *source)
             avatars += 1
         except Exception:  # an unusable picture must not stop the import of the sheet
+            pass
+
+    def take_image(c: dict, char_id: int) -> None:
+        source = _image_source(c)
+        if source is None or set_image is None:
+            return
+        try:
+            set_image(conn, char_id, *source)
+        except Exception:  # as with the portrait: the sheet comes in anyway
             pass
 
     rows = conn.execute("SELECT id, name FROM characters WHERE campaign_id = ? ORDER BY id", (campaign_id,)).fetchall()
@@ -174,24 +203,31 @@ def import_characters(conn, campaign_id: int, chars: list, create_row, on_confli
         fields = CharacterFields(
             name=name, max_hp=c.get("max_hp") or 1, ac=c.get("ac") or 10,
             initiative_bonus=c.get("initiative_bonus") or 0, notes=c.get("notes"), stat_block=sb,
+            sync_uid=c.get("sync_uid"),
         )
         if action == "replace":
             # The sheet only: what happened in play stays (the starting gear of the export is not wanted twice).
+            # sync_uid only overwrites when the export has one, so a character matched by name keeps its own.
             char_id = by_name[name]
             conn.execute(
                 "UPDATE characters SET max_hp = ?, ac = ?, initiative_bonus = ?, notes = ?, stat_block = ?, "
-                "updated_at = ?, current_hp = MIN(COALESCE(current_hp, ?), ?) WHERE id = ?",
+                "updated_at = ?, sync_uid = COALESCE(?, sync_uid), current_hp = MIN(COALESCE(current_hp, ?), ?) "
+                "WHERE id = ?",
                 (fields.max_hp, fields.ac, fields.initiative_bonus, fields.notes, json.dumps(sb), new_version(),
-                 fields.max_hp, fields.max_hp, char_id),
+                 fields.sync_uid, fields.max_hp, fields.max_hp, char_id),
             )
-            if not conn.execute("SELECT avatar_path FROM characters WHERE id = ?", (char_id,)).fetchone()["avatar_path"]:
+            here = conn.execute("SELECT avatar_path, image_path FROM characters WHERE id = ?", (char_id,)).fetchone()
+            if not here["avatar_path"]:
                 take_avatar(c, char_id)
+            if not here["image_path"]:
+                take_image(c, char_id)
             replaced.append(char_id)
             continue
         char = create_row(conn, campaign_id, fields)
         if play_state:
             set_play_state(conn, char["id"], play_state)
         take_avatar(c, char["id"])
+        take_image(c, char["id"])
         taken.add(name)
         imported += 1
     return {"imported": imported, "skipped": skipped, "replaced": len(replaced), "replaced_ids": replaced,

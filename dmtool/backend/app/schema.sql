@@ -28,7 +28,12 @@ CREATE TABLE IF NOT EXISTS entries (
     fields TEXT NOT NULL DEFAULT '{}',
     known INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    -- Quests: in focus in the battlemap's Quests tab, and the DM's notes from the table (quests.py).
+    focus INTEGER NOT NULL DEFAULT 0,
+    dm_log TEXT NOT NULL DEFAULT '[]',
+    -- Riddles: what happened at the table, e.g. {"hints": 2} hints given so far (riddles.py).
+    play TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_entries_campaign ON entries(campaign_id, type);
 
@@ -100,6 +105,8 @@ CREATE TABLE IF NOT EXISTS characters (
     initiative_bonus INTEGER NOT NULL DEFAULT 0,
     notes TEXT,
     avatar_path TEXT,
+    -- The large picture of the "Beschreibung" register, "/uploads/…" (shown on the beamer too).
+    image_path TEXT,
     stat_block TEXT,
     -- Changes with every save; a save that names an older value is refused (DM and player editing at once).
     updated_at TEXT,
@@ -192,6 +199,18 @@ CREATE TABLE IF NOT EXISTS translations (
     updated_at TEXT
 );
 
+-- The last imports into the library (library_import.py), to take one back: data holds what was added
+-- and what the replaced entries were before.
+CREATE TABLE IF NOT EXISTS library_imports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT NOT NULL,            -- wyrmdesk | open5e | ddb | file
+    label TEXT NOT NULL,
+    added INTEGER NOT NULL DEFAULT 0,
+    replaced INTEGER NOT NULL DEFAULT 0,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Campaign templates (templates.py): a snapshot of one campaign with everything in it, as JSON, to
 -- start it anew for another group. Map images it needs are copies of its own (tpl-… in the maps folder).
 CREATE TABLE IF NOT EXISTS campaign_templates (
@@ -202,4 +221,24 @@ CREATE TABLE IF NOT EXISTS campaign_templates (
     source_name TEXT,
     data TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Synced characters deleted in the Kampagnenbuch (filled by a trigger, db.py): not imported again.
+-- present: still there in the Charaktererstellung (the DM is asked); decided: "leave it there".
+CREATE TABLE IF NOT EXISTS sync_deleted (
+    sync_uid TEXT PRIMARY KEY,
+    campaign_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    present INTEGER NOT NULL DEFAULT 0,
+    decided INTEGER NOT NULL DEFAULT 0
+);
+
+-- Snapshots of synced characters (end of a session, or by hand) on their way to the Charaktererstellung,
+-- which keeps them as a named version: the state at that moment, until a sync could hand it over.
+CREATE TABLE IF NOT EXISTS sync_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id INTEGER NOT NULL,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    snapshot TEXT NOT NULL
 );

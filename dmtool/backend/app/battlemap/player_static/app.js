@@ -2,6 +2,7 @@ import { embers } from "./embers.js";
 import { FogMask, SightDim, SoftEdge, TiledMap, connectSocket, drawGrid, drawTemplate, drawToken, keystoneMatrix, loadImage } from "./shared/scene.js";
 import { Lighting, animated } from "./shared/light.js";
 import { Weather } from "./shared/weather.js";
+import { compassPlace, compassSize, drawCompass } from "./shared/compass.js";
 
 const stage = document.getElementById("stage");
 const canvas = document.getElementById("view");
@@ -49,6 +50,7 @@ const socket = connectSocket(
     applyTitle();
     applyTrackerStrip();
     applyHandout();
+    applyLookup();
     renderHandles();
     dirty = true;
   },
@@ -74,6 +76,7 @@ function resize() {
   applyTitle();
   applyTrackerStrip();
   applyHandout();
+  applyLookup();
   renderHandles();
   reportScreen();
   dirty = true;
@@ -102,16 +105,33 @@ function applyBeamerImage() {
 // From the start until a scene or beamer image is put up, and whenever the DM turns it on (button,
 // Stream Deck /title). Covers map and beamer image; tracker strip and handout stay on top of it.
 const titleScreen = document.getElementById("title-screen");
-const titleEmbers = embers(document.getElementById("title-embers"));
+// The medallion's glow breathes with the embers' pictures (style.css: no CSS animation on the title screen).
+const medallion = titleScreen.querySelector(".title-medallion");
+const titleEmbers = embers(document.getElementById("title-embers"), (now) => {
+  medallion?.style.setProperty("--glow", (0.5 - 0.5 * Math.cos((now / 4500) * 2 * Math.PI)).toFixed(3));
+});
 
 function applyTitle() {
   const on = !!(state && state.title && !state.blackout && !state.calibrate);
   titleScreen.hidden = !on;
   document.body.classList.toggle("title-mode", on);
-  if (!on) return titleEmbers.stop();
-  titleScreen.style.width = `${window.innerWidth}px`;
-  titleScreen.style.height = `${window.innerHeight}px`;
-  titleEmbers.start();
+  if (on) {
+    titleScreen.style.width = `${window.innerWidth}px`;
+    titleScreen.style.height = `${window.innerHeight}px`;
+  }
+  applyMotion();
+}
+
+// Something lies over everything (a handout, a riddle, a rules card) and blurs what is below. Moving things
+// under the blur would cost the graphics card the whole blur again on every frame, and nobody sees the
+// movement anyway: embers, flickering torches and weather stand still meanwhile (the CSS pauses the rest).
+function covered() {
+  return document.body.classList.contains("handout-shown") || document.body.classList.contains("lookup-shown");
+}
+
+function applyMotion() {
+  if (titleScreen.hidden || covered()) titleEmbers.stop();
+  else titleEmbers.start();
 }
 
 // ---------- tracker strip ----------
@@ -148,6 +168,7 @@ function applyHandout() {
   const url = state && !state.blackout && !state.calibrate ? state.handout_url : null;
   handout.hidden = !url;
   document.body.classList.toggle("handout-shown", !!url && handoutUp);
+  applyMotion();
   if (!url) return;
   if (handout.dataset.url !== url) {
     handout.src = url;
@@ -170,6 +191,77 @@ window.addEventListener("message", (ev) => {
   handoutUp = !!ev.data.shown;
   applyHandout();
 });
+
+// ---------- Schnellzugriff: eine Regelwerk-Karte, die der DM auf den Beamer geschickt hat ----------
+
+const lookupOverlay = document.getElementById("lookup-overlay");
+const lookupBody = document.getElementById("lookup-overlay-body");
+let lookupRef = null; // {kind, id} zuletzt gerendert, um unnötige Re-Fetches zu vermeiden
+
+function applyLookup() {
+  const ref = state && !state.blackout && !state.calibrate ? state.lookup : null;
+  lookupOverlay.hidden = !ref;
+  document.body.classList.toggle("lookup-shown", !!ref);
+  applyMotion();
+  if (!ref) { lookupRef = null; return; }
+  lookupOverlay.style.width = `${window.innerWidth}px`;
+  lookupOverlay.style.height = `${window.innerHeight}px`;
+  if (lookupRef && lookupRef.kind === ref.kind && lookupRef.id === ref.id && lookupRef.feature === ref.feature) {
+    fitLookup(); // ppi, A−/A+ or the screen size may have changed
+    return;
+  }
+  lookupRef = ref;
+  lookupBody.innerHTML = "";
+  const query = ref.feature ? `?feature=${encodeURIComponent(ref.feature)}` : "";
+  fetch(`api/lookup/${ref.kind}/${ref.id}${query}`)
+    .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+    .then((entity) => {
+      lookupBody.innerHTML = renderLookupEntity(ref.kind, entity);
+      fitLookup();
+      document.fonts.ready.then(fitLookup); // webfonts change the line breaks
+    })
+    .catch(() => { lookupBody.innerHTML = ""; });
+}
+
+// Size of the card on the table: 1rem of its text is LOOKUP_REM_INCH inches on the table (via the
+// beamer calibration, ppi), times the DM's A−/A+ factor. The players can't scroll, so a card too
+// long for the picture shrinks until it fits, but not below LOOKUP_MIN_FIT of that size; past that
+// it is cut at the end. CSS zoom (not transform: scale) so the text wraps at the smaller width.
+const LOOKUP_REM_INCH = 0.5;
+const LOOKUP_WIDTH_REM = 46;
+const LOOKUP_MIN_FIT = 0.5;
+const LOOKUP_MARGIN = 0.92;
+
+function fitLookup() {
+  if (lookupOverlay.hidden || !lookupBody.firstChild || !state) return;
+  const target = ((state.ppi * LOOKUP_REM_INCH) / 16) * (state.lookup_scale || 1);
+  const minZoom = target * LOOKUP_MIN_FIT;
+  // Turned by -90°: the card's width runs along the screen height, its height along the width.
+  const across = window.innerHeight * LOOKUP_MARGIN;
+  const along = window.innerWidth * LOOKUP_MARGIN;
+  lookupBody.style.maxHeight = "";
+  const fits = (zoom) => {
+    lookupBody.style.zoom = zoom;
+    lookupBody.style.width = `${Math.min(LOOKUP_WIDTH_REM * 16, across / zoom)}px`;
+    return lookupBody.getBoundingClientRect().width <= along; // the card's height, after the turn
+  };
+  // The largest zoom that fits, by halving: a narrower card wraps into fewer columns and grows
+  // taller, so shrinking by the overshoot alone can land far below what would fit.
+  let zoom = target;
+  if (!fits(zoom)) {
+    let lo = minZoom, hi = target;
+    if (fits(lo)) {
+      for (let i = 0; i < 10; i++) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid; else hi = mid;
+      }
+    }
+    zoom = lo;
+    fits(zoom);
+  }
+  const tall = lookupBody.getBoundingClientRect().width;
+  if (tall > along) lookupBody.style.maxHeight = `${along / zoom}px`;
+}
 
 // ---------- keystone ----------
 
@@ -268,9 +360,21 @@ function render() {
   const fade = scene.grid_size * FOG_FADE;
   if (scene.sight.length) sightSoft.draw(ctx, scene, sightDim, { fade, alpha: 0.55 });
   if (scene.fog_enabled) fogSoft.draw(ctx, scene, fog, { fade, color: state.fog_color || FOG_COLOR });
+  if (scene.compass) renderCompass(w, h, scene);
   if (!mapTiles.tiles.length) renderMapStatus(w, h, rot);
   drawFlash(w, h);
 }
+
+// The compass in its corner of the screen, beside the tracker strip; N turns with the table rotation.
+function renderCompass(w, h, scene) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const { r, margin } = compassSize(state.ppi, w, h);
+  const left = state.tracker_strip_url ? state.tracker_strip_px * (w / window.innerWidth) : 0;
+  const [x, y] = compassPlace(state.compass_corner, w, h, r, margin, left);
+  drawCompass(ctx, x, y, r, state.rotation + scene.north, COMPASS_LABELS());
+}
+
+const COMPASS_LABELS = () => [tc("Himmelsrichtung", "N"), tc("Himmelsrichtung", "O"), tc("Himmelsrichtung", "S"), tc("Himmelsrichtung", "W")];
 
 // Lightning: two quick flashes, then fading out, over the whole picture.
 const FLASH_MS = 900;
@@ -346,6 +450,9 @@ function renderCalibration(w, h) {
   ctx.restore();
 }
 
+const ANIMATED_MS = 1000 / 30 - 2; // a little under, so a 60 Hz screen reliably gets every second frame
+let lastAnimated = 0;
+
 function frame() {
   if (view && state && state.scene) {
     const s = state.scene;
@@ -365,9 +472,17 @@ function frame() {
       dirty = true;
     }
   }
-  // Flickering torches need a new picture all the time.
+  // Flickering torches and weather need a new picture all the time, but 30 a second are plenty for them (half
+  // the work of the screen's 60); a pan or zoom still glides at full rate. Under a blur they stand still, and
+  // under the title screen, which hides the map.
   const sc = state && state.scene;
-  if (sc && !document.hidden && ((sc.light && animated(sc.light.lights)) || sc.weather || flashAt >= 0)) dirty = true;
+  if (sc && !document.hidden && !covered() && titleScreen.hidden && ((sc.light && animated(sc.light.lights)) || sc.weather || flashAt >= 0)) {
+    const now = performance.now();
+    if (now - lastAnimated >= ANIMATED_MS) {
+      lastAnimated = now;
+      dirty = true;
+    }
+  }
   if (dirty) {
     dirty = false;
     render();

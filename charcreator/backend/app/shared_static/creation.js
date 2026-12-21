@@ -1,4 +1,5 @@
-// Guided character creation: a dialog that walks through race, class, background, abilities,
+// Guided character creation: a page of its own (a full-screen <dialog class="cs-popup lu wz-page">) that
+// shows the steps as a chain of runes running down, the current one large (wizChainHtml), and walks through race, class, background, abilities,
 // skills, languages, spells (if the class casts) and equipment, step by step, ending in the full
 // character sheet with Save/Discard. Modeled directly on the Kampagnenbuch's level-up dialog
 // (dmtool/backend/app/shared_static/levelup.js), which charcreator never had a copy of: same
@@ -199,21 +200,22 @@ const WIZ_RACE_ICONS = {
   dragonborn: "dragon-head", tiefling: "devil-mask", goliath: "giant", catfolk: "cat",
   darakhul: "shambling-zombie", satarre: "lizardman",
 };
-const WIZ_CLASS_LOOK = {
-  barbarian: ["battle-axe", "#9b2c22", t("Kampfwut, schwere Waffen")],
-  bard: ["lyre", "#7a3f8c", t("Musik, Inspiration, Vielseitigkeit")],
-  cleric: ["holy-symbol", "#a07a12", t("Göttliche Magie, Heilung")],
-  druid: ["oak-leaf", "#3f6b22", t("Natur, Tiergestalt")],
-  fighter: ["crossed-swords", "#55606b", t("Waffenmeister, Rüstung")],
-  monk: ["fist", "#9a6a1c", t("Waffenlos, Ki")],
-  paladin: ["templar-shield", "#6f7f8c", t("Eid, heilige Schläge")],
-  ranger: ["high-shot", "#2f5d3a", t("Fernkampf, Wildnis")],
-  rogue: ["cloak-dagger", "#3a3530", t("Hinterhalt, Fertigkeiten")],
-  sorcerer: ["fire-ray", "#b8521a", t("Angeborene Magie")],
-  warlock: ["warlock-eye", "#4b2a6b", t("Pakt mit einer Macht")],
-  wizard: ["wizard-staff", "#2b4f86", t("Zauberbuch, gelehrte Magie")],
-  marshal: ["knight-banner", "#7a1f1f", t("Anführer, Befehle")],
-  mechanist: ["gear-hammer", "#8a5a2b", t("Erfindungen, Konstrukte")],
+// One line per class on its tile; icon and colour come from charsheet.js (CLASS_ICONS, CLASS_COLORS).
+const WIZ_CLASS_LINES = {
+  barbarian: t("Kampfwut, schwere Waffen"),
+  bard: t("Musik, Inspiration, Vielseitigkeit"),
+  cleric: t("Göttliche Magie, Heilung"),
+  druid: t("Natur, Tiergestalt"),
+  fighter: t("Waffenmeister, Rüstung"),
+  monk: t("Waffenlos, Ki"),
+  paladin: t("Eid, heilige Schläge"),
+  ranger: t("Fernkampf, Wildnis"),
+  rogue: t("Hinterhalt, Fertigkeiten"),
+  sorcerer: t("Angeborene Magie"),
+  warlock: t("Pakt mit einer Macht"),
+  wizard: t("Zauberbuch, gelehrte Magie"),
+  marshal: t("Anführer, Befehle"),
+  mechanist: t("Erfindungen, Konstrukte"),
 };
 const WIZ_BACKGROUND_ICONS = {
   acolyte: "prayer", sage: "open-book", soldier: "spartan-helmet", criminal: "domino-mask",
@@ -334,6 +336,8 @@ function openCreationWizard(character, actions) {
     sub_picks: {}, // subclass choice key -> Set of skill keys or spell ids
     exp_fixed: [], // expertise the subclass gives (Knowledge Domain), locked in the skills step
     feat_pick: "", // the feat the people lets choose (Human 2024: an origin feat), library id
+    style_pick: { styles: [], feats: [] }, // fighting styles of level 1 (fightingStylePickHtml)
+    personality: "", ideals: "", bonds: "", flaws: "", // free text, with suggestions (personality.js)
   };
   // The opened tile per kind (its name); its variants show below the tiles.
   const openTile = { races: null, backgrounds: null };
@@ -375,6 +379,7 @@ function openCreationWizard(character, actions) {
     c.cantrips.clear();
     c.spells.clear();
     c.skill_expertise = [];
+    c.style_pick = { styles: [], feats: [] };
     // The whole spell list: a subclass may add spells from other lists (Arcana Domain).
     loadSpells(c.class_key, null, true).catch(() => {}).then(draw);
   };
@@ -650,12 +655,17 @@ function openCreationWizard(character, actions) {
     proficiencies: subProficiencies(),
     ability_base: c.ability_base,
     ability_choice: c.ability_choice,
-    feats: featsDraft(),
+    feats: [...featsDraft(), ...fightingStylePicked(c.style_pick, 1).feats],
+    fighting_styles: fightingStylePicked(c.style_pick, 1).styles,
     skill_prof: c.skill_prof,
     skill_expertise: c.skill_expertise,
     languages: langState().text,
     equipment: c.equipment,
     coins: gear.coins,
+    personality: c.personality.trim() || null,
+    ideals: c.ideals.trim() || null,
+    bonds: c.bonds.trim() || null,
+    flaws: c.flaws.trim() || null,
     // Without this, pcData() treats the brand-new character like an old pre-calculation sheet
     // (entity.ac is still the bare "10" from creation) and invents a bogus AC adjustment for it.
     ac_adjust: 0,
@@ -693,6 +703,14 @@ function openCreationWizard(character, actions) {
   const subclassChoices = () => {
     const co = classOption({ class_key: c.class_key, class_ref: c.class_ref });
     return subclassesFor(cls()).filter((s) => !co || !!s.is_2024 === !!co.is_2024);
+  };
+
+  // Fighting styles a level 1 character of this class chooses (the fighter's), and the character
+  // without them, to offer the choice on.
+  const styleNeed = () => (c.class_key ? fightingStyleGrants(d(), 1).length : 0);
+  const styleBase = () => {
+    const dd = d();
+    return { ...dd, fighting_styles: [], feats: featsDraft() };
   };
 
   // After a new people, background or feat: keep the distributed points that still fit.
@@ -758,7 +776,9 @@ function openCreationWizard(character, actions) {
 
   const steps = [
     {
-      title: t("Rasse"),
+      title: t("Volk"),
+      icon: STEP_ICONS.race,
+      key: "race",
       html: () => {
         const ref = c.race_ref;
         const full = ref && optionById(ref.id);
@@ -774,13 +794,15 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Klasse"),
+      icon: STEP_ICONS.class,
+      key: "class",
       html: () => {
         const libClasses = libraryClasses();
         const dd = d();
         const co = classOption(dd);
-        const info = co ? optionInfoHtml(co) : c.class_key ? srdClassFallbackHtml(cls()) : "";
+        const info = co ? optionInfoHtml(co, { byLevel: true, foldDesc: true }) : c.class_key ? srdClassFallbackHtml(cls()) : "";
         const tile = (key, label, en, hitDie, saves, caster) => {
-          const [icon, color, line] = WIZ_CLASS_LOOK[en] || ["crossed-swords", "", ""];
+          const icon = CLASS_ICONS[en] || "crossed-swords", color = CLASS_COLORS[en] || "", line = WIZ_CLASS_LINES[en] || "";
           return `<button type="button" class="wz-tile wz-tile-class" data-wiz-class="${esc(key)}" aria-pressed="${key === c.class_key}"${color ? ` style="--wz-c:${color}"` : ""}>
             <span class="wz-medal">${wizIcon(icon)}</span>
             <span class="wz-tile-name">${esc(label)}</span>
@@ -803,6 +825,8 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Unterklasse"),
+      icon: STEP_ICONS.subclass,
+      key: "subclass",
       skip: () => !subclassFeature(),
       html: () => {
         const f = subclassFeature();
@@ -812,27 +836,50 @@ function openCreationWizard(character, actions) {
         return `<p>${t("Als {class} wählst du schon auf Stufe 1 deine Unterklasse{feature}.", { class: esc(cls().label), feature: f ? ` (${esc(localized(f.name, f.name_de))})` : "" })}</p>
           ${f && f.desc ? `<details class="wz-details"><summary>${t("Was das bedeutet")}</summary>${deTextHtml(f.desc, f.desc_de, optionTextHtml)}</details>` : ""}
           ${list.length
-            ? `<select class="cs-info-val lu-select" data-wiz="subclass"><option value="">${t("-- Unterklasse wählen --")}</option>${list
-                .map((o) => `<option value="${o.id}" ${ref && ref.id === o.id ? "selected" : ""}>${esc(optionLabel(o))}</option>`)
-                .join("")}</select>`
+            ? `<div class="wz-tiles wz-tiles-sub">${list
+                .map((o) => `<button type="button" class="wz-tile" data-wiz-sub="${o.id}" aria-pressed="${!!ref && ref.id === o.id}">
+                  <span class="wz-medal">${iconSvg(subclassIcon(o, cls()))}</span><span class="wz-tile-name">${esc(optionLabel(o))}</span></button>`)
+                .join("")}</div>${ICON_CREDIT}`
             : `<p class="pc-warn">${t("Die Bibliothek hat keine Unterklassen für diese Klasse. Bitte später auf dem Blatt eintragen.")}</p>`}
           <div class="lu-option-info">${full ? optionInfoHtml(full) : ""}</div>`;
       },
       valid: () => (c.subclass_ref || subclassChoices().length === 0 ? true : t("Unterklasse wählen.")),
     },
     {
-      title: t("Hintergrund"),
+      title: t("Kampfstil"),
+      icon: STEP_ICONS.style,
+      key: "style",
+      skip: () => !styleNeed(),
       html: () => {
+        const need = styleNeed();
+        const g = fightingStyleGrants(d(), 1)[0];
+        const list = fightingStylePickHtml(styleBase(), c.style_pick, need);
+        return `<p>${tn(need, "Als {class} wählst du einen Kampfstil{feature}. Er gilt dauerhaft.", "Als {class} wählst du {n} Kampfstile{feature}. Sie gelten dauerhaft.", { class: esc(cls().label), feature: fightingStyleSrc(g) })}</p>
+          ${list ? `<div class="lu-choices">${list}</div>` : `<p class="pc-warn">${t("Die Bibliothek hat keine Kampfstil-Talente. Bitte später auf dem Blatt eintragen.")}</p>`}`;
+      },
+      valid: () => {
+        const n = c.style_pick.styles.length + c.style_pick.feats.length;
+        return n === styleNeed() || !fightingStylePickHtml(styleBase(), c.style_pick, styleNeed()) ? true : t("Kampfstil wählen.");
+      },
+    },
+    {
+      title: t("Hintergrund"),
+      icon: STEP_ICONS.background,
+      key: "background",
+      html: () => {
+        // Only the chosen background's text, but all of it: what its feat, skills and tools do as well.
         const ref = c.background_ref;
         const full = ref && optionById(ref.id);
         return `<p>${t("Wähle den Hintergrund deines Charakters.")}</p>
           ${groupTilesHtml("backgrounds", [{ label: "", groups: backgroundTileGroups() }])}
-          <div class="lu-option-info">${full ? optionInfoHtml(full) : ""}</div>`;
+          <div class="lu-option-info">${full ? optionInfoHtml(full, { expand: true }) : ""}</div>`;
       },
       valid: () => (c.background_ref || charOptions("backgrounds").length === 0 ? true : t("Hintergrund wählen.")),
     },
     {
       title: t("Talente"),
+      icon: STEP_ICONS.feats,
+      key: "feats",
       skip: () => !featsDraft().length && !speciesFeatGrant(),
       html: () => {
         const bg = backgroundFeat({ background_ref: c.background_ref, feats: [] });
@@ -853,6 +900,8 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Aus der Unterklasse"),
+      icon: STEP_ICONS.subgrants,
+      key: "subgrants",
       skip: () => !hasSubStep(),
       html: () => {
         const p = subPlan();
@@ -909,6 +958,8 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Attribute"),
+      icon: STEP_ICONS.abilities,
+      key: "abilities",
       html: () => {
         const dd = d();
         const cl = cls();
@@ -946,6 +997,8 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Fertigkeiten"),
+      icon: STEP_ICONS.skills,
+      key: "skills",
       html: () => {
         const dd = d();
         const xx = x();
@@ -989,6 +1042,8 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Sprachen"),
+      icon: STEP_ICONS.languages,
+      key: "languages",
       html: () => {
         const ls = langState();
         const full = ls.total !== null && ls.count >= ls.total;
@@ -1025,6 +1080,8 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Zauber"),
+      icon: STEP_ICONS.spells,
+      key: "spells",
       skip: () => !x().spell,
       html: () => {
         const s = spellNeeds();
@@ -1065,6 +1122,8 @@ function openCreationWizard(character, actions) {
     },
     {
       title: t("Ausrüstung"),
+      icon: STEP_ICONS.equipment,
+      key: "equipment",
       html: () => {
         const groups = gearGroupsNow();
         let lastSource = null;
@@ -1119,7 +1178,40 @@ function openCreationWizard(character, actions) {
       valid: () => true,
     },
     {
+      title: t("Persönlichkeit"),
+      icon: STEP_ICONS.personality,
+      key: "personality",
+      html: () => {
+        const bg = c.background_ref && optionById(c.background_ref.id);
+        const sug = personalitySuggestions(bg);
+        const bgName = c.background_ref ? esc(optName(c.background_ref)) : "";
+        const chips = (field, list) => list.map((text) => `<button type="button" class="wz-chip wz-suggest" data-wiz-suggest="${field}" data-text="${esc(text)}"
+          aria-pressed="${c[field].split("\n").includes(text)}">${esc(text)}</button>`).join("");
+        const block = ([field, list, title, question]) => {
+          const own = sug.theme ? sug.theme[list] : [];
+          const general = sug.general[list];
+          return `<div class="wz-persona">
+            <div class="wz-persona-head">${iconSvg(PERSONALITY_ICONS[field], "lu-icon")}<b>${title}</b>
+              <button type="button" class="ghost pc-btn" data-wiz-roll="${field}" title="${t("Zufälligen Vorschlag nehmen")}">🎲</button></div>
+            <textarea class="cs-area" rows="2" data-wiz-text="${field}" placeholder="${esc(question)}">${esc(c[field])}</textarea>
+            ${own.length ? `<div class="wz-chips">${chips(field, own)}</div>` : ""}
+            ${own.length ? `<details class="wz-details"><summary>${t("Allgemeine Vorschläge")}</summary><div class="wz-chips">${chips(field, general)}</div></details>`
+              : `<div class="wz-chips">${chips(field, general)}</div>`}
+          </div>`;
+        };
+        const from = sug.source === "background" ? t("Vorschläge aus dem Hintergrund {name}, darunter allgemeine.", { name: bgName })
+          : sug.source === "theme" ? t("Vorschläge passend zum Hintergrund {name}, darunter allgemeine.", { name: bgName })
+          : t("Allgemeine Vorschläge.");
+        return `<p>${t("Wer ist dein Charakter? Antippen übernimmt einen Vorschlag ins Feld, 🎲 würfelt einen. Du kannst alles umschreiben oder leer lassen und später auf dem Blatt unter „Beschreibung“ ergänzen.")}</p>
+          <p class="pc-hint">${from}</p>
+          ${PERSONALITY_FIELDS.map(block).join("")}`;
+      },
+      valid: () => true,
+    },
+    {
       title: t("Charakterblatt"),
+      icon: STEP_ICONS.sheet,
+      key: "sheet",
       html: () => {
         const g = hp1();
         return `<p class="pc-hint">${t("Trefferpunkte auf Stufe 1: <b>{total}</b> (Trefferwürfel-Maximum W{die} {sign} {con} KON).", { total: g.total, die: g.die, sign: g.con >= 0 ? "+" : "−", con: Math.abs(g.con) })}
@@ -1135,7 +1227,7 @@ function openCreationWizard(character, actions) {
   if (!dlg) {
     dlg = document.createElement("dialog");
     dlg.id = "cs-creation";
-    dlg.className = "cs-popup lu";
+    dlg.className = "cs-popup lu wz-page";
     document.body.appendChild(dlg);
   }
   let i = 0;
@@ -1143,32 +1235,99 @@ function openCreationWizard(character, actions) {
 
   const visible = (n) => !(steps[n].skip && steps[n].skip());
 
+  // What was chosen in a step, shown on its rune once it is behind (short; "" when nothing to say).
+  const names = (list) => list.filter(Boolean).join(", ");
+  const SUMMARY = {
+    race: () => (c.race_ref ? optName(c.race_ref) : ""),
+    class: () => (c.class_key ? (classInfo(c.class_key, c.class_ref) || {}).label || "" : ""),
+    subclass: () => (c.subclass_ref ? optName(c.subclass_ref) : ""),
+    style: () => names([...c.style_pick.styles.map((k) => (FIGHTING_STYLES[k] || [])[0]),
+      ...c.style_pick.feats.map((id) => { const o = optionById(Number(id)); return o && optName(o); })]),
+    background: () => (c.background_ref ? optName(c.background_ref) : ""),
+    feats: () => { const o = c.feat_pick && optionById(Number(c.feat_pick)); return o ? optName(o) : ""; },
+    abilities: () => ABILITIES.map(([k, short]) => {
+      const v = c.ability_base[k];
+      return v === undefined ? "" : `${short} ${v + (d().ability_bonus[k] || 0)}`;
+    }).filter(Boolean).join(" · "),
+    skills: () => (c.skill_prof.length ? tn(c.skill_prof.length, "{n} Fertigkeit", "{n} Fertigkeiten") : ""),
+    languages: () => names([...c.lang].map((k) => LANGUAGES_DE[k] || k)),
+    spells: () => (c.cantrips.size + c.spells.size ? tn(c.cantrips.size + c.spells.size, "{n} Zauber", "{n} Zauber") : ""),
+    equipment: () => { const n = draftGear().inv.length; return n ? tn(n, "{n} Gegenstand", "{n} Gegenstände") : ""; },
+    personality: () => c.personality.split("\n")[0] || "",
+  };
+  const summary = (n) => {
+    try {
+      return (SUMMARY[steps[n].key] || (() => ""))();
+    } catch {
+      return "";
+    }
+  };
+
+  // The chain: the steps before the current one above it, the ones still to come below, each side
+  // with its two nearest runes readable and the rest as small beads. Runes behind jump back on a click.
+  const wizChainHtml = (list, side) => {
+    const rune = (n, dist) => {
+      const s = steps[n];
+      const sum = side === "past" ? summary(n) : "";
+      const tag = side === "past" ? `button type="button" data-wiz-jump="${n}"` : "div";
+      return `<li class="wz-pearl wz-d${dist}"><${tag} class="wz-pearl-btn" title="${esc(s.title)}">
+          <span class="wz-rune">${iconSvg(s.icon, "wz-rune-icon")}</span>
+          <span class="wz-pearl-text"><span class="wz-pearl-title">${s.title}</span>${sum ? `<span class="wz-pearl-sum">${esc(sum)}</span>` : ""}</span>
+        </${side === "past" ? "button" : "div"}></li>`;
+    };
+    const near = side === "past" ? list.slice(-2) : list.slice(0, 2);
+    const far = side === "past" ? list.slice(0, -2) : list.slice(2);
+    const beads = far.length ? `<li class="wz-beads">${far.map((n) => (side === "past"
+      ? `<button type="button" class="wz-bead" data-wiz-jump="${n}" title="${esc(steps[n].title)}" aria-label="${esc(steps[n].title)}"></button>`
+      : `<span class="wz-bead" title="${esc(steps[n].title)}"></span>`)).join("")}</li>` : "";
+    const runes = near.map((n) => rune(n, side === "past" ? near.length - near.indexOf(n) : near.indexOf(n) + 1));
+    return `<ol class="wz-chain wz-${side}">${side === "past" ? beads + runes.join("") : runes.join("") + beads}</ol>`;
+  };
+
   const draw = () => {
     syncFixedSkills();
     const step = steps[i];
     const ok = step.valid();
     const last = i === steps.length - 1;
-    const scroll = dlg.querySelector(".lu-body")?.scrollTop || 0;
-    const sameStep = dlg.dataset.step === String(i);
+    const scroll = dlg.scrollTop;
+    const before = Number(dlg.dataset.step);
+    const sameStep = before === i;
+    const shown = steps.map((_, n) => n).filter(visible);
+    const pos = shown.indexOf(i);
     // The finished sheet needs the room of the real one, to show its columns the same way.
     dlg.classList.toggle("lu-wide", last);
+    // The chain takes the colour of the chosen class, like the frame of the portrait on the sheet.
+    const color = c.class_key && CLASS_COLORS[(classInfo(c.class_key, c.class_ref) || {}).en];
+    dlg.style.setProperty("--wz-class", color || "");
     dlg.innerHTML = `
-      <div class="cs-popup-body">
-        <button type="button" class="cs-popup-close" aria-label="${t("Abbrechen")}">✕</button>
-        <h3>${t("Charakter erstellen")}${character.name ? `: ${esc(character.name)}` : ""}</h3>
-        <ol class="lu-steps">${steps.map((s, n) => (visible(n) ? `<li class="${n === i ? "now" : n < i ? "done" : ""}">${s.title}</li>` : "")).join("")}</ol>
-        <div class="lu-body char-sheet">${step.html()}</div>
-        <div class="lu-nav">
-          <button type="button" class="ghost pc-btn" data-back ${i === 0 || busy ? "disabled" : ""}>${t("Zurück")}</button>
+      <div class="cs-popup-body wz-page-body">
+        <div class="wz-page-bar">
+          <h2>${t("Charakter erstellen")}${character.name ? `: ${esc(character.name)}` : ""}</h2>
+          <button type="button" class="cs-popup-close" aria-label="${t("Abbrechen")}">✕ <span>${t("Abbrechen")}</span></button>
+        </div>
+        <div class="wz-page-main${sameStep || Number.isNaN(before) ? "" : before < i ? " wz-move-down" : " wz-move-up"}">
+          ${wizChainHtml(shown.slice(0, pos), "past")}
+          <section class="wz-now" aria-current="step">
+            <div class="wz-now-head">
+              <span class="wz-rune wz-rune-now">${iconSvg(step.icon, "wz-rune-icon")}</span>
+              <div><span class="wz-now-count">${t("Schritt {n} von {total}", { n: pos + 1, total: shown.length })}</span><h3>${step.title}</h3></div>
+            </div>
+            <div class="lu-body char-sheet">${step.html()}</div>
+          </section>
+          ${wizChainHtml(shown.slice(pos + 1), "next")}
+        </div>
+        <div class="lu-nav wz-page-nav">
           <span class="pc-hint lu-why">${ok === true ? "" : esc(ok)}</span>
+          ${i === 0 ? "" : `<button type="button" class="ghost pc-btn" data-back ${busy ? "disabled" : ""}>↑ ${t("Zurück")}</button>`}
           ${last
             ? `<button type="button" class="ghost pc-btn" data-discard ${busy ? "disabled" : ""}>${t("Verwerfen")}</button>
                <button type="button" class="pc-btn lu-next" data-save ${busy ? "disabled" : ""}>${t("Speichern")}</button>`
-            : `<button type="button" class="pc-btn lu-next" data-next ${ok === true && !busy ? "" : "disabled"}>${t("Weiter")}</button>`}
+            : `<button type="button" class="pc-btn lu-next" data-next ${ok === true && !busy ? "" : "disabled"}>${t("Weiter")} ↓</button>`}
         </div>
       </div>`;
-    // Ticking a box redraws the step: keep the list where it was.
-    if (sameStep) dlg.querySelector(".lu-body").scrollTop = scroll;
+    // Ticking a box redraws the step: keep the page where it was. A new step starts at the top, with
+    // the runes behind it above.
+    dlg.scrollTop = sameStep ? scroll : 0;
     dlg.dataset.step = String(i);
   };
 
@@ -1241,9 +1400,14 @@ function openCreationWizard(character, actions) {
 
   dlg.onclick = (e) => {
     if (e.target.closest("[data-portrait-remove]")) return doPortrait(null);
-    if (e.target === dlg || e.target.closest(".cs-popup-close")) {
+    if (e.target.closest(".cs-popup-close")) {
       if (i === 0 || confirm(t("Charaktererstellung abbrechen? Deine Auswahl geht verloren."))) dlg.close();
       return;
+    }
+    const jump = e.target.closest("[data-wiz-jump]");
+    if (jump && !busy) {
+      i = Number(jump.dataset.wizJump);
+      return draw();
     }
     // Spell names and library items explain themselves in a popup above the wizard. On the last
     // step the sheet's own handler (charsheet.js, inside .pc-sheet) does that already.
@@ -1265,6 +1429,29 @@ function openCreationWizard(character, actions) {
     }
     const btn = e.target.closest("button");
     if (!btn || btn.disabled) return;
+    if (btn.dataset.wizSuggest || btn.dataset.wizRoll) {
+      // A chip adds its text to the field (or takes it out again); the die replaces the field with a random one.
+      const field = btn.dataset.wizSuggest || btn.dataset.wizRoll;
+      const list = PERSONALITY_FIELDS.find(([f]) => f === field)[1];
+      const sug = personalitySuggestions(c.background_ref && optionById(c.background_ref.id));
+      const lines = c[field].split("\n").map((l) => l.trim()).filter(Boolean);
+      if (btn.dataset.wizSuggest) {
+        const text = btn.dataset.text;
+        c[field] = (lines.includes(text) ? lines.filter((l) => l !== text) : [...lines, text]).join("\n");
+      } else {
+        const pool = [...((sug.theme && sug.theme[list]) || []), ...sug.general[list]].filter((x) => !lines.includes(x));
+        if (pool.length) c[field] = pool[Math.floor(Math.random() * pool.length)];
+      }
+      draw();
+      return;
+    }
+    if (btn.dataset.wizSub) {
+      c.subclass_ref = optionRef(subclassChoices().find((o) => String(o.id) === btn.dataset.wizSub)) || null;
+      c.sub_off.clear();
+      c.sub_picks = {};
+      draw();
+      return;
+    }
     if (btn.dataset.wizTile) {
       const kind = btn.dataset.wizTile;
       const g = tileGroups[kind]().find((g) => g.name === btn.dataset.name);
@@ -1301,7 +1488,12 @@ function openCreationWizard(character, actions) {
       if (t.files[0]) doPortrait(t.files[0]);
       return;
     }
-    if (t.dataset.wiz === "feat") {
+    if (t.dataset.pickStyle || t.dataset.pickStyleFeat) {
+      const list = t.dataset.pickStyle ? c.style_pick.styles : c.style_pick.feats;
+      const v = t.dataset.pickStyle || t.dataset.pickStyleFeat;
+      if (t.checked && !list.includes(v)) list.push(v);
+      if (!t.checked) list.splice(list.indexOf(v), 1);
+    } else if (t.dataset.wiz === "feat") {
       c.feat_pick = t.value;
       fitChoice();
     } else if (t.dataset.wiz === "subclass") {
@@ -1360,12 +1552,23 @@ function openCreationWizard(character, actions) {
       c.lang_other = t.value;
     } else if (t.dataset.wiz === "equipment") {
       c.equipment = t.value;
+    } else if (t.dataset.wizText) {
+      c[t.dataset.wizText] = t.value;
+      return;
     } else return;
     refreshNav();
   };
 
-  dlg.addEventListener("close", () => actions.onClose && actions.onClose(), { once: true });
+  // Esc would close the page at once: ask first, like the ✕.
+  dlg.oncancel = (e) => {
+    if (i !== 0 && !confirm(t("Charaktererstellung abbrechen? Deine Auswahl geht verloren."))) e.preventDefault();
+  };
+  dlg.addEventListener("close", () => {
+    delete dlg.dataset.step;
+    actions.onClose && actions.onClose();
+  }, { once: true });
 
-  draw();
+  delete dlg.dataset.step;
   dlg.showModal();
+  draw();
 }

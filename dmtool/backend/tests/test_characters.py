@@ -1,5 +1,11 @@
 """Campaigns and characters: the sheet (with its version check) and the play state, kept apart."""
+import base64
+import io
+import zipfile
+
 from conftest import make_character
+
+from app.db import UPLOAD_DIR
 
 
 # ---------- campaigns ----------
@@ -167,6 +173,20 @@ def test_import_creates_character_with_starting_gear(client, campaign):
     assert brom["play_state"]["inventory"][0]["name"] == "Seil"
 
 
+def test_import_carries_sync_uid(client, campaign):
+    export = [{**EXPORT[0], "sync_uid": "11111111-1111-1111-1111-111111111111"}]
+    client.post(f"/api/characters/import?campaign_id={campaign['id']}", json=export)
+    [brom] = client.get(f"/api/characters?campaign_id={campaign['id']}").json()
+    assert brom["sync_uid"] == "11111111-1111-1111-1111-111111111111"
+
+
+def test_created_character_gets_its_own_sync_uid(client, campaign):
+    aria = make_character(client, campaign["id"])
+    brom = make_character(client, campaign["id"], name="Brom")
+    assert aria["sync_uid"] and brom["sync_uid"]
+    assert aria["sync_uid"] != brom["sync_uid"]
+
+
 def test_import_again_skips_by_default(client, campaign):
     url = f"/api/characters/import?campaign_id={campaign['id']}"
     client.post(url, json=EXPORT)
@@ -199,3 +219,58 @@ def test_import_copy_gets_free_name(client, campaign):
 
 def test_import_into_missing_campaign(client, campaign):
     assert client.post("/api/characters/import?campaign_id=999", json=EXPORT).status_code == 404
+
+
+# ---------- large picture of the "Beschreibung" register ----------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+
+def test_import_takes_large_picture(client, campaign):
+    export = [{**EXPORT[0], "image_name": "gross.png", "image_data": base64.b64encode(PNG).decode("ascii")}]
+    client.post(f"/api/characters/import?campaign_id={campaign['id']}", json=export)
+    [brom] = client.get(f"/api/characters?campaign_id={campaign['id']}").json()
+    assert brom["image_path"].startswith("/uploads/") and brom["image_path"].endswith(".png")
+    assert (UPLOAD_DIR / brom["image_path"].rsplit("/", 1)[-1]).read_bytes() == PNG
+
+
+def test_import_replace_keeps_own_large_picture(client, campaign):
+    url = f"/api/characters/import?campaign_id={campaign['id']}"
+    client.post(url, json=EXPORT)
+    [brom] = client.get(f"/api/characters?campaign_id={campaign['id']}").json()
+    mine = client.post(f"/api/characters/{brom['id']}/image?filename=mein.png", content=PNG).json()["image_path"]
+    newer = [{**EXPORT[0], "image_name": "anders.png", "image_data": base64.b64encode(PNG).decode("ascii")}]
+    client.post(url, json={"characters": newer, "on_conflict": {"Brom": "replace"}})
+    assert client.get(f"/api/characters/{brom['id']}").json()["image_path"] == mine
+
+
+def test_large_picture_upload_limit_and_removal(client, public, campaign):
+    char = make_character(client, campaign["id"])
+    big = PNG + b"0" * (3 * 1024 * 1024)
+    assert client.post(f"/api/characters/{char['id']}/image?filename=x.png", content=big).status_code == 413
+    assert public.post(f"/api/player/characters/{char['id']}/image?filename=x.svg", content=PNG).status_code == 400
+    r = public.post(f"/api/player/characters/{char['id']}/image?filename=x.png", content=PNG)
+    assert r.status_code == 200 and r.json()["image_path"]
+    assert public.delete(f"/api/player/characters/{char['id']}/image").json()["image_path"] is None
+
+
+def test_large_picture_on_beamer(client, public, campaign):
+    char = make_character(client, campaign["id"])
+    path = client.post(f"/api/characters/{char['id']}/image?filename=x.png", content=PNG).json()["image_path"]
+    r = client.post("/api/display", json={"title": char["name"], "image": path})
+    assert r.status_code == 200 and r.json()["image"] == path
+    # The beamer's port serves the picture.
+    assert public.get(path).content == PNG
+
+
+def test_campaign_file_carries_large_picture(client, campaign):
+    char = make_character(client, campaign["id"])
+    client.post(f"/api/characters/{char['id']}/image?filename=x.png", content=PNG)
+    tpl = client.post(f"/api/campaigns/{campaign['id']}/templates", json={"name": "Mit Bild"}).json()
+    data = client.get(f"/api/templates/{tpl['id']}/export?with_characters=true").content
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert any(n.startswith("dateien/uploads/") and n.endswith(".png") for n in z.namelist())
+    imported = client.post("/api/templates/import", content=data).json()
+    new = client.post(f"/api/templates/{imported['id']}/campaigns", json={"name": "Neu", "with_characters": True}).json()
+    [copy] = client.get(f"/api/characters?campaign_id={new['id']}").json()
+    assert copy["image_path"] and (UPLOAD_DIR / copy["image_path"].rsplit("/", 1)[-1]).read_bytes() == PNG

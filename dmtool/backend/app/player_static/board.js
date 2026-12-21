@@ -18,7 +18,7 @@ export function setRenderer(fn) {
 }
 
 // A torn paper edge: a polygon with small random dents along all four sides.
-function tornEdge(rand, depth) {
+export function tornEdge(rand, depth) {
   const pts = [];
   const side = (from, to, fixed, horizontal, inward) => {
     const steps = 9;

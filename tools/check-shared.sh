@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 src=charcreator/backend/app/shared_static
 dst=dmtool/backend/app/shared_static
 status=0
-for f in charsheet.js charsheet.css charsheet-rules.js levelup.js i18n.js lang/en.json; do
+for f in charsheet.js charsheet.css charsheet-rules.js levelup.js levelup-icons.svg i18n.js lang/en.json; do
   if [ "$1" = "--copy" ]; then
     mkdir -p "$(dirname "$dst/$f")" && cp "$src/$f" "$dst/$f" && echo "kopiert: $f"
   elif ! cmp -s "$src/$f" "$dst/$f"; then

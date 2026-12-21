@@ -45,20 +45,13 @@ Feat page (/feats/1789147-grappler), one feat each:
 Everything becomes the same data the Open5e import stores, in Markdown, so parse_grants(),
 background_data(), race_data() and the translation work on it unchanged.
 """
-import json
 import re
 from typing import Optional
 
 from bs4 import BeautifulSoup, Tag
-from fastapi import APIRouter, HTTPException
 from markdownify import markdownify
-from pydantic import BaseModel
 
-from .char_options import background_data, feat_data, get_option, race_data
-from .db import get_conn
-from .i18n import t as _t
-
-router = APIRouter()
+from .char_options import background_data, feat_data, race_data
 
 SOURCE = "dndbeyond"
 _LEGACY = '[aria-label="legacy"], #legacy-badge'
@@ -427,84 +420,20 @@ def parse_page(html: str) -> dict:
     }
 
 
-class ParseIn(BaseModel):
-    html: str
-
-
-class ImportEntry(BaseModel):
-    kind: str = "subclasses"
-    name: str
-    parent: Optional[str] = None
-    is_2024: bool = False
-    source_name: Optional[str] = None
-    desc: Optional[str] = None
-    features: list[dict] = []
-    benefits: list[dict] = []
-    feat_type: Optional[str] = None
-    prerequisite: Optional[str] = None
-    traits: list[dict] = []
-    replace_id: Optional[int] = None
-
-
-class ImportIn(BaseModel):
-    entries: list[ImportEntry]
-
-
-def _existing(conn, kind: str, name: str, is_2024: bool) -> Optional[dict]:
-    row = conn.execute(
-        "SELECT id, source FROM char_options WHERE kind = ? AND is_2024 = ? AND "
-        "(lower(name_en) = lower(?) OR lower(name) = lower(?))", (kind, int(is_2024), name, name)).fetchone()
-    return dict(row) if row else None
-
-
-@router.post("/api/options/ddb/parse")
-def parse(body: ParseIn):
-    page = parse_page(body.html)
-    if not page["found"]:
-        raise HTTPException(400, _t("Nichts gefunden – ist das eine Klassen-, Volks-, Hintergrund- oder Talent-Seite von D&D Beyond?"))
-    # Per ruleset ("0" 2014, "1" 2024): the preview lets the DM change the guessed one, and only an
-    # entry of the chosen ruleset may be replaced.
-    with get_conn() as conn:
-        for kind in ("subclasses", "backgrounds", "feats", "races"):
-            for e in page[kind]:
-                e["existing"] = {str(r): _existing(conn, kind, e["name"], bool(r)) for r in (0, 1)}
-    return page
-
-
-@router.post("/api/options/ddb/import")
-def import_entries(body: ImportIn):
-    done = []
-    with get_conn() as conn:
-        for e in body.entries:
-            if e.kind == "subclasses":
-                data = {"features": e.features}
-            elif e.kind == "backgrounds":
-                data = background_data(e.benefits)
-            elif e.kind == "feats":
-                data = feat_data(e.desc, e.feat_type, e.prerequisite)
-            elif e.kind == "races":
-                data = race_data([{"name": t.get("name"), "desc": t.get("desc"), "type": t.get("type")} for t in e.traits])
-            else:
-                raise HTTPException(400, "unknown category")
-            note = f"Importiert von D&D Beyond ({e.source_name or 'eigener Inhalt'})"
-            parent = e.parent if e.kind in ("subclasses", "races") else None
-            if e.kind == "races" and parent:
-                # As the Open5e import does: a subrace names its people as the library has it (Zwerg).
-                people = _existing(conn, "races", parent, e.is_2024)
-                if people:
-                    parent = conn.execute("SELECT name FROM char_options WHERE id = ?", (people["id"],)).fetchone()["name"]
-            if e.replace_id:
-                target = conn.execute("SELECT kind, is_2024 FROM char_options WHERE id = ?", (e.replace_id,)).fetchone()
-                if target is None or target["kind"] != e.kind or bool(target["is_2024"]) != e.is_2024:
-                    raise HTTPException(409, _t("„{name}“: der Eintrag zum Ersetzen passt nicht (mehr) zum gewählten Regelwerk. Bitte neu lesen.", name=e.name))
-                # The name stays (a German one of the SRD, references on sheets); the English one is D&D Beyond's.
-                conn.execute(
-                    "UPDATE char_options SET name_en=?, parent=?, data=?, desc=?, notes=?, source=? WHERE id=?",
-                    (e.name, parent, json.dumps(data), e.desc, note, SOURCE, e.replace_id))
-                done.append(e.replace_id)
-            else:
-                done.append(conn.execute(
-                    "INSERT INTO char_options (kind, name, name_en, parent, is_2024, data, desc, notes, source) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (e.kind, e.name, e.name, parent, int(e.is_2024), json.dumps(data), e.desc, note, SOURCE)).lastrowid)
-        return [get_option(conn, i) for i in done]
+def library_entries(page: dict) -> list[tuple[str, dict, dict]]:
+    """(kind, parsed entry, body as the library stores it) of everything on the page."""
+    data = {
+        "subclasses": lambda e: {"features": e["features"]},
+        "races": lambda e: race_data([{"name": t.get("name"), "desc": t.get("desc"), "type": t.get("type")} for t in e["traits"]]),
+        "backgrounds": lambda e: background_data(e["benefits"]),
+        "feats": lambda e: feat_data(e["desc"], e["feat_type"], e["prerequisite"]),
+    }
+    out = []
+    for kind, build in data.items():
+        for e in page[kind]:
+            sub = kind == "subclasses"
+            out.append((kind, e, {
+                "name": e["name"], "name_en": e["name"], "parent": page["class_name"] if sub else e.get("parent"),
+                "is_2024": bool(page["is_2024"] if sub else e.get("is_2024")), "data": build(e), "desc": e["desc"],
+                "notes": f"Importiert von D&D Beyond ({e['source_name'] or 'eigener Inhalt'})"}))
+    return out

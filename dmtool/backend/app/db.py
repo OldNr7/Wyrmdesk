@@ -3,6 +3,7 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 from . import internal
 from .i18n import t as _t
@@ -34,6 +35,35 @@ MIGRATIONS: dict[str, list[tuple[str, str]]] = {
                  # The English original of a prep translated with DeepL (content_translate.py).
                  ("prep_en", "TEXT")],
     "custom_monsters": [("stat_block_en", "TEXT")],
+    # The large picture of the "Beschreibung" register (beside the portrait). sync_uid: identity shared
+    # with the Charaktererstellung (char_sync.py); an import takes over the one from there. sync_rev/
+    # sync_base/synced_at: the character sync (char_sync_flow.py) - the Charaktererstellung's revision and
+    # snapshot last agreed on, and when that happened (compared against updated_at/state_updated_at to
+    # tell whether this side has changed since). sync_conflict: a real conflict (same field changed on both
+    # sides, differently) waiting for the DM to decide (POST .../sync-resolve); set, the sync leaves this
+    # character alone until then. sync_restore: a player went back behind a state of the Kampagnenbuch;
+    # what that changed here, until the DM has looked at it (POST .../sync-restore).
+    # sync_pictures: sync_base's picture checksums were really agreed on (pictures travel since Etappe 6).
+    # sync_off: the DM took this character out of the sync. sync_missing: deleted in the Charaktererstellung.
+    "characters": [("image_path", "TEXT"), ("sync_uid", "TEXT"), ("sync_rev", "INTEGER NOT NULL DEFAULT 0"),
+                   ("sync_base", "TEXT"), ("synced_at", "TEXT"), ("sync_conflict", "TEXT"),
+                   ("sync_restore", "TEXT"), ("sync_pictures", "INTEGER NOT NULL DEFAULT 0"),
+                   ("sync_off", "INTEGER NOT NULL DEFAULT 0"), ("sync_missing", "INTEGER NOT NULL DEFAULT 0")],
+    # Quests: in focus in the battlemap, and the DM's notes from the table (quests.py).
+    "entries": [("focus", "INTEGER NOT NULL DEFAULT 0"), ("dm_log", "TEXT NOT NULL DEFAULT '[]'"),
+                ("play", "TEXT NOT NULL DEFAULT '{}'")],
+    # This campaign's Charaktererstellung, for the character sync (char_sync_flow.py): its address, the
+    # campaign's token and key there (the key in plain text - it is needed as is, see LIESMICH.md), and
+    # the outcome of the last attempt. sync_last_conflicts: names of characters currently awaiting the DM's
+    # decision (JSON list, characters.sync_conflict has the detail) - for the status line, recomputed
+    # every run, not a log of past runs. sync_last_restores: the same for characters.sync_restore.
+    # sync_last_missing: characters on one side the other doesn't have, to create or match (char_sync_flow).
+    # sync_last_deletions: characters deleted on one side only, to ask about. sync_content_outdated: the
+    # content pack there is not from the current state of the library here.
+    "campaigns": [("sync_url", "TEXT"), ("sync_campaign_token", "TEXT"), ("sync_key", "TEXT"),
+                  ("sync_last_at", "TEXT"), ("sync_last_error", "TEXT"), ("sync_last_conflicts", "TEXT"),
+                  ("sync_last_restores", "TEXT"), ("sync_last_deletions", "TEXT"), ("sync_last_missing", "TEXT"),
+                  ("sync_content_outdated", "INTEGER NOT NULL DEFAULT 0")],
 }
 
 
@@ -50,6 +80,15 @@ def init_db() -> None:
             for name, decl in columns:
                 if name not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+        # sync_uid can't be a column default (every row needs its own); existing characters get one here.
+        for row in conn.execute("SELECT id FROM characters WHERE sync_uid IS NULL"):
+            conn.execute("UPDATE characters SET sync_uid = ? WHERE id = ?", (str(uuid4()), row["id"]))
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_characters_sync_uid ON characters(sync_uid)")
+        # A synced character deleted here must not come back with the next sync, whichever way it was
+        # deleted (sheet, entry): a trigger catches them all.
+        conn.execute("CREATE TRIGGER IF NOT EXISTS characters_sync_deleted AFTER DELETE ON characters "
+                     "WHEN OLD.sync_rev > 0 BEGIN INSERT OR REPLACE INTO sync_deleted (sync_uid, campaign_id, name) "
+                     "VALUES (OLD.sync_uid, OLD.campaign_id, OLD.name); END")
         # Once: every campaign gets the Kapitel "Kapitel 0: Einleitung" (which takes a book's
         # introduction) new campaigns start with. A flag rather than a check for the entry, so one the
         # DM deleted stays deleted.

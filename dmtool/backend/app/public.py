@@ -102,6 +102,23 @@ def player_delete_avatar(char_id: int):
     return char
 
 
+# The large picture of the "Beschreibung" register.
+@app.post("/api/player/characters/{char_id}/image")
+async def player_upload_image(char_id: int, filename: str, request: Request):
+    data = await request.body()
+    library.check_picture_size(data)
+    with get_conn() as conn:
+        get_character(conn, char_id)
+        return library.set_character_image(conn, char_id, library.save_image(data, filename))
+
+
+@app.delete("/api/player/characters/{char_id}/image")
+def player_delete_image(char_id: int):
+    with get_conn() as conn:
+        get_character(conn, char_id)
+        return library.set_character_image(conn, char_id, None)
+
+
 class HpChange(BaseModel):
     damage: Optional[int] = None  # takes temporary HP first, as in the rules
     heal: Optional[int] = None  # up to the maximum; temporary HP stay as they are

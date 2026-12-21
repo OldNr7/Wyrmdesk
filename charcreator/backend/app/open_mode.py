@@ -113,9 +113,10 @@ def cleanup() -> int:
         if not old:
             return 0
         marks = ",".join("?" * len(old))
-        for r in conn.execute(f"SELECT avatar_path FROM characters WHERE campaign_id IN ({marks}) "
-                              "AND avatar_path IS NOT NULL", old):
-            (UPLOAD_DIR / r["avatar_path"].rsplit("/", 1)[-1]).unlink(missing_ok=True)
+        for r in conn.execute(f"SELECT avatar_path, image_path FROM characters WHERE campaign_id IN ({marks})", old):
+            for path in (r["avatar_path"], r["image_path"]):
+                if path:
+                    (UPLOAD_DIR / path.rsplit("/", 1)[-1]).unlink(missing_ok=True)
         conn.execute(f"DELETE FROM campaigns WHERE id IN ({marks})", old)  # characters go along (cascade)
     return len(old)
 

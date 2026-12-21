@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS characters (
     notes TEXT,
     stat_block TEXT NOT NULL DEFAULT '{}',
     avatar_path TEXT,
+    -- The large picture of the "Beschreibung" register (beside the portrait), "/uploads/…".
+    image_path TEXT,
     -- Share link (share.py): download of this one character, NULL while there is none.
     share_token TEXT,
     -- Equipping gear (and HP, once play starts) changes these outside the sheet editor, same
@@ -90,6 +92,19 @@ CREATE TABLE IF NOT EXISTS characters (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_characters_campaign ON characters(campaign_id);
+
+-- Versionen eines Charakters (Charakter-Abgleich mit dem Kampagnenbuch, app/sync.py): die zentrale
+-- Ablage, von der das Kampagnenbuch Stände holt. rev zählt pro sync_uid hoch; characters.rev nennt die
+-- neuste, damit die Übersicht ohne zweite Abfrage auskommt.
+CREATE TABLE IF NOT EXISTS character_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sync_uid TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    author TEXT NOT NULL,  -- spieler | kampagnenbuch
+    snapshot TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_character_revisions_uid_rev ON character_revisions(sync_uid, rev);
 
 -- Termine (session date poll): the DM proposes dates per campaign, players answer each with
 -- yes/maybe/no. No player accounts here either - player_name is free text, same trust model

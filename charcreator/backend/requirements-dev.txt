@@ -1,0 +1,4 @@
+# For the tests only (tests/, see CLAUDE.md "Tests"); never in the image.
+-r requirements.txt
+pytest==9.2.0
+httpx==0.29.0  # TestClient

@@ -577,17 +577,6 @@ async def fetch_kind(kind: str, srd_only: bool = False) -> list[dict]:
     return [normalize(e) for e in entries]
 
 
-async def search(kind: str, query: str, limit: int = 30) -> list[dict]:
-    q = query.lower().strip()
-    hits = [e for e in await fetch_kind(kind) if q in (e["name"] or "").lower() or q in (e["name_en"] or "").lower()]
-    hits.sort(key=lambda e: (min(open5e._name_relevance(e["name"], q), open5e._name_relevance(e["name_en"], q)), e["name"]))
-    return [{k: e[k] for k in ("slug", "name", "name_en", "parent", "source_name", "is_2024")} for e in hits[:limit]]
-
-
-async def get_one(kind: str, slug: str) -> dict | None:
-    return next((e for e in await fetch_kind(kind) if e["slug"] == slug), None)
-
-
 # ---------- storage ----------
 
 def _kind(kind: str) -> str:
@@ -638,15 +627,6 @@ def get_option(conn, option_id: int) -> dict:
     return option_row(row)
 
 
-def insert_open5e(conn, entry: dict, note: str | None = None) -> int:
-    return conn.execute(
-        "INSERT INTO char_options (kind, name, name_en, parent, is_2024, data, desc, source, notes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, 'import', ?)",
-        (entry["kind"], entry["name"], entry["name_en"], entry["parent"], int(entry["is_2024"]),
-         json.dumps(entry["data"]), entry["desc"], note or open5e.import_note(entry)),
-    ).lastrowid
-
-
 async def repair_columns() -> int:
     """Entries imported before the class table columns were read still say "[Column data]":
     fetch those classes and subclasses from Open5e once more and fill in the values. Runs on
@@ -683,19 +663,9 @@ async def repair_columns() -> int:
     return fixed
 
 
-def existing_keys(conn, kind: str) -> set[tuple[str, int]]:
-    """Name and ruleset, so the 2014 and 2024 versions of a class can both be imported. The English
-    name counts too: an entry replaced from D&D Beyond may carry it as its name."""
-    keys = set()
-    for r in conn.execute("SELECT name, name_en, is_2024 FROM char_options WHERE kind = ?", (kind,)):
-        for n in (r["name"], r["name_en"]):
-            if n:
-                keys.add((n.strip().lower(), r["is_2024"]))
-    return keys
-
-
 def entry_keys(entry: dict) -> set[tuple[str, int]]:
-    """The keys existing_keys() would give this (normalized Open5e) entry."""
+    """What makes two entries the same: name and ruleset, so the 2014 and 2024 versions of a class can
+    both be imported. The English name counts too: an entry replaced from D&D Beyond may carry it as its name."""
     return {(n.strip().lower(), int(entry["is_2024"])) for n in (entry.get("name"), entry.get("name_en")) if n and n.strip()}
 
 
@@ -758,20 +728,3 @@ def delete_option(kind: str, option_id: int):
     with get_conn() as conn:
         conn.execute("DELETE FROM char_options WHERE id = ? AND kind = ?", (option_id, _kind(kind)))
     return {"ok": True}
-
-
-@router.get("/api/options/{kind}/open5e/search")
-async def search_open5e(kind: str, q: str):
-    return await search(_kind(kind), q)
-
-
-@router.post("/api/options/{kind}/import-open5e/{slug}")
-async def import_open5e(kind: str, slug: str):
-    entry = await get_one(_kind(kind), slug)
-    if entry is None:
-        raise HTTPException(404, "not found on open5e")
-    with get_conn() as conn:
-        # Same check as the import of a whole category: name (German or English) and ruleset.
-        if entry_keys(entry) & existing_keys(conn, entry["kind"]):
-            raise HTTPException(409, f"{entry['name']} ist schon in der Bibliothek.")
-        return get_option(conn, insert_open5e(conn, entry))

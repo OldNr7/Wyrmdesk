@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from . import content
 from .auth import require_admin
-from .export import avatar_export
+from .export import avatar_export, image_export
 from .db import get_conn, row_to_dict
 from .player import _delete_image
 from .i18n import t
@@ -33,9 +33,10 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # ---------- campaigns ----------
 
 def _campaign_out(row: dict) -> dict:
-    """Never hand the hash itself to the browser - just whether one is set."""
-    d = {**row, "has_password": bool(row.get("password_hash"))}
+    """Never hand a hash itself to the browser - just whether one is set."""
+    d = {**row, "has_password": bool(row.get("password_hash")), "has_sync_key": bool(row.get("sync_key_hash"))}
     d.pop("password_hash", None)
+    d.pop("sync_key_hash", None)
     return d
 
 
@@ -94,13 +95,35 @@ def update_campaign(campaign_id: int, body: CampaignUpdate):
         return _campaign_out(row_to_dict(updated))
 
 
+# ---------- sync key (for the Kampagnenbuch, app/sync.py) ----------
+# Only valid for this campaign, hashed like the campaign password; the plain key comes back once on
+# creation, never again after that.
+
+@router.post("/campaigns/{campaign_id}/sync-key")
+def create_sync_key(campaign_id: int):
+    key = secrets.token_urlsafe(24)
+    with get_conn() as conn:
+        if conn.execute("UPDATE campaigns SET sync_key_hash = ? WHERE id = ?",
+                        (hash_password(key), campaign_id)).rowcount == 0:
+            raise HTTPException(404, "campaign not found")
+    return {"sync_key": key}
+
+
+@router.delete("/campaigns/{campaign_id}/sync-key")
+def revoke_sync_key(campaign_id: int):
+    with get_conn() as conn:
+        if conn.execute("UPDATE campaigns SET sync_key_hash = NULL WHERE id = ?", (campaign_id,)).rowcount == 0:
+            raise HTTPException(404, "campaign not found")
+    return {"ok": True}
+
+
 @router.delete("/campaigns/{campaign_id}")
 def delete_campaign(campaign_id: int):
     with get_conn() as conn:
-        # The characters go with the campaign (ON DELETE CASCADE), their portrait files don't.
-        portraits = [r["avatar_path"] for r in conn.execute(
-            "SELECT avatar_path FROM characters WHERE campaign_id = ? AND avatar_path IS NOT NULL", (campaign_id,)
-        ).fetchall()]
+        # The characters go with the campaign (ON DELETE CASCADE), their picture files don't.
+        portraits = [p for r in conn.execute(
+            "SELECT avatar_path, image_path FROM characters WHERE campaign_id = ?", (campaign_id,)
+        ).fetchall() for p in (r["avatar_path"], r["image_path"]) if p]
         conn.execute("DELETE FROM campaigns WHERE id = ?", (campaign_id,))
     for path in portraits:
         _delete_image(path)
@@ -117,6 +140,7 @@ class ContentPackIn(BaseModel):
     char_options: list[dict] = []
     items: list[dict] = []
     spells: list[dict] = []
+    fingerprint: Optional[str] = None  # state of the library it was exported from; compared by the sync
 
 
 @router.get("/content")
@@ -184,7 +208,8 @@ def store_content(body: dict, source: str) -> None:
                  int(s.get("concentration") or 0), int(s.get("ritual") or 0), s.get("higher_level"),
                  s.get("desc"), s.get("notes"), s.get("desc_de"), s.get("higher_level_de"), s.get("material_de")),
             )
-        for key, value in (("content_uploaded_at", datetime.now().isoformat(timespec="seconds")), ("content_source", source)):
+        for key, value in (("content_uploaded_at", datetime.now().isoformat(timespec="seconds")), ("content_source", source),
+                           ("content_fingerprint", body.fingerprint)):
             conn.execute("INSERT INTO app_settings (key, value) VALUES (?, ?) "
                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
@@ -220,6 +245,7 @@ def export_characters(campaign_id: Optional[int] = None):
             d = row_to_dict(r)
             d["stat_block"] = json.loads(d["stat_block"]) if d["stat_block"] else {}
             d.update(avatar_export(d.get("avatar_path"), d["stat_block"]))
+            d.update(image_export(d.get("image_path")))
             out.append(d)
         conn.execute(
             "UPDATE characters SET exported_at = ? WHERE status = 'fertig'" + (" AND campaign_id = ?" if campaign_id is not None else ""),
@@ -231,11 +257,12 @@ def export_characters(campaign_id: Optional[int] = None):
 @router.delete("/characters/{character_id}")
 def delete_character(character_id: int):
     with get_conn() as conn:
-        row = conn.execute("SELECT avatar_path FROM characters WHERE id = ?", (character_id,)).fetchone()
+        row = conn.execute("SELECT avatar_path, image_path FROM characters WHERE id = ?", (character_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "character not found")
-        if row["avatar_path"]:
-            _delete_image(row["avatar_path"])
+        for path in (row["avatar_path"], row["image_path"]):
+            if path:
+                _delete_image(path)
         conn.execute("DELETE FROM characters WHERE id = ?", (character_id,))
     return {"ok": True}
 

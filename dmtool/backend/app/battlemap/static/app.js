@@ -1,6 +1,7 @@
 import { FogMask, SightDim, connectSocket, drawGrid, drawMap, drawTemplate, drawToken, feetToPx, loadImage, templatePath } from "./shared/scene.js";
 import { Lighting, animated } from "./shared/light.js";
 import { Weather } from "./shared/weather.js";
+import { compassPlace, compassSize, drawCompass } from "./shared/compass.js";
 
 const $ = (id) => document.getElementById(id);
 window.escapeHtml ??= (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -216,7 +217,20 @@ function beamerFrame() {
     const sw = Math.min(settings.tracker_strip_px / scale, hw * 2);
     strip = [[-hw, -hh], [-hw + sw, -hh], [-hw + sw, hh], [-hw, hh]].map(toMapPt);
   }
-  return { pts, strip, hw, hh, cos, sin };
+  return { pts, strip, hw, hh, cos, sin, scale, screen, toMapPt };
+}
+
+// The compass as the beamer shows it, in the same corner of the beamer frame (map coordinates).
+function drawFrameCompass() {
+  const f = beamerFrame();
+  if (!f) return;
+  const { w, h } = f.screen;
+  const { r, margin } = compassSize(settings.ppi, w, h);
+  const left = settings.tracker_strip && trackerState.display_url ? settings.tracker_strip_px : 0;
+  const [x, y] = compassPlace(settings.compass_corner, w, h, r, margin, left);
+  const [mx, my] = f.toMapPt([(x - w / 2) / f.scale, (y - h / 2) / f.scale]);
+  const labels = [tc("Himmelsrichtung", "N"), tc("Himmelsrichtung", "O"), tc("Himmelsrichtung", "S"), tc("Himmelsrichtung", "W")];
+  drawCompass(ctx, mx, my, r / f.scale, scene.north, labels);
 }
 
 function insideFrame(p) {
@@ -309,6 +323,7 @@ function render() {
 
   if (sightActive()) sightDim.draw(ctx, scene, 0.25);
   if (scene.fog_enabled) fog.draw(ctx, scene, 0.5);
+  if (scene.compass) drawFrameCompass();
   if (wallsVisible()) drawWalls(px);
   if (lightsVisible()) drawLightMarks(px);
   // Spell areas above the fog, so the DM can always grab them; faint when kept off the beamer.
@@ -806,9 +821,19 @@ function templateLabelPoint(t) {
   return [t.x + Math.cos(t.angle) * len, t.y + Math.sin(t.angle) * len];
 }
 
+// Flickering torches and weather in the preview: 30 pictures a second are plenty (half the work of 60).
+const ANIMATED_MS = 1000 / 30 - 2;
+let lastAnimated = 0;
+
 function frame() {
   if (scene && !document.hidden && ((scene.light && lightPreview && animated(scene.light.lights))
-    || (scene.weather_live && weatherPreview))) dirty = true;
+    || (scene.weather_live && weatherPreview))) {
+    const now = performance.now();
+    if (now - lastAnimated >= ANIMATED_MS) {
+      lastAnimated = now;
+      dirty = true;
+    }
+  }
   if (dirty) {
     dirty = false;
     render();
@@ -1104,6 +1129,7 @@ document.addEventListener("keydown", (ev) => {
   else if (ev.key === "z" && (ev.ctrlKey || ev.metaKey)) $("btn-fog-undo").click();
   else if (ev.key.toLowerCase() === "b") $("btn-blackout").click();
   else if (ev.key.toLowerCase() === "n" && trackerState.encounter) $(ev.shiftKey ? "btn-turn-prev" : "btn-turn-next").click();
+  else if (ev.key.toLowerCase() === "l") toggleLookup($("lookup").hidden);
   else {
     if (ev.key.toLowerCase() === "k" && ev.shiftKey) return toggleNotesVisible();
     const map = { v: "select", t: "token", r: "reveal-rect", p: "reveal-brush", o: "reveal-poly", a: "area", m: "measure",
@@ -1295,6 +1321,9 @@ function renderSceneFields() {
   document.querySelector('#setup [data-tool="measure"]').disabled = !!scene.grid_locked;
   if (scene.grid_locked && tool === "measure") setTool("select");
   $("show-grid").checked = !!scene.show_grid;
+  $("compass-on").checked = !!scene.compass;
+  // A direction off the eight (set elsewhere) shows as the nearest one.
+  $("compass-north").value = String((Math.round((scene.north || 0) / 45) * 45) % 360);
   $("fog-enabled").checked = !!scene.fog_enabled;
   $("vision-enabled").checked = !!scene.vision_enabled;
   $("show-walls").checked = showWalls;
@@ -1382,6 +1411,9 @@ for (const [id, key] of [["grid-size", "grid_size"], ["grid-ox", "grid_ox"], ["g
     if (Number.isFinite(v)) api("PATCH", `api/scenes/${scene.id}`, { [key]: v });
   });
 }
+$("compass-on").addEventListener("change", () => api("PATCH", `api/scenes/${scene.id}`, { compass: $("compass-on").checked }));
+$("compass-north").addEventListener("change", () => api("PATCH", `api/scenes/${scene.id}`, { north: Number($("compass-north").value) }));
+$("compass-corner").addEventListener("change", () => patchSettings({ compass_corner: $("compass-corner").value }));
 $("show-grid").addEventListener("change", () => api("PATCH", `api/scenes/${scene.id}`, { show_grid: $("show-grid").checked }));
 $("grid-locked").addEventListener("change", () => api("PATCH", `api/scenes/${scene.id}`, { grid_locked: $("grid-locked").checked }));
 $("btn-grid-reset").addEventListener("click", () => api("POST", `api/scenes/${scene.id}/grid-reset`));
@@ -1787,6 +1819,7 @@ function renderSettings() {
     ? `Quelle: ${trackerState.display_url}`
     : t("TRACKER_DISPLAY_URL ist nicht gesetzt.");
   $("handout-enabled").checked = settings.handout_overlay;
+  $("compass-corner").value = settings.compass_corner;
   renderSceneList();
   renderBeamerImages();
   dirty = true;
@@ -2021,7 +2054,7 @@ function renderCombatants() {
     if (noToken) nameEl.append(" ·");
     nameEl.title = noToken ? t("Kein Token auf dieser Karte") : "";
     li.querySelector(".c-stats")?.addEventListener("click", (ev) => { ev.stopPropagation(); openStats(c.id); });
-    li.querySelector(".c-hp").textContent = `${c.current_hp}/${c.max_hp}${c.temp_hp > 0 ? ` +${c.temp_hp}` : ""}${c.ac != null ? ` · RK ${c.ac}` : ""}`;
+    li.querySelector(".c-hp").textContent = `${c.current_hp}/${c.max_hp}${c.temp_hp > 0 ? ` +${c.temp_hp}` : ""}${c.ac != null ? ` · ${t("RK")} ${c.ac}` : ""}`;
 
     // Active conditions as icons; click removes, like in the tracker.
     const tags = li.querySelector(".c-tags");
@@ -2062,7 +2095,7 @@ function combatantEditor(c) {
   box.className = "c-editor";
   box.innerHTML = `
     <div class="c-row">
-      <span class="c-label">TP</span>
+      <span class="c-label">${t("TP")}</span>
       <button data-hp="-5">−5</button><button data-hp="-1">−1</button>
       <input type="number" class="c-amount" min="0" placeholder="${t("Wert")}" title="${t("Enter = Schaden")}" />
       <button data-hp="1">+1</button><button data-hp="5">+5</button>

@@ -44,7 +44,7 @@ sie werden seither nicht mehr geöffnet, aber auch nicht gelöscht. Vor dem Kopi
 | Tabelle | Zweck |
 |---|---|
 | `campaigns` | Eine Zeile pro Kampagne, inkl. Kalender (`calendar`) und aktuellem Spieldatum (`today`). |
-| `entries` | Journal/Index: NPCs, Orte (`type='place'`, Art in `fields.kind`), Kapitel-Abschnitte aus dem Buchimport (`type='location'`, in der Oberfläche „Kapitel“), Fraktionen, Items, Quests, Handouts **und** `type='pc'`-Einträge, die nur Notizen/Verlinkung zu einem Charakter sind (`characters.entry_id`). Aus einem Abenteuer importierte tragen in `fields` ihre Stelle im Buch: `ddb_ref` (Überschrift), `ddb_chapter` (Kapiteltitel), `ddb_order` (Position im Kapitel). |
+| `entries` | Journal/Index: NPCs, Orte (`type='place'`, Art in `fields.kind`), Kapitel-Abschnitte aus dem Buchimport (`type='location'`, in der Oberfläche „Kapitel“), Fraktionen, Items, Quests, Handouts **und** `type='pc'`-Einträge, die nur Notizen/Verlinkung zu einem Charakter sind (`characters.entry_id`). Aus einem Abenteuer importierte tragen in `fields` ihre Stelle im Buch: `ddb_ref` (Überschrift), `ddb_chapter` (Kapiteltitel), `ddb_order` (Position im Kapitel). Quests: `focus` (in der Battlemap im Fokus) und `dm_log` (Spielnotizen des DM als JSON-Liste `{id, d, t, text}`, `quests.py`) sind eigene Spalten, keine `fields`, weil das Kampagnenbuch `fields` als Ganzes speichert. Rätsel (`type='riddle'`, `riddles.py`): Lösung, Hinweise, Material und Art der Lösung in `fields` (`solution`, `hints`, `material`: `pergament`, `stein`, `magisch`, `holz` oder `nebel`, `answer`: `zettel` oder `feld`), was am Tisch geschah in `play` (`hints`: Zahl der freigegebenen Hinweise; Lösungsfeld, wenn `fields.answer` = `feld`: `revealed` aufgedeckte Stellen der Lösung, `guesses` Antworten der Spieler `{t, text, ok}`, `last` die letzte für den Beamer), Notizen ebenfalls in `dm_log`. |
 | `sessions` | Sitzungsprotokolle; `encounter_ids` verweist auf `encounters.id`. `ddb_ref`: aus welchem Kapitel eines D&D-Beyond-Abenteuers die Session stammt (Buchimport, `book_import.py`). `tracker_session_id` stammt aus dem einmaligen Import der alten Tracker-Sessions. |
 | `events` | Zeitstrahl-Ereignisse im Kampagnendatum. |
 | `documents` | Diverse Dokumente einer Kampagne: PDFs und Bilder (Datei unter `/uploads/`), Texte, Tabellen. |
@@ -52,6 +52,7 @@ sie werden seither nicht mehr geöffnet, aber auch nicht gelöscht. Vor dem Kopi
 | `custom_monsters`, `custom_items`, `custom_spells` | Bestiarium, Gegenstände, Zauber — kampagnenübergreifend. Jedes Monster hat im `stat_block` die Grösse (`size`: `Tiny` … `Gargantuan`, `null` wenn unbekannt; ältere Einträge einmal von Open5e ergänzt, `library.fill_monster_sizes`). Monster aus dem D&D-Beyond-Buchimport (`source='ddb'`) tragen im `stat_block` zusätzlich `saving_throws`, `skills`, `alignment` und `description` (Buchtext als Markdown). |
 | `campaign_templates` | Kampagnenvorlagen (`templates.py`): Schnappschuss einer Kampagne als JSON in `data` (Einträge, Sessions, Ereignisse, Charaktere, Encounter mit Kämpfern, Szenen mit Tokens, mit den alten Ids). Kartenbilder und Nebelmasken als eigene Kopien `tpl-…` im Ordner `maps`, gelöscht mit der Vorlage. Eine Kampagne daraus bekommt neue Ids, Verweise werden umgeschrieben. |
 | `char_options` | Klassen, Unterklassen, Völker, Hintergründe, Talente für das Charakterblatt (`kind`, `name`/`name_en`, `parent`, `is_2024`, `data` JSON, `desc`). |
+| `library_imports` | Die letzten Importe in die Bibliothek (`library_import.py`), damit sich ein ganzer Import rückgängig machen lässt: was dazukam und wie ersetzte Einträge vorher aussahen. |
 | `encounters` | Kämpfe (Tracker): `campaign_id`, Runde, aktueller Zug (`current_combatant_id`). |
 | `combatants` | Die Kämpfer eines Encounters (`source`: `roster` mit `ref_id` = `characters.id`, `custom` mit `ref_id` = `custom_monsters.id`, `open5e`, `manual`). Monster sind **Kopien** mit eigenen TP. |
 | `combatant_view` (View) | Was der Tracker liest: Für `source='roster'` kommen TP, temporäre TP, RK, Initiativebonus, Werte und Bild **aus `characters`**; ein Kämpfer der Gruppe ist also der Charakter selbst. Die eigenen Spalten gelten nur, wenn der Charakter fehlt (gelöscht: dann wird der Kämpfer `manual` mit dessen letzten Werten). |
@@ -70,6 +71,7 @@ Datenbank und alle fünf Ordner.
 | `campaigns` | Eine Zeile pro Einladungslink (`token`, zufällig, Teil der URL `/k/<token>/`). |
 | `char_options`, `items`, `spells` | **Kopie** von `dmtool.char_options`/`custom_items`/`custom_spells`, per Admin-Upload (`POST /api/admin/content`) komplett ersetzt — kein Live-Abgleich. |
 | `characters` | Charakterentwürfe der Spieler, gleiche Spaltenform wie `dmtool.characters` plus `player_name`, `status` (`draft`/`fertig`) und `exported_at`. |
+| `character_revisions` | Versionen jedes Charakters (`sync_uid`, `rev` fortlaufend, `author`, `snapshot` als JSON). `label`/`label_by`: Schnappschuss, ein Name an einer Version. `restored_from`: entstand durch Wiederherstellen. Beim Speichern ausgedünnt: älter als 90 Tage bleibt die letzte pro Tag, dazu die erste, Schnappschüsse und Bezugsversionen. |
 
 ## Wie die Teile zusammenspielen
 
@@ -96,11 +98,32 @@ Datenbank:
 - **Adressen:** Spielleiter `:8440` (`/tracker/`, `/map/`), Beamer `:8441` (`/anzeige/tracker/`,
   `/beamer/`, Handouts an der Wurzel). Die alten Ports 8420/8421/8430/8431 gibt es nicht mehr.
 
-### Charaktererstellung: bewusst ohne Live-Verbindung
+### Charakter-Abgleich
+
+Optional gleicht das Kampagnenbuch die Charaktere einer Kampagne laufend mit der Charaktererstellung ab
+(`char_sync_flow.py`, Gegenstelle `charcreator/backend/app/sync.py`). Die Verbindung geht immer vom
+Kampagnenbuch aus. `characters.sync_uid` ist die gemeinsame Kennung, `sync_base` der letzte gemeinsame Stand
+für die Drei-Wege-Zusammenführung, `sync_rev` dessen Version dort (`character_revisions`).
+
+- **Bilder** stehen im Stand nur als Prüfsumme; übertragen wird die Datei, wenn sich diese ändert. Die
+  Klassen-Platzhalter (SVG) gelten als „kein Bild“. `sync_pictures` = 0: noch nie verglichen, dann löscht der
+  erste Abgleich keine Bilder.
+- **Nur hier vorhanden:** `campaigns.sync_last_missing` nennt Charaktere, die der Gegenstelle fehlen. Angelegt
+  (`POST …/create`) oder zugeordnet wird erst auf Anweisung des Spielleiters (`match_missing`).
+- **Löschen** wird nie übertragen. Hier gelöschte Charaktere merkt sich `sync_deleted` (per Trigger), dort
+  gelöschte markiert `characters.sync_missing`; der Spielleiter entscheidet. `sync_off` nimmt einen Charakter aus.
+- **Schnappschüsse:** Beim Wechsel einer Session auf „gespielt“ (oder von Hand) kommt der Stand in
+  `sync_snapshots`; der nächste Abgleich übergibt ihn (`POST …/snapshot`). Die Charaktererstellung benennt die
+  passende Version oder fügt den Stand als eigene Version ein, gefolgt vom aktuellen, damit dieser der neuste
+  bleibt. Verlauf und Vergleich liest das Kampagnenbuch immer von dort, eine Kopie hat es nicht.
+- **Inhaltspaket:** Der Export trägt einen `fingerprint` der Bibliothek. Weicht er ab, setzt der Abgleich
+  `campaigns.sync_content_outdated` (nur ein Hinweis, hochgeladen wird nichts).
+
+### Charaktererstellung: läuft für sich allein
 
 `charcreator` hat keine `TRACKER_URL`/`DMTOOL_URL`-Umgebungsvariable und läuft als eigener Stack,
-weil kein Service auf den anderen zur Laufzeit angewiesen ist. Der Datenaustausch läuft manuell über den
-Spielleiter, in beide Richtungen als JSON-Datei:
+weil kein Service auf den anderen zur Laufzeit angewiesen ist. Ohne Abgleich läuft der Datenaustausch manuell
+über den Spielleiter, in beide Richtungen als JSON-Datei:
 
 1. **Inhalte hinein:** Kampagnenbuch → `GET /api/library/export` bündelt `char_options`, `custom_items`,
    `custom_spells` als Download. Der Spielleiter lädt diese Datei im Charaktererstellung-Admin

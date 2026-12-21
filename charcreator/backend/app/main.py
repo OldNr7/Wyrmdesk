@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import admin, i18n, open_mode, player, share
+from . import admin, i18n, open_mode, player, share, sync
 from .db import UPLOAD_DIR, init_db
 
 APP_DIR = Path(__file__).parent
@@ -55,6 +55,7 @@ app.include_router(admin.router)
 app.include_router(player.router)
 app.include_router(open_mode.router)
 app.include_router(share.router)
+app.include_router(sync.router)
 
 
 # ---------- pages ----------

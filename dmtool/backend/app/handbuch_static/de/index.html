@@ -21,7 +21,14 @@
       <h2>Inhalt</h2>
       <ol>
         <li><a href="#ueberblick">1. Überblick</a></li>
-        <li><a href="#installation">2. Installation</a></li>
+        <li><a href="#installation">2. Installation</a>
+          <ol>
+            <li><a href="#inst-app">Desktop-App</a></li>
+            <li><a href="#inst-docker">Docker</a></li>
+            <li><a href="#inst-update">Aktualisieren und umziehen</a></li>
+            <li><a href="#inst-probleme">Wenn etwas nicht klappt</a></li>
+          </ol>
+        </li>
         <li><a href="#erste-schritte">3. Erste Schritte</a></li>
         <li><a href="#kampagnenbuch">4. Kampagnenbuch</a>
           <ol>
@@ -43,6 +50,7 @@
             <li><a href="#karte-tokens">Tokens</a></li>
             <li><a href="#karte-tracker">Kampf auf der Karte</a></li>
             <li><a href="#karte-beamer">Beamer</a></li>
+            <li><a href="#karte-nachschlagen">Regeln, Story, Quests und Rätsel nachschlagen</a></li>
           </ol>
         </li>
         <li><a href="#charaktererstellung">7. Charaktererstellung</a></li>
@@ -79,7 +87,84 @@
       <!-- ===================================================================== -->
       <section class="chapter" id="installation">
         <h2>2. Installation</h2>
-        <div class="placeholder">Dieser Abschnitt folgt. Hier wird beschrieben, wie du Wyrmdesk einrichtest und startest.</div>
+        <p>Es gibt zwei Wege. Beide zeigen dieselbe Oberfläche, und mit einer <a href="#daten">Sicherung</a> kannst du später vom einen zum anderen wechseln.</p>
+        <table>
+          <thead><tr><th></th><th>Desktop-App</th><th>Docker</th></tr></thead>
+          <tbody>
+            <tr><td><b>Geeignet für</b></td><td>einen Laptop oder PC am Spieltisch</td><td>einen Heimserver oder ein NAS, das immer läuft</td></tr>
+            <tr><td><b>Läuft auf</b></td><td>Windows 10/11, Linux (64 Bit)</td><td>allem, wofür es Docker mit Compose gibt</td></tr>
+            <tr><td><b>Enthält</b></td><td>Kampagnenbuch, Combat Tracker, Battlemap</td><td>dasselbe, dazu als eigener Dienst die Charaktererstellung</td></tr>
+          </tbody>
+        </table>
+        <p>Die <a href="#charaktererstellung">Charaktererstellung</a> gibt es nur mit Docker. Du brauchst sie nur, wenn die Spieler ihre Charaktere selbst bauen sollen. Sie lässt sich auch zusammen mit der Desktop-App nutzen.</p>
+
+        <h3 id="inst-app">Desktop-App</h3>
+        <p>Die Pakete liegen auf <a href="https://www.wyrmdesk.ch/de/download">wyrmdesk.ch</a> und auf der <a href="https://github.com/OldNr7/Wyrmdesk/releases">Release-Seite</a> des Quellcodes.</p>
+        <p><b>Windows:</b></p>
+        <ol>
+          <li><code>Wyrmdesk-Setup-….exe</code> herunterladen und starten. Adminrechte braucht es nicht.</li>
+          <li>Windows warnt („Der Computer wurde durch Windows geschützt“), weil die App nicht digital signiert ist. Mit <b>Weitere Informationen → Trotzdem ausführen</b> geht es weiter.</li>
+          <li>Wyrmdesk über das Startmenü öffnen.</li>
+          <li>Fragt die Windows-Firewall nach, den Zugriff für <b>private Netzwerke</b> erlauben. Sonst erreichen die Handys und Tablets der Spieler die Spieleransicht nicht.</li>
+        </ol>
+        <p>Die App braucht WebView2 von Microsoft, das auf Windows 10/11 praktisch immer vorhanden ist.</p>
+        <p><b>Debian, Ubuntu, Mint:</b> Das <code>.deb</code>-Paket herunterladen und im selben Ordner installieren. Fehlende Systempakete kommen dabei mit. Danach steht Wyrmdesk im Anwendungsmenü.</p>
+        <pre><code>sudo apt install ./wyrmdesk_*_amd64.deb</code></pre>
+        <p><b>Andere Linux-Systeme:</b> Das AppImage herunterladen, ausführbar machen und starten. Es braucht GTK 3 und WebKitGTK 4.1, auf den meisten Desktops schon installiert.</p>
+        <pre><code>chmod +x Wyrmdesk-*-x86_64.AppImage
+./Wyrmdesk-*-x86_64.AppImage</code></pre>
+        <p><b>Nach dem Start</b> öffnen sich zwei Fenster:</p>
+        <ul>
+          <li><b>Wyrmdesk – Spielleiter</b> mit Kampagnenbuch, Combat Tracker und Battlemap. Schliesst du es, beendet sich die ganze App.</li>
+          <li><b>Wyrmdesk – Beamer</b> für die Spieler. Zieh es auf den Beamer oder zweiten Bildschirm; ein Klick ins Bild oder <kbd>F11</kbd> schaltet auf Vollbild, <kbd>Esc</kbd> beendet es.</li>
+        </ul>
+        <p>Die Spieler brauchen keine App: Im selben Netz scannen sie den QR-Code unter <b>📱 Spieler</b> (siehe <a href="#kb-handouts">Handouts und Beamer</a>).</p>
+
+        <h3 id="inst-docker">Docker</h3>
+        <p>Voraussetzung sind Git und Docker mit Compose, zum Beispiel Docker Desktop. <b>Kampagnenbuch, Combat Tracker und Battlemap</b> startest du so:</p>
+        <pre><code>git clone https://github.com/OldNr7/Wyrmdesk.git wyrmdesk
+cd wyrmdesk
+docker compose up -d --build</code></pre>
+        <p>Die <b>Charaktererstellung</b> ist ein eigener Dienst im Unterordner <code>charcreator</code>:</p>
+        <pre><code>cd charcreator
+docker compose up -d --build</code></pre>
+        <p>Danach erreichst du im Browser (von einem anderen Gerät aus mit dem Namen oder der IP-Adresse des Rechners statt <code>localhost</code>):</p>
+        <table>
+          <thead><tr><th>Adresse</th><th>Was</th></tr></thead>
+          <tbody>
+            <tr><td><code>http://localhost:8440</code></td><td>Kampagnenbuch; Combat Tracker und Battlemap über die Kopfzeile</td></tr>
+            <tr><td><code>http://localhost:8441/beamer/</code></td><td>Beamer, auf dem Rechner am Beamer öffnen</td></tr>
+            <tr><td><code>http://localhost:8441/spieler/</code></td><td>Spielerseite</td></tr>
+            <tr><td><code>http://localhost:8450/admin/</code></td><td>Verwaltung der Charaktererstellung</td></tr>
+          </tbody>
+        </table>
+        <p><b>Admin-Passwort der Charaktererstellung:</b> Beim ersten Start wird ein zufälliges erzeugt. Im Ordner <code>charcreator</code> zeigt es dieser Befehl:</p>
+        <pre><code>docker compose exec charcreator cat /data/admin-password</code></pre>
+        <p>Ein eigenes legst du mit <code>ADMIN_PASSWORD=…</code> in der Datei <code>charcreator/.env</code> fest.</p>
+        <p><b>Einstellungen</b> stehen in einer Datei <code>.env</code> neben der jeweiligen <code>compose.yaml</code>; die Vorlage dafür ist <code>.env.example</code>. Mit <code>UI_LANG=en</code> startet die Oberfläche auf Englisch, mit <code>DEEPL_API_KEY</code> kann das Kampagnenbuch Texte übersetzen. Nach einer Änderung <code>docker compose up -d</code> ausführen.</p>
+        <div class="note warn"><code>docker compose down</code> stoppt Wyrmdesk, die Daten bleiben. Verwende nie <code>docker compose down -v</code>: Das löscht alle Daten.</div>
+        <div class="note warn">Kampagnenbuch, Combat Tracker und Battlemap haben keine Anmeldung. Gib die Ports 8440 und 8441 nie ins Internet frei. Nur die Charaktererstellung ist dafür gemacht, am besten hinter einem Reverse-Proxy mit HTTPS.</div>
+
+        <h3 id="inst-update">Aktualisieren und umziehen</h3>
+        <p>Lade vorher eine <a href="#daten">Sicherung</a> herunter. Was neu ist, steht im <a href="https://github.com/OldNr7/Wyrmdesk/blob/main/CHANGELOG.md">Änderungsprotokoll</a>.</p>
+        <ul>
+          <li><b>Windows und <code>.deb</code>:</b> das neue Paket über das alte installieren, deine Daten bleiben.</li>
+          <li><b>AppImage:</b> die alte Datei durch die neue ersetzen.</li>
+          <li><b>Docker:</b> im Ordner <code>wyrmdesk</code> die Befehle unten ausführen, danach den letzten auch in <code>charcreator</code>. Aktualisiere immer beide Teile zusammen.</li>
+        </ul>
+        <pre><code>git pull
+docker compose up -d --build</code></pre>
+        <p><b>Auf einen anderen Rechner oder von der App zu Docker umziehen:</b> am alten Ort eine Sicherung herunterladen, am neuen unter <b>⚙ Einrichtung → Datensicherung</b> wiederherstellen. Der neue Ort sollte mindestens dieselbe Version haben.</p>
+        <p>Die Daten der Desktop-App liegen unter Windows in <code>%LOCALAPPDATA%\Wyrmdesk</code>, unter Linux in <code>~/.local/share/Wyrmdesk</code>. Bei Docker liegen sie in Docker-Volumes.</p>
+
+        <h3 id="inst-probleme">Wenn etwas nicht klappt</h3>
+        <ul>
+          <li><b>„Port 8440 ist schon belegt“:</b> Wyrmdesk läuft bereits, als App oder mit Docker. Beide nutzen dieselben Ports und laufen auf einem Rechner nicht gleichzeitig. Beende das eine, bevor du das andere startest.</li>
+          <li><b>Spieler erreichen die Seite nicht:</b> Sind alle im selben WLAN (kein Gastnetz)? Lässt die Firewall des Rechners Port 8441 im privaten Netz zu?</li>
+          <li><b>Der QR-Code führt bei Docker ins Leere:</b> Öffne das Kampagnenbuch mit der IP-Adresse des Rechners statt mit <code>localhost</code>, dann stimmt auch die Adresse im QR-Code.</li>
+          <li><b>Die App startet unter Windows nicht:</b> Hinweise stehen in <code>%LOCALAPPDATA%\Wyrmdesk\wyrmdesk.log</code>. Einen Fehler meldest du im <a href="https://github.com/OldNr7/Wyrmdesk/issues">Quellcode-Projekt</a>.</li>
+        </ul>
+        <p>Läuft alles, geht es weiter mit den <a href="#erste-schritte">ersten Schritten</a>.</p>
       </section>
 
       <!-- ===================================================================== -->
@@ -95,7 +180,7 @@
         <p>Weitere Kampagnen legst du später unter <b>⚙ Einrichtung → Kampagne → + Neue Kampagne…</b> an. Oben in der Kopfzeile wechselst du zwischen ihnen.</p>
 
         <h3>Die Bibliothek füllen</h3>
-        <p>Klassen, Völker, Hintergründe, Zauber, Monster und Gegenstände kommen aus der <b>Bibliothek</b> (Menüpunkte unten links im Kampagnenbuch). Sie gilt für alle Kampagnen. Auf jeder dieser Seiten lassen sich die frei verfügbaren Regelinhalte (SRD) mit einem Klick von Open5e importieren. Danach kannst du Einträge ergänzen oder eigene anlegen. Mehr dazu unter <a href="#kb-bibliothek">Bibliothek</a>.</p>
+        <p>Klassen, Völker, Hintergründe, Zauber, Monster und Gegenstände kommen aus der <b>Bibliothek</b> (Menüpunkte unten links im Kampagnenbuch). Sie gilt für alle Kampagnen. Am schnellsten füllst du sie mit den frei verfügbaren Regelinhalten (SRD): auf einer dieser Seiten <b>⇩ Importieren</b> anklicken, bei den <b>Wyrmdesk-Inhalten</b> <b>Alle Bereiche</b> wählen, <b>Vorschau zeigen</b> und importieren. Danach kannst du Einträge ergänzen oder eigene anlegen. Mehr dazu unter <a href="#kb-bibliothek">Bibliothek</a>.</p>
 
         <h3>Der typische Ablauf</h3>
         <ol>
@@ -145,6 +230,8 @@
           <a href="img/kb-quest.webp"><img src="img/kb-quest.webp" alt="Quest mit Auftraggeber, Status und Hintergrund nur für die Spielleitung" loading="lazy" /></a>
           <figcaption>Eine offene Quest. Der Hintergrund ist nur für dich sichtbar.</figcaption>
         </figure>
+        <p><b>Rätsel:</b> Unter <b>🧩 Rätsel</b> bereitest du Worträtsel, Wortspiele und Rätsel mit Symbolen oder Zahlen vor. <b>Aufgabe für die Spieler</b> ist der Text, den die Gruppe zu sehen bekommt, auf Wunsch mit Bild (etwa einer gezeichneten Symboltafel). Darunter, nur für dich: die <b>Lösung</b>, unter <b>Auf dem Beamer</b> wie sie dort erscheint (eingeblendet, sobald das Rätsel gelöst ist, oder als <b>Lösungsfeld</b>, siehe unten), unter <b>Material</b>, worauf es steht (<b>Pergament</b>, <b>Steintafel</b> mit eingemeisselter Schrift, <b>magisch glühend</b>, eine <b>massive Holztür</b> mit eingebrannter Schrift oder eine <b>Nebelwand</b>, aus der die Schrift auftaucht; Hinweise, Lösung und Lösungsfeld sehen bei jedem Material gleich aus, in Wyrmdesk-Gold), beim Bearbeiten unter der Aufgabe <b>ᚱ Symbole einfügen</b> (Runen, alchemistische Zeichen, Sternzeichen, Planeten und Mondphasen; ein Klick setzt das Symbol an den Cursor, eine Zeile nur aus Symbolen erscheint auf dem Beamer gross), die <b>Hinweise</b> in der Reihenfolge, in der du sie geben willst (▲ verschiebt einen nach oben), dann <b>Folgen und Notizen</b>, etwa was bei einer falschen Antwort passiert. <b>Gehört zu</b> verbindet das Rätsel mit einer Quest oder einem Ort; dort steht es dann unter „Zugehörig“. <b>📽 Auf Beamer zeigen</b> legt das Rätsel über die Anzeige; die Spieler sehen nur die Aufgabe, die freigegebenen Hinweise und, sobald es gelöst ist, die Lösung. Während des Spiels führst du es aus der Battlemap (<a href="#karte-nachschlagen">Nachschlagen → 🧩 Rätsel</a>).</p>
+        <p><b>Spielnotizen:</b> Was am Tisch zu einer Quest passiert, notierst du meist in der Battlemap (<a href="#karte-nachschlagen">Nachschlagen → ❗ Quests</a>). Die Notizen stehen mit Datum und Uhrzeit auf der Quest unter <b>Spielnotizen (nur DM)</b>; dort ergänzt du sie, änderst sie mit ✎ oder löschst sie mit ✕. <b>🎯 Im Fokus (Battlemap)</b> holt die Quest in der Battlemap nach oben. Startest du eine Kampagne aus einer Vorlage mit zurückgesetztem Spielstand, sind Notizen und Fokus leer.</p>
 
         <h3 id="kb-handouts">Handouts und Beamer</h3>
         <p>Ein Handout ist ein Bild oder Text für die Spieler, etwa ein Brief oder eine Karte. Mit <b>📽 Auf Beamer zeigen</b> erscheint es auf der Beamer-Ansicht, mit <b>Text mitzeigen</b> auch sein Text. Jedes Bild eines Eintrags lässt sich so zeigen. Gezeigte Einträge gelten danach als den Spielern bekannt.</p>
@@ -157,7 +244,7 @@
         <p><b>Regeln zeigen:</b> Zauber und Gegenstände aus der Bibliothek bringt <b>📽 Beamer</b> mit Name und Werten auf den Beamer, so gross es geht. Ausgeblendet wird wie bei einem Handout.</p>
 
         <h3 id="kb-gruppe">Gruppe und Charakterblätter</h3>
-        <p>Unter <b>Gruppe</b> stehen die Spielercharaktere mit vollem Charakterblatt. Das Blatt rechnet Rüstungsklasse, Angriffe, Rettungswürfe, Fertigkeiten und Bewegung nach den Regeln aus. Ausrüstung legst du im Inventar mit dem Punkt links an, Zauber kommen aus der Bibliothek. <b>⬆ Stufenaufstieg</b> führt Schritt für Schritt durch die nächste Stufe.</p>
+        <p>Unter <b>Gruppe</b> stehen die Spielercharaktere mit vollem Charakterblatt. Das Blatt rechnet Rüstungsklasse, Angriffe, Rettungswürfe, Fertigkeiten und Bewegung nach den Regeln aus. Ausrüstung legst du im Inventar mit dem Punkt links an, Zauber kommen aus der Bibliothek. <b>⬆ Stufenaufstieg</b> führt Schritt für Schritt durch die nächste Stufe; die Unterklasse wählst du dort aus Bildkacheln.</p>
         <p>Trefferpunkte gehören zum Charakter. Ob sie im Tracker, auf der Karte oder auf dem Blatt geändert werden: überall steht derselbe Wert.</p>
         <p>Beim Spielen:</p>
         <ul>
@@ -167,6 +254,7 @@
           <li>Unter <b>Angriffe &amp; Zauberwirken</b> stehen nach den Waffen die Zauber, die angreifen, einen Rettungswurf verlangen, Schaden machen oder heilen, mit Zauberangriff oder SG und dem Schaden auf ihrem Grad.</li>
           <li><b>Magische Waffe oder Rüstung</b> im Inventar macht aus einem Langschwert ein „+1 Langschwert“; der Bonus zählt bei Angriff und Schaden bzw. in der RK.</li>
           <li>Beim Stufenaufstieg stehen schon bekannte Zauber ausgegraut in der Liste, statt erneut zur Wahl.</li>
+          <li><b>Kampfstil:</b> Kämpfer, Paladin und Waldläufer wählen ihn im Assistenten oder beim Stufenaufstieg, auch nachträglich, wenn er noch fehlt. Nach den Regeln 2014 ist er ein Klassenmerkmal, nach 2024 ein Kampfstil-Talent. Wo noch keine Talente stehen, sagt das Blatt, wann das nächste kommt.</li>
         </ul>
         <figure>
           <a href="img/kb-pc.webp"><img src="img/kb-pc.webp" alt="Charakterblatt einer Magierin mit Attributen, Fertigkeiten, Trefferpunkten und Zaubern" loading="lazy" /></a>
@@ -174,18 +262,40 @@
         </figure>
 
         <h3 id="kb-bibliothek">Bibliothek</h3>
-        <p>Die Bibliothek umfasst <b>Bestiarium, Items, Zauber, Klassen, Unterklassen, Völker, Hintergründe</b> und <b>Talente</b>. Sie gilt für alle Kampagnen. Jede Seite kann:</p>
-        <ul>
-          <li>die frei verfügbaren SRD-Inhalte von Open5e importieren (einzeln über die Suche oder alle auf einmal),</li>
-          <li>eigene Einträge anlegen und bestehende bearbeiten,</li>
-          <li>filtern und suchen.</li>
-        </ul>
+        <p>Die Bibliothek umfasst <b>Bestiarium, Items, Zauber, Klassen, Unterklassen, Völker, Hintergründe</b> und <b>Talente</b>. Sie gilt für alle Kampagnen. Jede Seite hat oben dieselben drei Knöpfe: <b>＋ Neu</b> für einen eigenen Eintrag, <b>⇩ Importieren</b> und <b>⇧ Exportieren</b>. Darunter lässt sich die Liste filtern und durchsuchen.</p>
         <p>Monster aus dem Bestiarium nimmst du direkt in Encounter auf, Zauber und Gegenstände erscheinen auf den Charakterblättern.</p>
+        <p><b>Eigene Einträge:</b> <b>＋ Neu</b> öffnet auf jeder Seite dieselbe Maske, auch beim <b>Bearbeiten</b>: Grundangaben, Werte, Text und darunter Listen zum Aufklappen. Bei Monstern sind das Merkmale, Aktionen, Reaktionen und legendäre Aktionen, bei Klassen die Merkmale nach Stufe, bei Völkern und Hintergründen ihre Merkmale und Vorteile. <b>＋ Aktion</b> fügt eine Zeile hinzu, <b>↑</b> schiebt sie nach oben, <b>✕</b> entfernt sie. Fehlt etwas Nötiges, steht es neben dem Knopf, und das Feld ist rot umrandet.</p>
         <p><b>Kopieren</b> legt eine Kopie eines Gegenstands oder Monsters an und öffnet sie gleich zum Bearbeiten, etwa für eine eigene Version eines Monsters. Gegenstände haben alle Werte als Felder: Preis, Gewicht, bei Waffen Schaden und Eigenschaften, bei Rüstungen Basis-RK, GES-Bonus und Mindest-STÄ, dazu einen <b>Magischen Bonus</b> von +1 bis +3, den das Charakterblatt einrechnet.</p>
         <figure>
-          <a href="img/kb-bestiary.webp"><img src="img/kb-bestiary.webp" alt="Bestiarium mit Open5e-Suche, Filtern und einer Liste von Goblins" loading="lazy" /></a>
+          <a href="img/kb-bestiary.webp"><img src="img/kb-bestiary.webp" alt="Bestiarium mit den Knöpfen Neu und Importieren, Filtern und einer Liste von Goblins" loading="lazy" /></a>
           <figcaption>Das Bestiarium, gefiltert nach „Goblin“.</figcaption>
         </figure>
+        <p><b>Importieren:</b> Das Fenster ist auf allen Seiten dasselbe und führt durch drei Schritte.</p>
+        <ol>
+          <li><b>Quelle wählen.</b>
+            <ul>
+              <li><b>Wyrmdesk-Inhalte:</b> die freien Grundregeln (SRD 2014 und 2024) mit deutschen Texten, auf Wunsch alle Bereiche auf einmal.</li>
+              <li><b>Open5e:</b> die freie Sammlung im Internet, auf Englisch, auch mit Drittanbietern. Nach Namen suchen oder alles laden.</li>
+              <li><b>D&amp;D Beyond:</b> deine gekauften Unterklassen, Völker, Hintergründe und Talente, dazu Monster und magische Gegenstände aus den Anhängen von Abenteuern. Wie du die Seite kopierst, steht im Fenster. Ganze Abenteuer liest <b>⚙ Einrichtung</b>.</li>
+              <li><b>Datei oder Text:</b> eine Bibliotheksdatei (siehe unten) mit Einträgen aus allen Bereichen, oder eigene Dokumente (.docx, .odt, .txt, .md) und kopierter Text für jeden Bereich, auf Deutsch oder Englisch. Wie ein Dokument aussehen muss, steht weiter unten.</li>
+            </ul>
+          </li>
+          <li><b>Vorschau ansehen.</b> Häkchen bestimmen, was importiert wird. Was es schon gibt, wird ausgelassen; pro Zeile oder für alle kannst du stattdessen <b>ersetzen</b> oder <b>als Kopie dazu</b> wählen. Beim Ersetzen bleiben eigene Notizen und das Bild, ausser eine Bibliotheksdatei bringt ein anderes mit. Wo etwas Nötiges fehlt, öffnet <b>Ansehen</b> die Maske, und du trägst es nach. Kommt ein Name mehrmals vor (etwa als 2014- und 2024-Fassung), ist nur eine Fassung angehakt; hakst du die andere auch an, wird sie eine Kopie.</li>
+          <li><b>Importieren.</b> Das Ergebnis zeigt, was neu ist und was ersetzt wurde. <b>↶ Rückgängig</b> nimmt den ganzen Import zurück, auch später unter <b>Letzte Importe</b>. Einträge, die du seither geändert hast, bleiben dabei stehen.</li>
+        </ol>
+        <figure>
+          <a href="img/kb-import.webp"><img src="img/kb-import.webp" alt="Importfenster mit der Vorschau: Liste von Goblins mit Häkchen, vorhandene lassen sich auslassen, ersetzen oder als Kopie dazunehmen" loading="lazy" /></a>
+          <figcaption>Die Vorschau vor dem Import.</figcaption>
+        </figure>
+        <p><b>Eigene Dokumente:</b> Unter <b>Datei oder Text → So muss ein Dokument aussehen</b> steht für jeden Bereich ein ausgefülltes Beispiel, auf Deutsch und Englisch, auch als Word- oder Textdatei. Am einfachsten lädst du es herunter und überschreibst es mit deinen Einträgen.</p>
+        <ul>
+          <li>Zuoberst steht der Bereich als Überschrift, zum Beispiel „Zauber“, darunter jeder Eintrag mit seinem Namen als Überschrift. In Word und LibreOffice sind das die Formatvorlagen <b>Überschrift 1</b> und <b>Überschrift 2</b>, in einer Textdatei <code>#</code> und <code>##</code>. Mehrere Bereiche in einem Dokument gehen auch.</li>
+          <li>Darunter folgen die Angaben, eine pro Zeile und mit den Bezeichnungen der Eingabemaske: <code>Grad: 1</code>, <code>Seltenheit: selten</code>. Was fehlt, bleibt leer. Nach <code>Beschreibung:</code> kommt der Text.</li>
+          <li>Merkmale und Aktionen beginnen mit ihrem Namen, fett oder gefolgt von einem Punkt. Bei Klassen steht die Stufe davor: <code>Stufe 3: Wellenschritt. Du kannst …</code></li>
+          <li>Monster schreibst du wie im Regelbuch, in der Form von 2014 oder 2024. Kopierte Werteblöcke werden also direkt gelesen, ebenso Zauber und magische Gegenstände in der Form der Bücher.</li>
+        </ul>
+        <p>Die Erkennung ist nicht perfekt. Schau die Einträge in der Vorschau mit <b>Ansehen</b> durch. Monster tragen danach im Bestiarium „⚠ Zu kontrollieren“, bis du sie geprüft hast.</p>
+        <p><b>Exportieren:</b> <b>⇧ Exportieren</b> legt ausgewählte Einträge in eine <b>Bibliotheksdatei</b>, auf Wunsch aus mehreren Bereichen zusammen: um deine eigenen Monster und Gegenstände weiterzugeben, auf einen anderen Rechner mitzunehmen oder aufzuheben. Filtere nach Bereich, Quelle oder Name, hake an, was mit soll, und lade die Datei herunter. Bilder, deutsche Übersetzungen und Notizen kommen mit; Bilder und eigene Notizen lassen sich weglassen. In einem anderen Kampagnenbuch liest <b>⇩ Importieren → Datei oder Text</b> die Datei wieder ein. Gib nur eigene oder frei verwendbare Inhalte weiter, keine Texte und Bilder aus gekauften Büchern.</p>
 
         <h3 id="kb-spieler">Ansicht für Spieler</h3>
         <p>Spieler öffnen die Spielerseite auf Handy, Tablet oder Laptop, wählen oben ihren Charakter und sehen das volle Charakterblatt. Trefferpunkte, verbrauchte Zauberplätze, Munition und Rasten ändern sie direkt. <b>⚔ Kampfreihenfolge</b> blendet die Initiative-Leiste ein. Die Adresse der Spielerseite zeigt <b>📱 Spieler</b> oben im Kampagnenbuch als QR-Code (siehe <a href="#kb-handouts">Handouts und Beamer</a>).</p>
@@ -193,12 +303,17 @@
         <ul>
           <li><b>Stats</b>: Attribute, Fertigkeiten, RK, Trefferpunkte und Angriffe. Der Kasten <b>Im Kampf</b> fasst zusammen, was ein Zug braucht: Zauber-SG, Zauberplätze, Konzentration und Klassenmerkmale mit Ladungen.</li>
           <li><b>Ausrüstung</b>: Rüstung, Munition, Tagesrationen, Münzen und Inventar. Die <b>Traglast</b> rechnet das Gewicht gegen Stärke × 7,5 kg und warnt bei Überladung. Fehlt bei einem Gegenstand das Gewicht, ist das Feld markiert und lässt sich direkt eintragen. Eine lange Rast fragt, ob eine Ration verbraucht wird.</li>
-          <li><b>Merkmale &amp; Fähigkeiten</b>: Persönlichkeit, Klassenmerkmale und Talente.</li>
+          <li><b>Merkmale &amp; Fähigkeiten</b>: Klassenmerkmale, Kampfstil und Talente.</li>
           <li><b>Zauberwirken</b> (nur bei Zauberkundigen): Zauberplätze und Zauber.</li>
+          <li><b>Beschreibung</b>: Aussehen, Persönlichkeit, Hintergrundgeschichte, Motivation, Fraktionen und Beziehungen, dazu ein grosses Bild getrennt vom Porträt (ganze Figur, Szene, Wappen). Im Kampagnenbuch bringt es <b>📽 Auf Beamer zeigen</b> auf den Beamer. Beim Drucken eine eigene Seite.</li>
         </ul>
         <figure>
           <a href="img/pub-player.webp"><img src="img/pub-player.webp" alt="Spielerseite mit Charakterauswahl und Charakterblatt" loading="lazy" /></a>
           <figcaption>Die Spielerseite mit dem Blatt von Liora.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/pub-describe.webp"><img src="img/pub-describe.webp" alt="Register Beschreibung mit grossem Bild, Aussehen, Persönlichkeit, Hintergrundgeschichte, Fraktionen und Beziehungen" loading="lazy" /></a>
+          <figcaption>Das Register „Beschreibung“: Porträt mit Rahmen und Medaille in der Farbe der Klasse, darunter das grosse Bild.</figcaption>
         </figure>
       </section>
 
@@ -247,6 +362,7 @@
         </ul>
         <p>Szenen gehören zur gewählten Kampagne. <b>Diese Szene auf Beamer zeigen</b> (in der Einrichtung) schickt sie auf den Beamer.</p>
         <p><b>Raster:</b> Nach dem Messen mit 📏 ist wieder die Auswahl aktiv; <kbd>Esc</kbd> verlässt jedes Werkzeug. <b>🔒 Raster sperren</b> unter <b>⚙ Einrichtung → Raster</b> hält Feldgrösse und Versatz fest. Karten aus Wyrmforge oder Dungeondraft bringen ihr Raster mit und sind gesperrt; <b>↺ Raster wie beim Import</b> stellt es wieder her.</p>
+        <p><b>Kompass:</b> Unter <b>Sicht → Kompass</b> blendest du für eine Karte eine Windrose auf dem Beamer ein und stellst ein, wo auf der Karte Norden ist. Die Ecke des Beamer-Bilds gilt für alle Karten; neben der Tracker-Anzeige rückt der Kompass zur Seite. Drehst du den Beamer, zeigt N weiter nach Norden. Auf deiner Karte siehst du ihn in derselben Ecke des Beamer-Rahmens. Karten aus Wyrmforge bringen mit, wo Norden ist; danach richtet sich auch der Wind beim Wetter.</p>
 
         <h3 id="karte-nebel">Nebel des Krieges</h3>
         <p>Unter <b>Werkzeuge</b> deckst du Teile der Karte mit Rechteck, Pinsel oder Polygon auf und wieder zu. Du siehst die Karte immer ganz, der Nebel ist für dich nur halb durchsichtig. Mit dem Werkzeug <b>Bereich</b> umrandest du Räume, die du später unter <b>Bereiche</b> mit einem Klick aufdeckst.</p>
@@ -309,16 +425,35 @@
           <li><b>Kalibrieren</b>: Der Beamer zeigt ein 10 × 10 cm großes Quadrat. Nachmessen und <b>Pixel pro Zoll</b> anpassen, bis ein Feld genau 1 Zoll (2,54 cm) groß ist, passend für Miniaturen.</li>
           <li><b>Trapezkorrektur</b>: Die Ecken des Beamer-Bilds lassen sich mit der Maus verschieben.</li>
           <li><b>📝 Notiz</b> (Taste <kbd>K</kbd>, unter Werkzeuge) setzt eine Notiz auf die Karte, nur für dich, nie auf dem Beamer. Das 📝 anklicken öffnet und schliesst sie, ziehen verschiebt sie; der Text wird beim Tippen gespeichert. <b>Notizen sichtbar</b> (<kbd>Shift</kbd>+<kbd>K</kbd>) blendet alle aus und wieder ein. Notizen gehören zur Szene und gehen mit Vorlagen und Kampagnendateien mit.</li>
-          <li><b>Titelbild</b> zeigt auf dem Beamer gross das Wyrmdesk-Logo mit aufsteigender Glut. Es läuft nach jedem Start, bis du eine Szene oder ein Beamer-Bild zeigst, und lässt sich jederzeit wieder einschalten (auch per Stream Deck, Adresse in der Einrichtung). Handouts aus dem Kampagnenbuch erscheinen darüber, das Titelbild verschwimmt dahinter.</li>
+          <li><b>Titelbild</b> zeigt auf dem Beamer gross das Wyrmdesk-Logo mit aufsteigender Glut. Es läuft nach jedem Start, bis du eine Szene oder ein Beamer-Bild zeigst, und lässt sich jederzeit wieder einschalten (auch per Stream Deck, Adresse in der Einrichtung). Handouts aus dem Kampagnenbuch und Karten aus dem Nachschlage-Fenster erscheinen darüber, das Titelbild verschwimmt dahinter.</li>
           <li><b>Blackout</b> (Taste <kbd>B</kbd>) schaltet den Beamer schwarz.</li>
           <li><b>Bild statt Battlemap</b>: ein eigenes Bild, z. B. für Pausen.</li>
         </ul>
+        <h3 id="karte-nachschlagen">Regeln, Story, Quests und Rätsel nachschlagen</h3>
+        <p><b>🔎 Nachschlagen</b> oben (Taste <kbd>L</kbd>) öffnet über der Karte ein Fenster. Der Reiter <b>📖 Regeln</b> sucht über Bestiarium, Gegenstände, Zauber, Klassen, Unterklassen, Völker, Hintergründe und Talente, auch über einzelne Fähigkeiten wie <i>Extra Attack</i> oder <i>Land's Stride</i>. So musst du während des Spiels nicht ins Kampagnenbuch wechseln. Ein Klick auf einen Treffer zeigt ihn ganz: Monster, Gegenstände und Zauber mit ihrem Blatt wie im Kampagnenbuch, eine Fähigkeit nur mit ihrem eigenen Text statt der ganzen Klasse. <b>⬅ Zurück zur Suche</b> führt zur Trefferliste zurück. Das Fenster verschiebst du an der Titelleiste, es merkt sich seinen Platz pro Browser; <kbd>Esc</kbd> oder ✕ schliesst es.</p>
+        <p><b>📽 Beamer</b> zeigt die offene Karte den Spielern auf dem Beamer, gedreht wie Tracker und Handouts. Sie bleibt dort, bis du das Fenster schliesst, zur Suche zurückgehst oder den Knopf noch einmal drückst. Die Schrift richtet sich nach der <b>Kalibrierung</b> des Beamers, damit sie am Tisch gross genug ist. Eine lange Karte wird so weit verkleinert, dass sie ganz aufs Bild passt, denn am Beamer kann niemand scrollen. Solange die Karte auf dem Beamer steht, stellst du mit <b>A−</b> und <b>A+</b> die Schrift kleiner oder grösser; die Einstellung bleibt für alle Karten.</p>
+        <figure>
+          <a href="img/map-lookup.webp"><img src="img/map-lookup.webp" alt="Nachschlage-Fenster über der Karte mit den Reitern Regeln, Story, Quests und Rätsel und dem Zauber Fireball" loading="lazy" /></a>
+          <figcaption>Das Nachschlage-Fenster über der Karte, hier mit einem Zauber.</figcaption>
+        </figure>
+        <p><b>📜 Story</b>, der zweite Reiter im Fenster, listet die NPCs, Orte, Kapitel und Fraktionen der gewählten Kampagne nach Art gruppiert. Ein Klick auf den Titel einer Gruppe klappt sie zu oder auf; beim Suchen sind alle Gruppen mit Treffern offen. Ein Eintrag zeigt, was im Kampagnenbuch steht: mit Bild, Kurzbeschreibung, Beschreibung und Geheimnissen. Wo etwas liegt (bei NPCs der Aufenthaltsort), was dort zu finden ist und die [[Links]] im Text führen mit einem Klick zum nächsten Eintrag; <b>⬅ Zurück</b> geht den Weg zurück. Story-Einträge sind nur für dich und lassen sich nicht auf den Beamer schicken. Für Text an die Spieler gibt es die <a href="#kb-handouts">Handouts</a>. Das Fenster merkt sich, welcher Reiter zuletzt offen war.</p>
+        <p><b>❗ Quests</b>, der dritte Reiter, zeigt die Quests der gewählten Kampagne nach Status gruppiert; erledigte, gescheiterte und aufgegebene sind anfangs zugeklappt. Mit <b>🎯</b> nimmst du eine Quest in den Fokus, auch mehrere: Sie stehen dann ganz oben unter <b>Im Fokus</b>, bis du den Fokus wieder löst. Die Karte einer Quest zeigt Auftraggeber, Lohn, Text und Hintergrund. Oben stellst du den Status um (hängt die Quest am Anschlagbrett, bekommt ihr Zettel auf dem Beamer den Stempel). Unten notierst du unter <b>Spielnotizen (nur DM)</b>, was am Tisch passiert: <kbd>Enter</kbd> speichert die Notiz mit Datum und Uhrzeit, <kbd>Shift</kbd>+<kbd>Enter</kbd> macht eine neue Zeile, ✕ löscht sie. Die Notizen stehen auch im Kampagnenbuch bei der Quest. Quests sind nur für dich und haben keinen Beamer-Knopf.</p>
+        <p><b>🧩 Rätsel</b>, der vierte Reiter, zeigt die Rätsel der Kampagne, offene oben, gelöste darunter (anfangs zugeklappt); 📽 markiert das, das gerade auf dem Beamer steht. In der Karte eines Rätsels siehst du Aufgabe, Lösung, Hinweise und Folgen. <b>📽 Auf Beamer zeigen</b> legt es im gewählten Material über die Anzeige, das Titelbild oder die Karte bleiben dahinter verschwommen stehen. Das Rätsel selbst bleibt dabei, wie es liegt: <b>Freigeben</b> beim nächsten Hinweis blendet ihn darunter ein (bei breitem Bild daneben), gerade und unter den bisherigen, in goldener Schrift, die sich wie herbeigezaubert aus einem Schimmer verdichtet; <b>Zurücknehmen</b> holt den letzten zurück. <b>Als gelöst markieren</b> lässt das Rätsel aufleuchten; die Hinweise lösen sich einer nach dem anderen wie Nebel auf, und an ihrer Stelle erscheint die Lösung in Gold, Buchstabe für Buchstabe. Spielnotizen schreibst du wie bei den Quests.</p>
+        <figure>
+          <a href="img/map-riddle.webp"><img src="img/map-riddle.webp" alt="Rätsel im Nachschlage-Fenster mit Aufgabe, Lösung und Lösungsfeld" loading="lazy" /></a>
+          <figcaption>Ein Rätsel im Nachschlage-Fenster: nur du siehst die Lösung.</figcaption>
+        </figure>
+        <p><b>Lösungsfeld:</b> Ist es beim Rätsel gewählt, steht die Lösung von Anfang an unter dem Rätsel, als goldene Linie pro Buchstabe; besteht sie nur aus Ziffern, als leuchtende Ringe mit je einer Ziffer (Zahlenschloss). Die Hinweise kommen darunter, so bleibt das Lösungsfeld an seinem Platz. Was die Spieler antworten, tippst du ins Feld <b>Antwort der Spieler</b> und drückst Enter: Die Antwort wird auf die Linien geschrieben (die Ringe rollen auf die Ziffern). Eine falsche leuchtet rot auf und wackelt, dann bleibt sie stehen, und hinter ihr glüht ein feiner roter Strich, bis die nächste Antwort kommt; die richtige leuchtet golden, die Hinweise lösen sich auf, und das Rätsel gilt als gelöst. <b>↺ Zurücksetzen</b> oben in der Karte stellt das Rätsel auf den Anfang zurück: keine Hinweise, keine aufgedeckten Buchstaben, keine Antworten, wieder offen. Gross- und Kleinschreibung, Leerzeichen und Satzzeichen zählen nicht, ä gilt wie ae. Kommen die Spieler nicht weiter, deckt ein Klick auf einen Buchstaben der Lösung ihn auf dem Beamer auf (ein zweiter verdeckt ihn wieder). Die letzten Antworten stehen mit Uhrzeit darunter.</p>
+        <figure>
+          <a href="img/beamer-riddle.webp"><img src="img/beamer-riddle.webp" alt="Rätsel auf dem Beamer als Steintafel mit Runen, daneben Lösungsfeld und erster Hinweis" loading="lazy" /></a>
+          <figcaption>Dasselbe Rätsel auf dem Beamer, für den Tisch gedreht: Steintafel, Lösungsfeld und der erste Hinweis.</figcaption>
+        </figure>
       </section>
 
       <!-- ===================================================================== -->
       <section class="chapter" id="charaktererstellung">
         <h2>7. Charaktererstellung</h2>
-        <p>In der Charaktererstellung bauen Spieler ihre Charaktere selbst, ohne Zugang zum Kampagnenbuch. Sie läuft getrennt und tauscht Daten nur über Dateien aus.</p>
+        <p>In der Charaktererstellung bauen Spieler ihre Charaktere selbst, ohne Zugang zum Kampagnenbuch. Sie läuft getrennt und tauscht Daten über Dateien aus, oder das Kampagnenbuch <a href="#charakter-abgleich">gleicht die Charaktere laufend ab</a>.</p>
 
         <h3>Für die Spielleitung: einrichten</h3>
         <p>Die Verwaltung (<code>/admin/</code>) ist mit einem Passwort geschützt.</p>
@@ -338,7 +473,7 @@
           <a href="img/cc-list.webp"><img src="img/cc-list.webp" alt="Charakterliste einer Kampagne für Spieler" loading="lazy" /></a>
           <figcaption>Die Charaktere einer Kampagne.</figcaption>
         </figure>
-        <p>Ein Assistent führt durch alle Schritte: <b>Volk, Klasse, Hintergrund, Talente, Attribute, Fertigkeiten, Sprachen, Zauber, Ausrüstung</b>. Was Volk, Klasse und Hintergrund vorgeben, ist schon eingetragen. Unten steht jeweils, was noch fehlt. <b>Weiter</b> geht erst, wenn der Schritt vollständig ist.</p>
+        <p>Ein Assistent führt durch alle Schritte: <b>Volk, Klasse, Kampfstil, Hintergrund, Talente, Attribute, Fertigkeiten, Sprachen, Zauber, Ausrüstung, Persönlichkeit</b>. Was Volk, Klasse und Hintergrund vorgeben, ist schon eingetragen. Unten steht jeweils, was noch fehlt. <b>Weiter</b> geht erst, wenn der Schritt vollständig ist. Die Schritte hängen als Runen an einer Kette: Über dem aktuellen stehen die erledigten mit deiner Wahl (antippen springt zurück), darunter verblasst die kommenden.</p>
         <figure>
           <a href="img/cc-wizard-species.webp"><img src="img/cc-wizard-species.webp" alt="Assistent, Schritt Volk, mit Auswahl der Varianten des Elfen" loading="lazy" /></a>
           <figcaption>Schritt 1: das Volk und seine Variante.</figcaption>
@@ -358,7 +493,37 @@
           <li>In der Verwaltung <b>Fertige Charaktere exportieren</b>.</li>
           <li>Im Kampagnenbuch unter <b>⚙ Einrichtung → Charaktererstellung → ⬆ Charaktere importieren</b> die Datei wählen.</li>
         </ol>
-        <p>Die Charaktere erscheinen unter <b>Gruppe</b>, mit Startausrüstung und Porträt. Gibt es einen Namen schon, fragt der Import nach: überspringen, Charakterblatt ersetzen oder als Kopie anlegen.</p>
+        <p>Die Charaktere erscheinen unter <b>Gruppe</b>, mit Startausrüstung, Porträt und grossem Bild. Gibt es einen Namen schon, fragt der Import nach: überspringen, Charakterblatt ersetzen oder als Kopie anlegen.</p>
+
+        <h3 id="charakter-abgleich">Charaktere laufend abgleichen</h3>
+        <p>Statt Dateien hin- und herzutragen, kann das Kampagnenbuch die Charaktere selbst abgleichen. Spieler bearbeiten sie dann auch zwischen den Sessions, und beide Seiten bleiben auf demselben Stand.</p>
+        <ol>
+          <li>In der Verwaltung der Charaktererstellung bei der Kampagne <b>Abgleich-Schlüssel erzeugen</b>. Er wird nur einmal gezeigt.</li>
+          <li>Im Kampagnenbuch unter <b>⚙ Einrichtung → Charakter-Abgleich</b> Adresse, Kampagnen-Token und Schlüssel eintragen und die Verbindung prüfen.</li>
+        </ol>
+        <p>Von da an läuft der Abgleich von selbst: beim Öffnen der <b>Gruppe</b>, kurz nach einer Änderung sowie bei Beginn und Ende einer Session. Fertig gemeldete Charaktere kommen automatisch dazu. Ist die Charaktererstellung nicht erreichbar, arbeitest du normal weiter, und der nächste Abgleich holt es nach. Deine Notizen zum Charakter bleiben im Kampagnenbuch.</p>
+        <ul>
+          <li><b>Fehlt dort:</b> Hat deine Kampagne Charaktere, die es in der Charaktererstellung noch nicht gibt, zeigt die Gruppenliste das an. Du legst sie dort neu an, ordnest sie einem vorhandenen Charakter zu oder gleichst sie nicht ab. Deine Notizen gehen dabei nicht hinüber.</li>
+          <li><b>Konflikt:</b> Habt ihr beide dasselbe Feld geändert, steht in der Gruppenliste ein Hinweis, und du wählst pro Feld, welche Fassung gilt. Was zusammengehört, etwa alles zum Volk, ist eine einzige Entscheidung.</li>
+          <li><b>Gelöscht:</b> Löscht eine Seite einen Charakter, bleibt er auf der anderen, und du wirst gefragt.</li>
+          <li><b>Vom Abgleich lösen</b> am Charakterblatt nimmt einen einzelnen Charakter aus.</li>
+          <li><b>Inhalte veraltet:</b> Hat sich deine Bibliothek geändert, erinnert dich ein Hinweis daran, die Charakterinhalte neu hochzuladen.</li>
+        </ul>
+        <div class="note warn">Der Schlüssel liegt lesbar in der Datenbank des Kampagnenbuchs und damit auch in jeder Sicherung. Gib Sicherungen nicht weiter. Einen Schlüssel ziehst du in der Verwaltung der Charaktererstellung zurück.</div>
+
+        <h3 id="charakter-verlauf">Verlauf und Schnappschüsse</h3>
+        <p><b>🕓 Verlauf</b> zeigt die früheren Stände eines Charakters: wer wann was geändert hat. Spieler finden ihn über dem Charakterblatt in der Charaktererstellung, du bei abgeglichenen Charakteren am Charakterblatt im Kampagnenbuch.</p>
+        <figure>
+          <a href="img/kb-history.webp"><img src="img/kb-history.webp" alt="Verlauf eines Charakters im Kampagnenbuch mit Schnappschuss" loading="lazy" /></a>
+          <figcaption>Der Verlauf eines Charakters, Schnappschüsse sind hervorgehoben.</figcaption>
+        </figure>
+        <ul>
+          <li><b>Ansehen und vergleichen</b> zeigt das alte Blatt und was sich beim Wiederherstellen ändern würde. Entferne die Häkchen bei Bereichen, die bleiben sollen, etwa um nur die Zauber zurückzuholen. Der jetzige Stand geht nie verloren, er bleibt im Verlauf. Bilder werden nicht zurückgesetzt.</li>
+          <li><b>📌 Stand festhalten</b> gibt dem jetzigen Stand einen Namen, zum Beispiel „Vor dem Stufenaufstieg“.</li>
+          <li>Setzt du eine Session auf <b>gespielt</b>, wird der Stand der ganzen Gruppe automatisch festgehalten.</li>
+          <li>Geht ein Spieler hinter deine Änderungen zurück, wird er gewarnt. Du siehst danach in der Gruppenliste, was weggefallen ist, und kannst es zurückholen.</li>
+        </ul>
+        <p>Nach 90 Tagen bleibt pro Tag nur der letzte Stand erhalten, Schnappschüsse bleiben alle.</p>
       </section>
 
       <!-- ===================================================================== -->
@@ -395,6 +560,7 @@
         </table>
         <ul>
           <li>Unterstrichene Begriffe auf dem Charakterblatt zeigen beim Antippen eine Erklärung.</li>
+          <li>Jede Klasse hat eine eigene Farbe: Sie rahmt das Porträt, färbt die Linien des Blatts, und eine kleine Medaille unter dem Porträt zeigt das Symbol der Klasse.</li>
           <li>Die Suche oben im Kampagnenbuch findet Einträge, Sessions und Texte der ganzen Kampagne.</li>
           <li>Die Sprache gilt pro Browser. Beamer und Spieleranzeigen folgen dem Browser, in dem sie laufen.</li>
         </ul>

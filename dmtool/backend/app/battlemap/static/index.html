@@ -20,6 +20,7 @@
     <button id="btn-title" class="toggle" data-icon="🐉" data-fit="2" title="Wyrmdesk-Titelbild auf dem Beamer, bis eine Szene gezeigt wird">Titelbild</button>
     <button id="btn-blackout" class="toggle" data-icon="🌑" data-fit="2" title="Beamer schwarz schalten (B)">Blackout</button>
     <a id="player-link" class="button" target="_blank" data-icon="📽" data-fit="2">Beamer-Ansicht ↗</a>
+    <button id="btn-lookup" data-icon="🔎" data-fit="2" title="Regelwerk nachschlagen (L)">🔎 Nachschlagen</button>
     <button id="btn-setup" data-icon="⚙" data-fit="2" title="Einrichtung: Beamer, Tisch, Raster, Stream Deck">⚙ Einrichtung</button>
   </header>
 
@@ -81,6 +82,31 @@
           <label class="row">Wind <input type="range" id="weather-wind" min="0" max="100" step="1" /> <select id="weather-wind-from" aria-label="Wind aus"></select></label>
           <button id="btn-lightning" class="wide" title="Ein Blitz auf dem Beamer (Stream Deck: /map/api/remote/lightning)">⚡ Blitz</button>
           <div class="muted small">Räume aus Wyrmforge, die drinnen liegen, bleiben trocken und klar.</div>
+        </div>
+        <div id="compass-box">
+          <h2 style="margin-top:14px">Kompass</h2>
+          <label class="row"><input type="checkbox" id="compass-on" /> Auf dem Beamer zeigen</label>
+          <label class="row">Norden ist
+            <select id="compass-north">
+              <option value="0">oben</option>
+              <option value="45">oben rechts</option>
+              <option value="90">rechts</option>
+              <option value="135">unten rechts</option>
+              <option value="180">unten</option>
+              <option value="225">unten links</option>
+              <option value="270">links</option>
+              <option value="315">oben links</option>
+            </select>
+          </label>
+          <label class="row">Ecke
+            <select id="compass-corner">
+              <option value="tl">oben links</option>
+              <option value="tr">oben rechts</option>
+              <option value="bl">unten links</option>
+              <option value="br">unten rechts</option>
+            </select>
+          </label>
+          <div class="muted small">„Norden ist“ gilt für diese Karte, die Ecke des Beamer-Bilds für alle. Dreht sich der Beamer, dreht der Kompass mit.</div>
         </div>
       </section>
 
@@ -302,6 +328,37 @@
         <a class="button wide" href="/">⚙ Zur Einrichtung im Kampagnenbuch</a>
       </section>
     </aside>
+
+    <!-- Schnellzugriff: Regelwerk nachschlagen (Monster, Items, Zauber, Klassen/Unterklassen/Völker/
+         Hintergründe/Talente), frei verschiebbar über Menü und Karte, Header bleibt immer sichtbar. -->
+    <aside id="lookup" hidden>
+      <div class="lookup-head">
+        <b>🔎 Nachschlagen</b>
+        <button id="btn-lookup-close" title="Schliessen">✕</button>
+      </div>
+      <div class="lookup-tabs" role="tablist">
+        <button data-tab="rules" role="tab" title="Bestiarium, Gegenstände, Zauber, Klassen, Völker, Hintergründe, Talente">📖 Regeln</button>
+        <button data-tab="story" role="tab" title="NPCs, Orte, Kapitel und Fraktionen der gewählten Kampagne, nur für dich">📜 Story</button>
+        <button data-tab="quests" role="tab" title="Quests der gewählten Kampagne: Fokus, Status und deine Spielnotizen">❗ Quests</button>
+        <button data-tab="riddles" role="tab" title="Rätsel der gewählten Kampagne: auf den Beamer, Hinweise freigeben, lösen">🧩 Rätsel</button>
+      </div>
+      <div class="lookup-search">
+        <input id="lookup-search" type="search" placeholder="Suchen… (L)" autocomplete="off" />
+      </div>
+      <div class="lookup-detail-bar">
+        <button id="lookup-back" class="lookup-back" hidden>⬅ Zurück zur Suche</button>
+        <button id="lookup-beamer" class="toggle" hidden title="Diese Karte den Spielern auf dem Beamer zeigen">📽 Beamer</button>
+      </div>
+      <!-- Schriftgrösse der Karte auf dem Beamer, nur solange sie dort steht. -->
+      <div id="lookup-size" class="lookup-size" hidden>
+        <span>Schrift auf dem Beamer</span>
+        <button id="lookup-smaller" title="Schrift auf dem Beamer kleiner">A−</button>
+        <span id="lookup-scale" class="lookup-scale">100 %</span>
+        <button id="lookup-bigger" title="Schrift auf dem Beamer grösser">A+</button>
+      </div>
+      <ul id="lookup-results" class="lookup-results"></ul>
+      <div id="lookup-detail" class="lookup-detail" hidden></div>
+    </aside>
   </main>
 
   <!-- Condition list and icons straight from the combat tracker, so both tools agree. -->
@@ -312,6 +369,9 @@
   <script src="kb/shared/charsheet-rules.js"></script>
   <script src="kb/shared/charsheet.js"></script>
   <script src="kb/shared/monstersheet.js"></script>
+  <script src="kb/shared/vendor/marked.min.js"></script>
+  <script src="shared/lookup_render.js"></script>
+  <script src="lookup.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

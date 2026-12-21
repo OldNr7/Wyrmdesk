@@ -126,6 +126,28 @@ const SPELLCASTING_RULES = {
   wizard: t("Zauberbuch mit 6 Zaubern auf Stufe 1, dazu 2 neue pro Stufe. Bereitet nach jeder langen Rast daraus vor (Intelligenzmodifikator + Stufe). Rituale aus dem Zauberbuch, auch unvorbereitet."),
 };
 
+// Fighting styles. 2014 (SRD 5.1) a class feature, chosen from this list and stored as
+// sb.fighting_styles [{style, source}]; 2024 (SRD 5.2) a feat of the kind "Fighting Style" in sb.feats,
+// with an alternative for paladin and ranger that is no feat (only2024, stored like the 2014 styles).
+// key: [name, English name, what it does].
+const FIGHTING_STYLES = {
+  archery: [t("Bogenschiessen"), "Archery", t("+2 auf Angriffswürfe mit Fernkampfwaffen.")],
+  defense: [t("Verteidigung"), "Defense", t("+1 auf die Rüstungsklasse, solange du eine Rüstung trägst.")],
+  dueling: [t("Duellieren"), "Dueling", t("+2 Schaden, wenn du eine Nahkampfwaffe in einer Hand führst und sonst keine Waffe.")],
+  great: [t("Kampf mit grossen Waffen"), "Great Weapon Fighting", t("Mit einer zweihändigen oder vielseitigen Nahkampfwaffe in beiden Händen darfst du eine 1 oder 2 auf einem Schadenswürfel einmal neu würfeln; der neue Wurf gilt.")],
+  protection: [t("Schutz"), "Protection", t("Mit einem Schild: Greift eine Kreatur, die du siehst, ein anderes Ziel in 1,5 m (5 ft) um dich an, gibst du dem Angriff als Reaktion Nachteil.")],
+  twoweapon: [t("Kampf mit zwei Waffen"), "Two-Weapon Fighting", t("Beim Angriff mit der zweiten Waffe addierst du deinen Attributsmodifikator zum Schaden.")],
+  blessed: [t("Gesegneter Krieger"), "Blessed Warrior", t("Statt eines Kampfstil-Talents: zwei Zaubertricks der Klerikerliste, Zauberattribut Charisma. Die Zaubertricks trägst du auf dem Blatt ein."), "paladin"],
+  druidic: [t("Druidischer Krieger"), "Druidic Warrior", t("Statt eines Kampfstil-Talents: zwei Zaubertricks der Druidenliste, Zauberattribut Weisheit. Die Zaubertricks trägst du auf dem Blatt ein."), "ranger"],
+};
+// Which styles a class may choose (2014), and on which levels it gains one if the library doesn't say.
+const FIGHTING_STYLE_LISTS = {
+  fighter: ["archery", "defense", "dueling", "great", "protection", "twoweapon"],
+  paladin: ["defense", "dueling", "great", "protection"],
+  ranger: ["archery", "defense", "dueling", "twoweapon"],
+};
+const FIGHTING_STYLE_LEVELS = { fighter: [1], paladin: [2], ranger: [2] };
+
 const FEATURE_INFO = {
   "Kampfrausch": t("Bonusaktion, 1 Minute lang: Vorteil auf Stärkeproben und -rettungswürfe, Bonus auf Nahkampfschaden mit Stärke, Resistenz gegen Hieb-, Stich- und Wuchtschaden. Nicht mit schwerer Rüstung, kein Zaubern."),
   "Ungerüstete Verteidigung": t("Ohne Rüstung zählt eine eigene RK-Formel aus zwei Attributen (Barbar: GES + KON, auch mit Schild; Mönch: GES + WEI, ohne Schild)."),

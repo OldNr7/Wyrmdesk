@@ -574,6 +574,7 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: 0.04em; color: va
 .landing p { line-height: 1.55; }
 
 .hint { color: var(--muted); font-size: 0.92em; }
+.sheet-meta { color: var(--muted); font-size: 0.85em; margin: 0 0 10px; }
 a.button {
   display: inline-block;
   padding: 10px 20px;
@@ -625,6 +626,38 @@ a.button:hover { transform: translateY(-1px); color: var(--on-accent); }
 #share-dialog::backdrop { background: rgb(8 6 4 / 0.7); backdrop-filter: blur(3px); }
 #share-dialog h2 { margin: 0 0 10px; font-size: 1.25em; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+#history-dialog {
+  max-width: 640px;
+  width: calc(100% - 32px);
+  max-height: calc(100% - 64px);
+  overflow-y: auto;
+  border: 1px solid rgb(184 137 46 / 0.5);
+  border-radius: 16px;
+  background: linear-gradient(160deg, var(--leather-700), var(--night-900));
+  color: var(--text);
+  padding: 20px 22px;
+  box-shadow: 0 0 0 6px rgb(13 10 8 / 0.8), 0 0 0 7px rgb(184 137 46 / 0.3), 0 40px 80px -20px rgb(0 0 0 / 0.9);
+}
+#history-dialog::backdrop { background: rgb(8 6 4 / 0.7); backdrop-filter: blur(3px); }
+#history-dialog h2 { margin: 0 0 10px; font-size: 1.25em; }
+#history-dialog .history-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+#history-dialog ul.history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+#history-dialog .history-entry {
+  border: 1px solid rgb(184 137 46 / 0.3);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgb(0 0 0 / 0.15);
+}
+#history-dialog .history-entry.snapshot { border-color: var(--gold-200); background: rgb(184 137 46 / 0.12); }
+#history-dialog .history-label { font-weight: 600; margin-bottom: 2px; }
+#history-dialog .history-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+#history-dialog .history-compare { border: 1px solid rgb(184 137 46 / 0.3); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+#history-dialog .history-compare h3 { margin: 0 0 8px; font-size: 1em; }
+#history-dialog .history-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85em; color: var(--muted); }
+#history-dialog .history-summary { margin: 6px 0; padding-left: 18px; }
+#history-dialog .history-summary li { margin: 2px 0; }
+#history-dialog .history-actions { display: flex; gap: 8px; margin-top: 6px; }
 
 #site-foot {
   text-align: center;

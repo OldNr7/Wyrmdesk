@@ -31,9 +31,17 @@ def avatar_export(avatar_path: Optional[str], stat_block: dict) -> dict:
     return {"avatar_path": None, **({"avatar_class": cls} if cls else {})}
 
 
+def image_export(image_path: Optional[str]) -> dict:
+    """The large picture of the "Beschreibung" register, like the portrait (image_name, image_data)."""
+    path = UPLOAD_DIR / image_path.rsplit("/", 1)[-1] if image_path else None
+    if path and path.is_file():
+        return {"image_path": None, "image_name": path.name, "image_data": base64.b64encode(path.read_bytes()).decode("ascii")}
+    return {"image_path": None}
+
+
 def export_character(ch: dict) -> dict:
     """A character row (stat_block/play_state already parsed) as one entry of the export list."""
-    out = {**ch, **avatar_export(ch.get("avatar_path"), ch.get("stat_block") or {})}
+    out = {**ch, **avatar_export(ch.get("avatar_path"), ch.get("stat_block") or {}), **image_export(ch.get("image_path"))}
     out.pop("share_token", None)  # the player's link, nothing for the DM's file
     return out
 

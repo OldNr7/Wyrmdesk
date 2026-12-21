@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS scenes (
     grid_ox REAL NOT NULL DEFAULT 0,
     grid_oy REAL NOT NULL DEFAULT 0,
     show_grid INTEGER NOT NULL DEFAULT 0,
+    -- Compass on the beamer (compass 1) and where north is on the map, degrees clockwise from up.
+    compass INTEGER NOT NULL DEFAULT 0,
+    north INTEGER NOT NULL DEFAULT 0,
     fog_enabled INTEGER NOT NULL DEFAULT 1,
     -- Fog is an append-only list of reveal/hide shapes, replayed on a mask canvas.
     fog_ops TEXT NOT NULL DEFAULT '[]',

@@ -1,9 +1,11 @@
 import { createRenderer } from "/shared/markdown.js";
 import { relayout as relayoutBoard, setRenderer as setBoardRenderer, showBoard } from "./board.js";
+import { fitRiddle, setRenderer as setRiddleRenderer, showRiddle } from "./riddle.js";
 
 // Players see link labels only, never which entries exist.
 const render = createRenderer(null);
 setBoardRenderer(render);
+setRiddleRenderer(render);
 const $ = (id) => document.getElementById(id);
 
 // ?overlay=1: embedded in the battlemap beamer view. Transparent page, turned like the
@@ -28,10 +30,12 @@ function apply(state) {
   document.body.classList.toggle("sideways", rotation % 180 !== 0);
   $("stage").style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
 
-  // The quest board takes the whole stage instead of the handout frame.
+  // The quest board and a riddle take the whole stage instead of the handout frame.
   const board = state.handout?.board || null;
   showBoard(board);
-  const h = board ? null : state.handout;
+  const riddle = state.handout?.riddle || null;
+  showRiddle(riddle);
+  const h = board || riddle ? null : state.handout;
   $("handout").hidden = !h;
   if (!h) return;
   $("title").textContent = h.title || "";
@@ -62,6 +66,7 @@ function fitSheet() {
 window.addEventListener("resize", () => {
   if (!$("sheet-room").hidden) fitSheet();
   relayoutBoard();
+  fitRiddle();
 });
 
 function connect() {

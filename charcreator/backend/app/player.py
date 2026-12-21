@@ -18,7 +18,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import export, open_mode
+from . import export, open_mode, sync
 from .db import IMAGE_EXTS, UPLOAD_DIR, get_conn, row_to_dict
 from .grants import parse_grants
 from .security import verify_password
@@ -98,11 +98,13 @@ def create_character(token: str, body: CharacterIn, password: Optional[str] = Ca
             raise HTTPException(400, t("Hier haben höchstens {n} Charaktere Platz.", n=open_mode.OPEN_MAX_CHARACTERS))
         cur = conn.execute(
             "INSERT INTO characters (campaign_id, player_name, name, max_hp, ac, initiative_bonus, notes, "
-            "stat_block, current_hp, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "stat_block, current_hp, updated_at, sync_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (c["id"], body.player_name, body.name, body.max_hp, body.ac, body.initiative_bonus, body.notes,
-             json.dumps(body.stat_block or {}), body.max_hp, _now()),
+             json.dumps(body.stat_block or {}), body.max_hp, _now(), str(uuid4())),
         )
-        return _character(conn, c["id"], cur.lastrowid)
+        ch = _character(conn, c["id"], cur.lastrowid)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler"), "spieler"
+        return ch
 
 
 @router.get("/characters/{character_id}")
@@ -132,7 +134,9 @@ def save_character(token: str, character_id: int, body: CharacterIn, password: O
                          (body.hp_gain, character_id))
         conn.execute("UPDATE characters SET current_hp = MIN(max_hp, COALESCE(current_hp, max_hp)) WHERE id = ?",
                      (character_id,))
-        return _character(conn, c["id"], character_id)
+        ch = _character(conn, c["id"], character_id)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler"), "spieler"
+        return ch
 
 
 class StatusIn(BaseModel):
@@ -148,6 +152,92 @@ def export_character(token: str, character_id: int, password: Optional[str] = Ca
         ch = _character(conn, c["id"], character_id)
     return JSONResponse([export.export_character(ch)],
                         headers={"Content-Disposition": f'attachment; filename="{export.export_filename(ch["name"])}"'})
+
+
+@router.get("/characters/{character_id}/history")
+def character_history(token: str, character_id: int, password: Optional[str] = CampaignPassword):
+    """The character's versions, newest first, each with who made it and a short readable summary of what
+    changed since the one before (sync.diff_summary - the same by-name comparison the Kampagnenbuch's
+    merge() uses)."""
+    with get_conn() as conn:
+        c = _campaign(conn, token, password)
+        ch = _character(conn, c["id"], character_id)
+        return sync.history(conn, ch["sync_uid"])
+
+
+@router.get("/characters/{character_id}/compare/{rev}")
+def compare_revision(token: str, character_id: int, rev: int, password: Optional[str] = CampaignPassword):
+    """What restoring this version would change now, by area (sync.compare)."""
+    with get_conn() as conn:
+        c = _campaign(conn, token, password)
+        ch = _character(conn, c["id"], character_id)
+        return sync.compare(sync.character_snapshot(ch), sync.revision(conn, ch["sync_uid"], rev))
+
+
+class SnapshotIn(BaseModel):
+    label: str
+
+
+@router.post("/characters/{character_id}/snapshot")
+def snapshot_character(token: str, character_id: int, body: SnapshotIn, password: Optional[str] = CampaignPassword):
+    """"Stand festhalten": gives the current version a name."""
+    with get_conn() as conn:
+        c = _campaign(conn, token, password)
+        ch = _character(conn, c["id"], character_id)
+        sync.set_label(conn, ch["sync_uid"], ch["rev"], body.label, "spieler")
+    return {"rev": ch["rev"]}
+
+
+@router.get("/characters/{character_id}/revisions/{rev}")
+def character_revision(token: str, character_id: int, rev: int, password: Optional[str] = CampaignPassword):
+    """A past version, read-only: the sheet as it looked then, in the normal character shape."""
+    with get_conn() as conn:
+        c = _campaign(conn, token, password)
+        ch = _character(conn, c["id"], character_id)
+        row = conn.execute("SELECT created_at, author, snapshot FROM character_revisions "
+                           "WHERE sync_uid = ? AND rev = ?", (ch["sync_uid"], rev)).fetchone()
+    if row is None:
+        raise HTTPException(404, "revision not found")
+    fields, stat_block, play_state = sync.apply_snapshot(json.loads(row["snapshot"]))
+    return {**ch, **fields, "stat_block": stat_block, "play_state": play_state, "rev": rev,
+            "created_at": row["created_at"], "last_author": row["author"]}
+
+
+class RestoreIn(BaseModel):
+    rev: int
+    base_rev: Optional[int] = None  # the newest version the player saw when choosing; given, it is checked
+    fields: Optional[list[str]] = None  # only these (from compare); the rest stays as it is
+
+
+@router.post("/characters/{character_id}/restore")
+def restore_character(token: str, character_id: int, body: RestoreIn, password: Optional[str] = CampaignPassword):
+    """"Diese Version wiederherstellen" ("Rückgängig" is just restoring rev - 1 from the sheet's own
+    current rev): never rewrites history, a restore is an ordinary new version whose content happens to
+    match an old one (like `git revert`, not `git reset`). It keeps which one (restored_from): when that
+    undoes changes of the Kampagnenbuch, the DM gets a notice there with the next sync."""
+    with get_conn() as conn:
+        c = _campaign(conn, token, password)
+        ch = _character(conn, c["id"], character_id)
+        old = sync.revision(conn, ch["sync_uid"], body.rev)
+        if body.base_rev is not None and body.base_rev != ch["rev"]:
+            raise HTTPException(409, t("Der Charakter wurde inzwischen anderswo geändert."))
+        if body.fields is not None:
+            chosen = set(body.fields)
+            now = sync.character_snapshot(ch)
+            old = {**{k: v for k, v in now.items() if k not in chosen}, **{k: v for k, v in old.items() if k in chosen}}
+        fields, stat_block, play_state = sync.apply_snapshot(old)
+        conn.execute(
+            "UPDATE characters SET name = ?, max_hp = ?, ac = ?, initiative_bonus = ?, current_hp = ?, "
+            "temp_hp = ?, stat_block = ?, play_state = ?, updated_at = ? WHERE id = ?",
+            (fields.get("name", ch["name"]), fields.get("max_hp", ch["max_hp"]), fields.get("ac", ch["ac"]),
+             fields.get("initiative_bonus", ch["initiative_bonus"]), fields.get("current_hp"),
+             fields.get("temp_hp") or 0, json.dumps(stat_block), json.dumps(play_state), _now(), character_id),
+        )
+        conn.execute("UPDATE characters SET current_hp = MIN(max_hp, COALESCE(current_hp, max_hp)) WHERE id = ?",
+                     (character_id,))
+        ch = _character(conn, c["id"], character_id)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler", body.rev), "spieler"
+        return ch
 
 
 @router.post("/characters/{character_id}/share")
@@ -188,18 +278,25 @@ def delete_character(token: str, character_id: int, password: Optional[str] = Ca
     with get_conn() as conn:
         c = _campaign(conn, token, password)
         ch = _character(conn, c["id"], character_id)
-        if ch["avatar_path"]:
-            _delete_image(ch["avatar_path"])
+        for path in (ch["avatar_path"], ch["image_path"]):
+            if path:
+                _delete_image(path)
         conn.execute("DELETE FROM characters WHERE id = ?", (character_id,))
     return {"ok": True}
 
 
-# ---------- portrait ----------
+# ---------- portrait and large picture ----------
+
+# The browser makes pictures smaller before the upload (shrinkImage in charsheet.js); this is the hard limit.
+PICTURE_MAX = 3 * 1024 * 1024
+
 
 def _save_image(data: bytes, filename: str) -> str:
     ext = (filename or "").rsplit(".", 1)[-1].lower()
     if ext not in IMAGE_EXTS:
         raise HTTPException(400, f"unsupported image type: {ext}")
+    if len(data) > PICTURE_MAX:
+        raise HTTPException(413, t("Das Bild ist zu gross (höchstens 3 MB)."))
     # Unique name per upload: uploads are cached as immutable, so a new picture needs a new address.
     name = f"{uuid4().hex}.{ext}"
     (UPLOAD_DIR / name).write_bytes(data)
@@ -211,9 +308,13 @@ def _delete_image(avatar_path: str) -> None:
     (UPLOAD_DIR / name).unlink(missing_ok=True)
 
 
-@router.post("/characters/{character_id}/avatar")
-async def upload_character_avatar(token: str, character_id: int, filename: str, request: Request,
-                                   password: Optional[str] = CampaignPassword):
+# The portrait ("avatar") and the large picture of the "Beschreibung" register ("image").
+PICTURE_COLUMNS = {"avatar": "avatar_path", "image": "image_path"}
+
+
+async def _upload_picture(token: str, character_id: int, kind: str, filename: str, request: Request,
+                          password: Optional[str]):
+    col = PICTURE_COLUMNS[kind]
     data = await request.body()
     with get_conn() as conn:
         c = _campaign(conn, token, password)
@@ -221,23 +322,49 @@ async def upload_character_avatar(token: str, character_id: int, filename: str, 
             raise HTTPException(403, t("Eigene Bilder gehen hier nicht."))
         ch = _character(conn, c["id"], character_id)
         new_path = _save_image(data, filename)
-        conn.execute("UPDATE characters SET avatar_path = ?, updated_at = ? WHERE id = ?",
+        conn.execute(f"UPDATE characters SET {col} = ?, updated_at = ? WHERE id = ?",
                      (new_path, _now(), character_id))
-        if ch["avatar_path"]:
-            _delete_image(ch["avatar_path"])
-        return _character(conn, c["id"], character_id)
+        if ch[col]:
+            _delete_image(ch[col])
+        ch = _character(conn, c["id"], character_id)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler"), "spieler"
+        return ch
+
+
+def _delete_picture(token: str, character_id: int, kind: str, password: Optional[str]):
+    col = PICTURE_COLUMNS[kind]
+    with get_conn() as conn:
+        c = _campaign(conn, token, password)
+        ch = _character(conn, c["id"], character_id)
+        if ch[col]:
+            _delete_image(ch[col])
+        conn.execute(f"UPDATE characters SET {col} = NULL, updated_at = ? WHERE id = ?",
+                     (_now(), character_id))
+        ch = _character(conn, c["id"], character_id)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler"), "spieler"
+        return ch
+
+
+@router.post("/characters/{character_id}/avatar")
+async def upload_character_avatar(token: str, character_id: int, filename: str, request: Request,
+                                  password: Optional[str] = CampaignPassword):
+    return await _upload_picture(token, character_id, "avatar", filename, request, password)
 
 
 @router.delete("/characters/{character_id}/avatar")
 def delete_character_avatar(token: str, character_id: int, password: Optional[str] = CampaignPassword):
-    with get_conn() as conn:
-        c = _campaign(conn, token, password)
-        ch = _character(conn, c["id"], character_id)
-        if ch["avatar_path"]:
-            _delete_image(ch["avatar_path"])
-        conn.execute("UPDATE characters SET avatar_path = NULL, updated_at = ? WHERE id = ?",
-                     (_now(), character_id))
-        return _character(conn, c["id"], character_id)
+    return _delete_picture(token, character_id, "avatar", password)
+
+
+@router.post("/characters/{character_id}/image")
+async def upload_character_image(token: str, character_id: int, filename: str, request: Request,
+                                 password: Optional[str] = CampaignPassword):
+    return await _upload_picture(token, character_id, "image", filename, request, password)
+
+
+@router.delete("/characters/{character_id}/image")
+def delete_character_image(token: str, character_id: int, password: Optional[str] = CampaignPassword):
+    return _delete_picture(token, character_id, "image", password)
 
 
 # ---------- play state: HP, resting, equipping gear (outside the sheet editor) ----------
@@ -267,7 +394,9 @@ def change_hp(token: str, character_id: int, body: HpChange, password: Optional[
             "UPDATE characters SET current_hp = MAX(0, MIN(max_hp, ?)), temp_hp = MAX(0, ?), state_updated_at = ? "
             "WHERE id = ?", (hp, temp, _now(), character_id),
         )
-        return _character(conn, c["id"], character_id)
+        ch = _character(conn, c["id"], character_id)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler"), "spieler"
+        return ch
 
 
 class PlayStateIn(BaseModel):
@@ -294,7 +423,9 @@ def set_play_state(token: str, character_id: int, body: PlayStateIn, password: O
             stat_block = {**(ch["stat_block"] or {}), **sheet}
             conn.execute("UPDATE characters SET stat_block = ?, ac = COALESCE(?, ac), updated_at = ? WHERE id = ?",
                          (json.dumps(stat_block), body.ac, _now(), character_id))
-        return _character(conn, c["id"], character_id)
+        ch = _character(conn, c["id"], character_id)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler"), "spieler"
+        return ch
 
 
 @router.post("/characters/{character_id}/rest")
@@ -317,7 +448,9 @@ def rest(token: str, character_id: int, kind: str, ration: int = 0, password: Op
             conn.execute("UPDATE characters SET current_hp = max_hp, temp_hp = 0 WHERE id = ?", (character_id,))
         conn.execute("UPDATE characters SET play_state = ?, state_updated_at = ? WHERE id = ?",
                      (json.dumps(st), _now(), character_id))
-        return _character(conn, c["id"], character_id)
+        ch = _character(conn, c["id"], character_id)
+        ch["rev"], ch["last_author"] = sync.record_revision(conn, ch, "spieler"), "spieler"
+        return ch
 
 
 def _now() -> str:
@@ -333,6 +466,10 @@ def _character(conn, campaign_id: int, character_id: int) -> dict:
     d = row_to_dict(row)
     d["stat_block"] = json.loads(d["stat_block"]) if d["stat_block"] else {}
     d["play_state"] = json.loads(d["play_state"]) if d["play_state"] else {}
+    # Who made the current version ("du"/"Spielleiter" in the UI) - for the "Stand vom …" note on the sheet.
+    author = conn.execute("SELECT author FROM character_revisions WHERE sync_uid = ? AND rev = ?",
+                          (d["sync_uid"], d["rev"])).fetchone()
+    d["last_author"] = author["author"] if author else None
     return d
 
 

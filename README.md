@@ -45,11 +45,11 @@ once to the log (`docker compose logs charcreator`); it is kept in the volume at
 
 The repository ships no rules content apart from the SRD tables of the character sheet. Monsters,
 spells, items, classes, species, backgrounds and feats are imported from the [Open5e](https://open5e.com)
-API in the campaign book (the 5e SRD or all Open5e sources), or entered by hand. The character
+API in the campaign book ("⇩ Import" on every library page), or entered by hand. The character
 creation gets them from the campaign book as a JSON export.
 
 The SRD (5.1 and 5.2) is also published as the **Wyrmdesk content** on wyrmdesk.ch, with German
-texts (choose "Wyrmdesk content" in the bulk import; `WYRMDESK_CONTENT_URL` points elsewhere).
+texts (choose "Wyrmdesk content" in the import window; `WYRMDESK_CONTENT_URL` points elsewhere).
 `tools/srd_export.py` builds it.
 
 Optionally, the English texts of the library can be machine-translated to German with a free

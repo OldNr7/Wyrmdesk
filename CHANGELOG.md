@@ -10,6 +10,131 @@ ist Wyrmdesk in Entwicklung, und von einer Version zur nächsten kann sich noch 
 
 Neue Einträge kommen laufend unter „Unveröffentlicht“; beim Release bekommt der Abschnitt seine Nummer.
 
+## 0.8.0 – Charakter-Abgleich, Rätsel, neue Bibliothek
+
+Wer Kampagnenbuch und Charaktererstellung auf einem Server betreibt, aktualisiert am besten beide zusammen: Der
+Charakter-Abgleich braucht auf beiden Seiten diese Version.
+
+### Charakter-Abgleich (Vorschau)
+
+- **Charaktere ausserhalb der Session bearbeiten:** Spieler ändern ihre Charaktere in der Charaktererstellung, das
+  Kampagnenbuch gleicht automatisch ab und führt die Änderungen beider Seiten zusammen. Neue, fertig gemeldete
+  Charaktere kommen von selbst in die Kampagne, Portrait und grosses Bild werden mit abgeglichen (bis 10 MB). Einrichtung
+  in ⚙ Einrichtung → Charakter-Abgleich mit Adresse, Kampagnen-Token und Abgleich-Schlüssel; den Schlüssel erzeugt die
+  Verwaltung der Charaktererstellung bei der Kampagne. Die Gruppenliste zeigt den Stand und „Jetzt abgleichen“.
+- **Konflikte:** Haben beide Seiten dasselbe geändert, entscheidet der DM in einem Dialog. Was zusammengehört (etwa
+  Klasse und Unterklasse), ist eine einzige Entscheidung.
+- **Bestehende Charaktere übernehmen:** Kennt die Charaktererstellung einen Charakter der Kampagne noch nicht, steht das in
+  der Gruppenliste. Dort legst du ihn mit einem Klick an, ordnest ihn einem vorhandenen zu oder nimmst ihn vom Abgleich
+  aus. Von Hand importierte Charaktere gleichen Namens werden verknüpft statt doppelt angelegt.
+- **Löschen und Lösen:** Löscht eine Seite einen Charakter, bleibt er auf der anderen, und der DM wird gefragt. Einzelne
+  Charaktere lassen sich am Charakterblatt vom Abgleich lösen.
+- **🕓 Verlauf:** Auf beiden Seiten lassen sich frühere Stände eines Charakters ansehen und wiederherstellen, ganz oder nur
+  einzelne Bereiche (etwa die Zauber); vorher siehst du, was sich ändert. Gehen dabei Änderungen des DM verloren, wird der
+  Spieler gewarnt, und der DM kann sie Feld für Feld zurücknehmen. Klicks während des Spiels stehen als ein Eintrag da.
+  Von Ständen, die älter als 90 Tage sind, bleibt der letzte pro Tag.
+- **Schnappschüsse:** Gilt eine Session als gespielt, hält Wyrmdesk den Stand jedes abgeglichenen Charakters fest. Mit
+  „📌 Stand festhalten“ geben Spieler und DM dem jetzigen Stand selbst einen Namen. Schnappschüsse bleiben immer.
+- **Inhalte veraltet:** Ein Hinweis erscheint, wenn die Inhalte der Charaktererstellung nicht mehr auf dem Stand der
+  Bibliothek sind.
+
+### Bibliothek
+
+- **Ein Importfenster für alles:** Jede Seite der Bibliothek hat oben nur noch „＋ Neu“ und „⇩ Importieren“. Das Fenster
+  liest Wyrmdesk-Inhalte (auch alle Bereiche auf einmal), Open5e, D&D Beyond sowie Dateien und eingefügten Text und
+  zeigt vor dem Import eine Vorschau: filtern, ansehen und Fehlendes ergänzen, Vorhandenes auslassen, ersetzen oder als
+  Kopie dazunehmen. Jeder Import lässt sich als Ganzes rückgängig machen, auch später unter „Letzte Importe“. Monster
+  und magische Gegenstände aus den Anhängen von D&D-Beyond-Abenteuern gehen jetzt auch hier.
+- **Eigene Dokumente für jeden Bereich:** „Datei oder Text“ liest Monster, Gegenstände, Zauber, Klassen, Unterklassen,
+  Völker, Hintergründe und Talente aus .docx, .odt, .txt, .md oder kopiertem Text, auf Deutsch und Englisch, auch mehrere
+  Bereiche in einem Dokument. Zu jedem Bereich gibt es im Importfenster ein ausgefülltes Beispiel, auch als Word- oder
+  Textdatei zum Überschreiben. Werteblöcke von Monstern werden auch auf Deutsch und in der Form von 2024 erkannt,
+  dazu Rettungswürfe, Fertigkeiten, Gesinnung und passive Wahrnehmung.
+- **Bibliotheksdatei:** „⇧ Exportieren“ auf jeder Seite der Bibliothek legt ausgewählte Einträge aus beliebigen Bereichen in
+  eine JSON-Datei, mit Bildern, Übersetzungen und auf Wunsch den eigenen Notizen. Das Importfenster liest sie in einem
+  anderen Kampagnenbuch wieder ein, ohne dass etwas verloren geht.
+- **Einheitliche Masken:** Monster, Gegenstände, Zauber, Klassen, Unterklassen, Völker, Hintergründe und Talente werden mit
+  derselben Maske angelegt und bearbeitet, mit beschrifteten Feldern. Bei Monstern lassen sich auch Merkmale, Aktionen,
+  Reaktionen und legendäre Aktionen eintragen und ändern. Was in einem offenen Eintrag schon getippt ist, bleibt beim
+  Filtern stehen.
+- **Bestiarium:** Name, Werte und Herkunft stehen in der Liste untereinander und sind auch auf schmalen Bildschirmen lesbar.
+
+### Rätsel
+
+- **🧩 Rätsel im Kampagnenbuch:** Eine neue Eintragsart mit der Aufgabe für die Spieler (Text, auf Wunsch mit Bild) und, nur
+  für dich, Lösung, Hinweisen in der Reihenfolge, in der du sie geben willst, und Folgen. Ein Rätsel kann zu einer Quest
+  oder einem Ort gehören.
+- **Auf dem Beamer:** Das Rätsel liegt für den Tisch gedreht über der Anzeige, in einem von fünf Materialien: Pergament,
+  Steintafel, magisch glühende Tafel, massive Holztür oder Nebelwand. Freigegebene Hinweise erscheinen in goldener
+  Schrift aus einem Schimmer, nach dem Lösen tritt die Lösung an ihre Stelle.
+- **Durchs Rätsel führen:** In der Battlemap gibst du im Nachschlage-Fenster (Reiter **🧩 Rätsel**) Hinweise einzeln frei,
+  markierst das Rätsel als gelöst, schreibst Spielnotizen oder setzt es mit **↺ Zurücksetzen** auf den Anfang.
+- **Lösungsfeld:** Auf Wunsch steht von Anfang an ein Lösungsfeld auf dem Beamer: eine goldene Linie pro Buchstabe oder,
+  besteht die Lösung nur aus Ziffern, ein Zahlenschloss aus leuchtenden Ringen. Du tippst ein, was die Spieler antworten;
+  eine falsche Antwort glüht rot und bleibt durchgestrichen stehen, bis die nächste kommt. Gross- und Kleinschreibung,
+  Leerzeichen und Satzzeichen zählen nicht, ä gilt wie ae. Einzelne Buchstaben kannst du als Hilfe aufdecken.
+- **ᚱ Symbole einfügen:** Runen, alchemistische Zeichen, Sternzeichen, Planeten und Mondphasen für die Aufgabe. Eine Zeile
+  nur aus Symbolen zeigt der Beamer gross. Die Zeichen kommen aus freien Schriften (Noto, SIL Open Font License), die
+  Wyrmdesk selbst ausliefert.
+
+### Battlemap und Beamer
+
+- **🔎 Nachschlagen (Taste L):** Ein schwebendes Fenster in der Spielleiter-Karte, damit du während des Spiels nicht mehr ins
+  Kampagnenbuch wechseln musst. Es lässt sich verschieben und merkt sich Platz und Reiter.
+  - **📖 Regeln** sucht in Bestiarium, Gegenständen, Zaubern, Klassen, Unterklassen, Völkern, Hintergründen und Talenten,
+    auch nach einzelnen Fähigkeiten und deren deutschem Namen („Odemwaffe“ wie „Breath Weapon“). Die Karte zeigst du mit
+    einem Klick auf dem Beamer, in am Tisch lesbarer Grösse (**A−**/**A+**); Titelbild oder Handout darunter bleiben stehen.
+  - **📜 Story** zeigt NPCs, Orte, Kapitel und Fraktionen der Kampagne mit Bild, Beschreibung, Geheimnissen und Links
+    zum nächsten Eintrag. Nur für dich, ohne Beamer-Knopf.
+  - **❗ Quests** gruppiert nach Status. Mit **🎯** nimmst du Quests in den Fokus, stellst den Status um und schreibst
+    **Spielnotizen (nur DM)** mit Datum und Uhrzeit, die auch im Kampagnenbuch bei der Quest stehen.
+- **Kompass:** Unter Sicht → Kompass blendet eine Karte eine Windrose ein. Pro Karte stellst du ein, wo Norden ist, die Ecke
+  auf dem Beamer gilt für alle Karten. Karten aus Wyrmforge bringen mit, wo Norden ist, und der Wind beim Wetter kommt
+  dann aus der richtigen Himmelsrichtung.
+- **Weniger Last für die Grafikkarte:** Funken, Fackeln und Wetter zeichnen höchstens 30 Bilder pro Sekunde, auch in der
+  Charaktererstellung, und stehen still, solange ein Handout, ein Rätsel, eine Regelkarte oder das Titelbild darüber liegt.
+
+### Charaktererstellung und Charakterblatt
+
+- **Assistent als Kette:** Der Erstellungsassistent ist eine eigene Seite statt eines Fensters. Die Schritte hängen als
+  Runen an einer Kette: der aktuelle gross, die erledigten darüber mit dem, was du gewählt hast (antippen springt
+  zurück). Klassenmerkmale sind nach Stufen gruppiert; beim gewählten Hintergrund stehen Talent, Fertigkeiten und
+  Werkzeuge gleich ausgeschrieben.
+- **Persönlichkeit im Assistenten:** Ein neuer Schritt fragt Persönlichkeitsmerkmale, Ideale, Bindungen und Makel ab, mit
+  Vorschlägen passend zum Hintergrund und einem Würfel für einen zufälligen. Alles ist freiwillig.
+- **Register „Beschreibung“:** Aussehen, Persönlichkeit, Hintergrundgeschichte, Motivation & Ziele sowie Fraktionen und
+  Beziehungen. Export, Teilen-Link und Import nehmen alles mit; beim Drucken steht die Beschreibung auf einer eigenen Seite.
+- **Grosses Bild:** Im Register „Beschreibung“ ist Platz für ein grosses Bild, getrennt vom Porträt; im Kampagnenbuch zeigt
+  **📽 Auf Beamer zeigen** es auf dem Beamer. Bilder (auch Porträts) werden vor dem Hochladen im Browser verkleinert,
+  damit auch Handyfotos gehen; höchstens 3 MB. Im offenen Modus der Charaktererstellung gibt es keine eigenen Bilder.
+- **Klassenlook:** Das Charakterblatt trägt die Farbe der Klasse, mit doppeltem Rahmen ums Porträt und einer Medaille.
+  Klassen aus der Bibliothek ohne eigene Farbe bleiben wie bisher.
+- **Kampfstil wählen:** Kämpfer, Paladin und Waldläufer wählen ihren Kampfstil im Assistenten und beim Stufenaufstieg
+  (2014 als Klassenmerkmal, 2024 als Kampfstil-Talent; der Champion bekommt seinen zusätzlichen). Fehlt er bei einem
+  bestehenden Charakter, bietet der nächste Stufenaufstieg an, ihn nachzuholen; er lässt sich auch auf dem Blatt eintragen.
+- **Symbole im Stufenaufstieg:** Unterklassen wählst du aus Bildkacheln mit kurzem Text; auch die Schritte, die Kampfstile
+  und die Wahl zwischen Attributserhöhung und Talent haben ein Symbol. Icons von game-icons.net (CC BY 3.0).
+- **Talente erklärt:** Hat ein Charakter noch keine Talente, sagt das Blatt warum und ab welcher Stufe das nächste kommt.
+
+### Handbuch
+
+- Das Kapitel „Installation“ beschreibt Desktop-App, Docker, Aktualisieren und Umziehen. Alle Bilder zeigen den heutigen
+  Stand.
+
+### Behoben
+
+- **Sicherheit:** HTML in der Beschreibung eines importierten Monsters erscheint als Text und wird nicht mehr ausgeführt.
+- **Linux-App:** Beim Herunterladen (Sicherung, Vorlagen, Exporte) kam der Speichern-Dialog zweimal, und auf neueren
+  Systemen stürzte die App danach ab. Jetzt fragt sie einmal, und vor dem Überschreiben einer Datei nach. Herunterladen
+  geht auch, wenn kein Download-Ordner eingerichtet ist.
+- **Schild:** Der einfache Schild aus dem SRD gab auf dem Charakterblatt +4 statt +2 auf die Rüstungsklasse.
+- **Bibliothek bearbeiten:** Unterklassen und Klassen verlieren beim Bearbeiten nicht mehr die hinterlegten Übungen und
+  Tabellenwerte; Blasrohr und Netz lassen sich speichern.
+- **Beamer-Ansicht ↗** im Kampagnenbuch öffnete nur die Handout-Anzeige statt der Beamer-Seite unter `/beamer/`, die Karte,
+  Titelbild, Handouts und Rätsel zeigt. Auch die Adresse in den Einstellungen nennt jetzt `/beamer/`.
+- **Englische Oberfläche:** Status der Sessions, Runden im Combat Tracker sowie TP und RK im Tracker der Karte waren noch
+  deutsch.
+
 ## 0.7.0 – Live-Updates, schneller und stabiler
 
 Wichtig beim Update: Die alten Adressen 8420, 8421, 8430 und 8431 gibt es nicht mehr (erster Punkt).

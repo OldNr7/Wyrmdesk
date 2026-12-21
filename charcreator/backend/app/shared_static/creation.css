@@ -1,34 +1,6 @@
 /* Creation wizard (creation.js), Charaktererstellung only: people and class as picture tiles.
    Colours as in the wizard's own styles in charsheet.css (.lu). */
-.lu .wz-tiles-head { margin: 10px 0 6px; font-size: 0.8rem; font-weight: 600; color: #7a6a52; }
-.lu .wz-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 8px; }
-.lu .wz-tiles-class { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-.lu .wz-tile {
-  --wz-c: #5c2e1a;
-  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 10px 6px 8px; border: 1px solid #d6c8ad; border-radius: 10px; background: #fffdf8;
-  color: #2b2118; font: inherit; text-align: center; cursor: pointer;
-  transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
-}
-.lu .wz-tile:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(60, 40, 20, 0.2); }
-.lu .wz-tile:focus-visible { outline: 2px solid #8c2a24; outline-offset: 2px; }
-.lu .wz-tile[aria-pressed="true"] { border-color: var(--wz-c); box-shadow: 0 0 0 2px var(--wz-c), 0 3px 10px rgba(60, 40, 20, 0.2); }
-.lu .wz-medal {
-  display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%;
-  border: 2px solid #b08a2a; background: radial-gradient(circle at 35% 30%, #3a2c20, #1f1812); color: #f3dca0;
-}
-.lu .wz-tile[aria-pressed="true"] .wz-medal { border-color: #e9cf7a; background: var(--wz-c); color: #fff; }
-.lu .wz-tile-icon { width: 36px; height: 36px; }
-.lu .wz-tile-name { hyphens: auto; font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif; font-size: 0.98rem; line-height: 1.15; }
-.lu .wz-tile-line { font-size: 0.72rem; color: #7a6a52; line-height: 1.2; }
-.lu .wz-tile-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
-.lu .wz-tile-stats span { padding: 0 6px; border-radius: 999px; background: #ece4d4; font-size: 0.68rem; }
-.lu .wz-variants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; padding: 8px 10px; border: 1px solid #d6c8ad; border-radius: 10px; background: #fffdf8; }
-.lu .wz-variants-head { width: 100%; font-size: 0.8rem; font-weight: 600; color: #7a6a52; }
-.lu .wz-chip { padding: 3px 12px; border: 1px solid #c9b48a; border-radius: 999px; background: #f5f0e6; color: #2b2118; font: inherit; font-size: 0.88rem; cursor: pointer; }
-.lu .wz-chip[aria-pressed="true"] { background: #8c2a24; border-color: #8c2a24; color: #fff; }
-.lu .wz-tile-hint { margin: 4px 0 0; font-size: 0.68rem; color: #7a6a52; }
-.lu .wz-tile-hint a { color: inherit; }
+/* The tiles themselves (.wz-tile, .wz-medal, .wz-chip) are in charsheet.css: the level-up uses them too. */
 
 /* Attribute step: one row per ability, columns aligned (name | base value | increase | score | modifier). */
 .lu .wz-abil { margin: 6px 0 12px; }
@@ -52,4 +24,112 @@
 @media (max-width: 520px) {
   .lu .wz-abil-row { grid-template-columns: minmax(0, 1fr) 50px 50px 44px 56px; gap: 4px 6px; }
   .lu .wz-abil-head { font-size: 0.64rem; hyphens: auto; }
+}
+
+/* Personality step: a field per topic with its suggestions as chips. */
+.lu .wz-persona { margin: 0 0 14px; }
+.lu .wz-persona-head { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.lu .wz-persona-head .pc-btn { margin-left: auto; padding: 0 8px; }
+.lu .wz-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+.lu .wz-chip.wz-suggest { padding: 2px 10px; font-size: 0.8rem; text-align: left; border-radius: 12px; }
+
+/* ---------- the wizard as a page of its own: the steps as a chain of runes running down ---------- */
+
+.lu.wz-page {
+  --col: 64px; /* width of the rune column, the chain runs through its middle */
+  width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0;
+  overflow-y: auto; color: var(--text); background-color: var(--night-900);
+  background-image:
+    radial-gradient(ellipse at 20% 0%, rgb(142 42 32 / 0.16), transparent 50%),
+    radial-gradient(ellipse at 50% 120%, rgb(224 112 95 / 0.14), transparent 55%);
+}
+.lu.wz-page::backdrop { background: var(--night-900); }
+.wz-page .wz-page-body { display: flex; flex-direction: column; min-height: 100%; padding: 0; font-family: var(--font-sans); }
+.wz-page-bar {
+  position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 12px; padding: 10px 20px;
+  background: rgb(13 10 8 / 0.9); border-bottom: 1px solid var(--border);
+}
+.wz-page-bar h2 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 1.05rem; letter-spacing: 0.06em; color: var(--heading); }
+.wz-page .wz-page-bar .cs-popup-close {
+  position: static; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--link); font: inherit; font-size: 0.9rem;
+}
+.wz-page-main { position: relative; flex: 1; width: min(880px, 100% - 24px); margin: 0 auto; padding: 18px 0 28px; }
+.wz-page.lu-wide .wz-page-main { width: min(1240px, 100% - 24px); }
+.wz-page-main::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--col) / 2 - 1px); width: 2px;
+  background: linear-gradient(to bottom, transparent, var(--gold-400) 8%, var(--wz-class, var(--ember-500)) 60%, transparent);
+  opacity: 0.6;
+}
+
+.wz-chain { position: relative; margin: 0; padding: 0; list-style: none; }
+.wz-pearl-btn { display: flex; align-items: center; gap: 14px; width: 100%; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.wz-pearl-btn { cursor: pointer; }
+button.wz-pearl-btn:hover .wz-pearl-title { color: var(--gold-200); text-decoration: underline; }
+.wz-rune {
+  --s: 40px;
+  flex: none; display: grid; place-items: center; width: var(--s); height: var(--s); margin: 0 calc((var(--col) - var(--s)) / 2);
+  border: 2px solid var(--gold-400); border-radius: 50%; background: var(--night-900); color: var(--gold-200);
+  box-shadow: 0 0 0 5px var(--night-900), 0 0 22px -4px rgb(224 112 95 / 0.6);
+}
+.wz-rune-icon { width: 58%; height: 58%; fill: currentColor; }
+.wz-d2 .wz-rune { --s: 30px; }
+.wz-pearl-text { display: flex; flex-direction: column; min-width: 0; }
+.wz-pearl-title { font-family: var(--font-display); font-size: 0.82rem; letter-spacing: 0.05em; color: var(--gold-300); }
+.wz-pearl-sum { overflow: hidden; color: var(--parchment-300); font-size: 0.88rem; white-space: nowrap; text-overflow: ellipsis; }
+.wz-past .wz-d1 { opacity: 0.95; }
+.wz-past .wz-d2 { opacity: 0.6; }
+.wz-next .wz-d1 { opacity: 0.5; }
+.wz-next .wz-d2 { opacity: 0.28; }
+.wz-beads { display: flex; flex-direction: column; align-items: center; gap: 5px; width: var(--col); padding: 6px 0; }
+.wz-bead { display: block; width: 7px; height: 7px; padding: 0; border: 0; border-radius: 50%; background: var(--gold-400); opacity: 0.35; }
+button.wz-bead { cursor: pointer; }
+button.wz-bead:hover { opacity: 0.9; }
+.wz-next .wz-bead { opacity: 0.15; }
+
+.wz-now { position: relative; margin: 10px 0; }
+.wz-now-head { display: flex; align-items: center; gap: 14px; }
+.wz-rune.wz-rune-now {
+  --s: var(--col); margin: 0; border-width: 2px;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--wz-class, var(--leather-600)) 70%, white 18%), var(--wz-class, var(--night-900)));
+  box-shadow: 0 0 0 6px var(--night-900), 0 0 30px -4px rgb(224 112 95 / 0.7);
+}
+.wz-now-count { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.wz-page .wz-now-head h3 { margin: 0; font-family: var(--font-display); font-size: 1.5rem; color: var(--heading); }
+.wz-page .wz-now .lu-body.char-sheet {
+  max-width: none; max-height: none; min-height: 0; overflow: visible; margin: 12px 0 0 calc(var(--col) + 14px); padding: 16px 18px;
+  border: 0; border-radius: 14px; background: #f3e9d2; color: #2b2118;
+  box-shadow: 0 0 0 1px rgb(184 137 46 / 0.5), 0 0 0 6px rgb(29 25 22 / 0.9), 0 0 0 7px rgb(184 137 46 / 0.35), 0 30px 60px -30px rgb(0 0 0 / 0.9);
+}
+/* Back and on side by side at the right end of the content column: "↑" towards the runes behind, "↓" on down the chain. */
+.wz-page .wz-page-nav {
+  position: sticky; bottom: 0; z-index: 3; margin: 0; padding: 10px max(12px, calc((100% - 880px) / 2));
+  padding-left: max(12px, calc((100% - 880px) / 2 + var(--col) + 14px));
+  border-top: 1px solid var(--border); background: rgb(13 10 8 / 0.92);
+}
+.wz-page.lu-wide .wz-page-nav { padding-inline: max(12px, calc((100% - 1240px) / 2)); padding-left: max(12px, calc((100% - 1240px) / 2 + var(--col) + 14px)); }
+.wz-page .wz-page-nav .pc-btn { padding: 6px 16px; }
+.wz-page .wz-page-nav .lu-why { color: var(--parchment-300); }
+
+/* Going on: the chain moves up a rune and the new step comes from below; going back the other way. */
+@keyframes wz-from-below { from { opacity: 0; transform: translateY(44px); } }
+@keyframes wz-from-above { from { opacity: 0; transform: translateY(-44px); } }
+@keyframes wz-slide-up { from { transform: translateY(36px); } }
+@keyframes wz-slide-down { from { transform: translateY(-36px); } }
+.wz-move-down .wz-now { animation: wz-from-below 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.wz-move-down .wz-chain { animation: wz-slide-up 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.wz-move-up .wz-now { animation: wz-from-above 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.wz-move-up .wz-chain { animation: wz-slide-down 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .wz-move-down .wz-now, .wz-move-down .wz-chain, .wz-move-up .wz-now, .wz-move-up .wz-chain { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .lu.wz-page { --col: 48px; }
+  .wz-page-bar { padding: 8px 12px; }
+  .wz-page-bar .cs-popup-close span { display: none; }
+  .wz-page .wz-now-head h3 { font-size: 1.25rem; }
+  .wz-page .wz-now .lu-body.char-sheet { margin-left: 0; padding: 12px; }
+  .wz-page .wz-page-nav, .wz-page.lu-wide .wz-page-nav { padding-left: 12px; }
+  .wz-d2 .wz-rune { --s: 24px; }
+  .wz-rune { --s: 32px; }
 }

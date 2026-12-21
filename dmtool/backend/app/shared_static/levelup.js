@@ -7,20 +7,11 @@
 
 // Level at which a class picks its subclass (SRD 5.1); the 2024 rules and other classes: 3.
 const SUBCLASS_LEVEL = { cleric: 1, sorcerer: 1, warlock: 1, druid: 2, wizard: 2 };
-// Ability Score Improvement levels, if the library has no class entry saying otherwise.
-const ASI_LEVELS = { fighter: [4, 6, 8, 12, 14, 16, 19], rogue: [4, 8, 10, 12, 16, 19] };
-const ASI_DEFAULT = [4, 8, 12, 16, 19];
 
 const canLevelUp = (entity) => {
   const d = pcData(entity);
   return !!classInfo(d.class_key, d.class_ref) && (parseInt(d.level, 10) || 1) < 20;
 };
-
-function asiLevels(d) {
-  const o = classOption(d);
-  const f = o && ((o.data || {}).features || []).find((f) => /ability score improvement/i.test(f.name || ""));
-  return f && f.levels && f.levels.length ? f.levels : ASI_LEVELS[d.class_key] || ASI_DEFAULT;
-}
 
 // Features of class and subclass gained at exactly this level.
 function featuresAt(d, lvl, subRef) {
@@ -59,6 +50,8 @@ function openLevelUp(entity, save) {
     skip: new Set(), // keys of skipped subclass choices
     picks: {}, // subclass choice key -> Set of skill keys or spell ids
     lang: "",
+    stylePick: { styles: [], feats: [] }, // fighting styles to choose now (fightingStylePickHtml)
+    styleLater: false, // "später auf dem Blatt wählen"
   };
 
   // The feat chosen instead of the ability score improvement: its library entry and the free points
@@ -133,6 +126,13 @@ function openLevelUp(entity, save) {
   const needsSub = !d.subclass_ref && !d.subclass && lvl >= subLevel;
   const subList = subclassesFor(cls);
   const asiAt = asiLevels(d).includes(lvl);
+
+  // Fighting styles still open at the new level (with the subclass chosen now), the first open grant
+  // (its level is the source) and whether the choice is made now.
+  const styleSub = () => (c.sub && c.sub.id ? c.sub : d.subclass_ref);
+  const styleMissing = () => fightingStylesMissing(d, lvl, styleSub());
+  const styleGrant = () => fightingStyleGrants(d, lvl, styleSub())[fightingStylesChosen(d).count] || { level: lvl, src: t("Kampfstil") };
+  const styleNow = () => styleMissing() > 0 && !c.styleLater;
 
   // Spells to pick now: new cantrips, new known spells, the wizard's two spellbook entries.
   const spellNeeds = () => {
@@ -319,36 +319,54 @@ function openLevelUp(entity, save) {
   const allSteps = [
     {
       title: t("Übersicht"),
+      icon: STEP_ICONS.overview,
       html: () => {
         const { nx } = after();
         const feats = featuresAt(d, lvl, d.subclass_ref);
         const featList = feats.length
           ? `<ul class="pc-info-list">${feats.map(({ o, f, i }) => `<li><span class="cs-info-link" ${infoAttr(`opt:${o.id}:features:${i}`)}>${esc(localized(f.name, f.name_de))}</span> <span class="pc-hint">(${esc(optName(o))})</span></li>`).join("")}</ul>`
           : `<p class="pc-hint">${classOption(d) ? t("Keine neuen Klassenmerkmale aus der Bibliothek auf dieser Stufe.") : t("Die Klasse ist nicht in der Bibliothek: neue Merkmale bitte im Regelwerk nachschlagen.")}</p>`;
-        return `<p>${t("<b>{name}</b> steigt als {class} von Stufe {from} auf <b>Stufe {to}</b>.", { name: esc(d.name), class: esc(cls.label), from: x.lvl, to: lvl })}</p>
+        return `<p>${iconSvg(CLASS_ICONS[cls.en] || STEP_ICONS.overview, "lu-icon")}${t("<b>{name}</b> steigt als {class} von Stufe {from} auf <b>Stufe {to}</b>.", { name: esc(d.name), class: esc(cls.label), from: x.lvl, to: lvl })}</p>
           ${nx.prof !== x.prof ? `<p>${t("Übungsbonus steigt auf <b>{n}</b>.", { n: signed(nx.prof) })}</p>` : ""}
           <p><b>${t("Neu auf Stufe {n}:", { n: lvl })}</b></p>${featList}
+          ${asiAt ? `<p>${iconSvg(STEP_ICONS.asi, "lu-icon")}${t("Auf dieser Stufe: Attributserhöhung oder ein Talent.")}</p>`
+            : asiLevels(d).some((l) => l > lvl) ? `<p class="pc-hint">${t("Nächste Attributserhöhung oder Talent: Stufe {n}.", { n: asiLevels(d).find((l) => l > lvl) })}</p>` : ""}
           <p class="pc-hint">${t("Die Merkmale stehen danach auf dem Blatt unter „Merkmale &amp; Fähigkeiten“. Ressourcen wie Kampfrausch oder Zauberplätze rechnet das Blatt selbst nach.")}</p>`;
       },
       valid: () => true,
     },
     needsSub && {
       title: t("Unterklasse"),
+      icon: STEP_ICONS.subclass,
       html: () => {
         if (!subList.length) {
           return `<p>${t("Auf Stufe {n} wählt {class} eine Unterklasse. In der Bibliothek ist keine vorhanden: Name eintragen.", { n: subLevel, class: esc(cls.label) })}</p>
             <input class="lu-sub-text" value="${esc(c.sub ? c.sub.name : "")}" placeholder="${t("Unterklasse")}" />`;
         }
+        // Tiles with the subclass's icon; the chosen one gets its first lines and a link to the full text.
+        const chosen = c.sub && subList.find((o) => o.id === c.sub.id);
+        const short = (o) => {
+          const s = String(localized(o.desc, o.desc_de) || "").replace(/[*_#>|]/g, "").replace(/\s+/g, " ").trim();
+          return esc(s.length > 260 ? `${s.slice(0, 260).replace(/\s\S*$/, "")} …` : s);
+        };
+        // Without a text of its own (SRD entries): what it brings at this level.
+        const subFeatures = (o) => {
+          const fs = ((o.data && o.data.features) || []).filter((f) => (f.levels || []).includes(lvl));
+          return fs.length ? esc(t("Auf Stufe {n}: {list}.", { n: lvl, list: fs.map((f) => localized(f.name, f.name_de)).join(", ") })) : "";
+        };
         return `<p>${t("Ab Stufe {n} gehört {name} einer Unterklasse an. Wähle eine:", { n: subLevel, name: esc(d.name) })}</p>
-          <div class="lu-choices">${subList
-            .map((o) => `<label class="lu-choice"><input type="radio" name="lu-sub" value="${o.id}" ${c.sub && c.sub.id === o.id ? "checked" : ""} />
-              <span class="cs-info-link" ${infoAttr(`opt:${o.id}`)}>${esc(optionLabel(o))}</span></label>`)
-            .join("")}</div>`;
+          <div class="wz-tiles wz-tiles-sub">${subList
+            .map((o) => `<button type="button" class="wz-tile" data-lu-sub="${o.id}" aria-pressed="${chosen === o}">
+              <span class="wz-medal">${iconSvg(subclassIcon(o, cls))}</span><span class="wz-tile-name">${esc(optionLabel(o))}</span></button>`)
+            .join("")}</div>
+          ${chosen ? `<p><b>${esc(optionLabel(chosen))}</b>: ${short(chosen) || subFeatures(chosen)} <span class="cs-info-link" ${infoAttr(`opt:${chosen.id}`)}>${t("Mehr")}</span></p>` : ""}
+          ${ICON_CREDIT}`;
       },
       valid: () => (c.sub && c.sub.name ? true : t("Unterklasse wählen.")),
     },
     {
       title: t("Aus der Unterklasse"),
+      icon: STEP_ICONS.subgrants,
       show: hasSubStep,
       html: () => {
         const p = subPlan();
@@ -408,8 +426,30 @@ function openLevelUp(entity, save) {
         return true;
       },
     },
+    {
+      title: t("Kampfstil"),
+      icon: STEP_ICONS.style,
+      show: () => styleMissing() > 0,
+      html: () => {
+        const need = styleMissing();
+        const g = styleGrant();
+        const list = fightingStylePickHtml(d, c.stylePick, c.styleLater ? 0 : need);
+        const intro = g.level === lvl
+          ? tn(need, "Auf Stufe {lvl} erhält {name} einen Kampfstil{feature}.", "Auf Stufe {lvl} erhält {name} {n} Kampfstile{feature}.", { lvl, name: esc(d.name), feature: fightingStyleSrc(g) })
+          : tn(need, "{name} hat noch keinen Kampfstil gewählt, den die Klasse ab Stufe {lvl} gibt{feature}. Jetzt nachholen?", "{name} hat noch {n} Kampfstile offen, ab Stufe {lvl}{feature}. Jetzt nachholen?", { lvl: g.level, name: esc(d.name), feature: fightingStyleSrc(g) });
+        return `<p>${intro}</p>
+          ${list ? `<div class="lu-choices">${list}</div>` : `<p class="pc-warn">${t("Die Bibliothek hat keine Kampfstil-Talente. Bitte später auf dem Blatt eintragen.")}</p>`}
+          <label class="lu-choice"><input type="checkbox" data-style-later ${c.styleLater ? "checked" : ""} /> ${t("Später auf dem Blatt wählen")}</label>`;
+      },
+      valid: () => {
+        if (c.styleLater) return true;
+        const n = c.stylePick.styles.length + c.stylePick.feats.length;
+        return n === styleMissing() || !fightingStylePickHtml(d, c.stylePick, styleMissing()) ? true : t("Kampfstil wählen oder auf später verschieben.");
+      },
+    },
     asiAt && {
       title: t("Attribute"),
+      icon: STEP_ICONS.asi,
       html: () => {
         const used = Object.values(c.asi).reduce((s, n) => s + n, 0);
         const rows = ABILITIES.map(([k, short, long]) => {
@@ -423,8 +463,8 @@ function openLevelUp(entity, save) {
         }).join("");
         return `<p>${t("Attributswerterhöhung: zwei Punkte, entweder +2 auf ein Attribut oder je +1 auf zwei. Kein Wert über {max}.", { max: ABILITY_MAX })}</p>
           <div class="lu-choices">
-            <label class="lu-choice"><input type="radio" name="lu-asi-mode" value="points" ${c.asiMode === "points" ? "checked" : ""} /> ${t("Attribute erhöhen")}</label>
-            <label class="lu-choice"><input type="radio" name="lu-asi-mode" value="feat" ${c.asiMode === "feat" ? "checked" : ""} /> ${t("Stattdessen ein Talent (falls der DM Talente erlaubt)")}</label>
+            <label class="lu-choice"><input type="radio" name="lu-asi-mode" value="points" ${c.asiMode === "points" ? "checked" : ""} /> ${iconSvg(FEAT_TYPE_ICONS.asi, "lu-icon")}${t("Attribute erhöhen")}</label>
+            <label class="lu-choice"><input type="radio" name="lu-asi-mode" value="feat" ${c.asiMode === "feat" ? "checked" : ""} /> ${iconSvg(FEAT_TYPE_ICONS.General, "lu-icon")}${t("Stattdessen ein Talent (falls der DM Talente erlaubt)")}</label>
           </div>
           ${c.asiMode === "points" ? `<div class="lu-asi">${rows}</div><p class="pc-hint">${t("Verteilt: {used} von {points}", { used, points: 2 })}</p>` : featHtml()}`;
       },
@@ -442,6 +482,7 @@ function openLevelUp(entity, save) {
     },
     {
       title: t("Trefferpunkte"),
+      icon: STEP_ICONS.hp,
       html: () => {
         const die = cls.hitDie;
         const g = hpGain();
@@ -461,6 +502,7 @@ function openLevelUp(entity, save) {
     },
     hasSpellStep && {
       title: t("Zauber"),
+      icon: STEP_ICONS.spells,
       html: () => {
         const s = spellNeeds();
         const group = (title, pool, set, need, attr) => {
@@ -491,12 +533,16 @@ function openLevelUp(entity, save) {
     },
     {
       title: t("Abschluss"),
+      icon: STEP_ICONS.finish,
       html: () => {
         const g = hpGain();
         const items = [
           t("Stufe {from} → <b>{to}</b>", { from: x.lvl, to: lvl }),
           t("Trefferpunkte +{n}: Maximum {from} → {to}, die momentanen steigen mit", { n: g.total, from: d.max_hp ?? 0, to: (d.max_hp ?? 0) + g.total }),
           c.sub && t("Unterklasse: {name}", { name: esc(optName(c.sub) || c.sub.name) }),
+          styleNow() && (c.stylePick.styles.length || c.stylePick.feats.length) && t("Kampfstil: {list}", { list: [
+            ...c.stylePick.styles.map((k) => esc(fightingStyleName(k))),
+            ...c.stylePick.feats.map((id) => esc(optName(optionById(Number(id))) || id))].join(", ") }),
           asiAt && c.asiMode === "points" && t("Attribute: {list}", { list: Object.entries(c.asi).map(([k, n]) => `${ABILITY_SHORT[k]} +${n}`).join(", ") }),
           asiAt && c.asiMode === "feat" && `${t("Talent: {name}", { name: esc(featOption() ? optionLabel(featOption()) : c.feat) })}${
             featOption() && Object.keys(c.featAsi).length ? ` (${Object.entries(c.featAsi).map(([k, n]) => `${ABILITY_SHORT[k]} +${n}`).join(", ")})` : ""}`,
@@ -530,7 +576,7 @@ function openLevelUp(entity, save) {
       <div class="cs-popup-body">
         <button type="button" class="cs-popup-close" aria-label="${t("Abbrechen")}">✕</button>
         <h3>${t("Stufenaufstieg auf Stufe {n}", { n: lvl })}</h3>
-        <ol class="lu-steps">${list.map((s, n) => `<li class="${n === i ? "now" : n < i ? "done" : ""}">${s.title}</li>`).join("")}</ol>
+        <ol class="lu-steps">${list.map((s, n) => `<li class="${n === i ? "now" : n < i ? "done" : ""}">${iconSvg(s.icon, "lu-icon")}${s.title}</li>`).join("")}</ol>
         <div class="lu-body">${step.html()}</div>
         <div class="lu-nav">
           <button type="button" class="ghost pc-btn" data-back ${i === 0 ? "disabled" : ""}>${t("Zurück")}</button>
@@ -575,6 +621,11 @@ function openLevelUp(entity, save) {
         ...(sr ? sr.spells : []),
       ],
     });
+    if (styleNow()) {
+      const picked = fightingStylePicked(c.stylePick, styleGrant().level);
+      sb.fighting_styles = [...d.fighting_styles, ...picked.styles];
+      sb.feats = [...sb.feats, ...picked.feats];
+    }
     if (sr) {
       if (sr.profs.length) sb.proficiencies = [d.proficiencies || cls.profs || "", sr.profs.join(", ")].filter(Boolean).join("; ");
       sb.skill_prof = [...new Set([...d.skill_prof, ...sr.skills])];
@@ -615,6 +666,12 @@ function openLevelUp(entity, save) {
       return;
     }
     const btn = e.target.closest("button");
+    if (btn && btn.dataset.luSub) {
+      c.sub = optionRef(subList.find((s) => String(s.id) === btn.dataset.luSub));
+      c.stylePick = { styles: [], feats: [] };
+      draw();
+      return;
+    }
     if (!btn || btn.disabled) return;
     if (btn.hasAttribute("data-next")) {
       if (i === steps().length - 1) return finish();
@@ -649,7 +706,13 @@ function openLevelUp(entity, save) {
       const set = (c.picks[t.dataset.pick] = c.picks[t.dataset.pick] || new Set());
       if (t.checked) set.add(t.value);
       else set.delete(t.value);
-    } else if (t.name === "lu-asi-mode") c.asiMode = t.value;
+    } else if (t.dataset.pickStyle || t.dataset.pickStyleFeat) {
+      const list = t.dataset.pickStyle ? c.stylePick.styles : c.stylePick.feats;
+      const v = t.dataset.pickStyle || t.dataset.pickStyleFeat;
+      if (t.checked && !list.includes(v)) list.push(v);
+      if (!t.checked) list.splice(list.indexOf(v), 1);
+    } else if (t.hasAttribute("data-style-later")) c.styleLater = t.checked;
+    else if (t.name === "lu-asi-mode") c.asiMode = t.value;
     else if (t.classList.contains("lu-feat-pick")) {
       c.featId = t.value;
       c.featAsi = {};

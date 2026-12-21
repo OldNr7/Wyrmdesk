@@ -219,6 +219,20 @@ tbody tr:hover { background: rgb(216 174 90 / 0.06); }
   color: var(--muted);
 }
 .campaign-link .link-label { white-space: nowrap; }
+.campaign-sync {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.sync-key-box { margin-top: 10px; padding: 10px 14px; border: 1px solid var(--gold-300); border-radius: 10px; }
+.sync-key-box p { margin: 0 0 8px; }
+.sync-key-box dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
+.sync-key-box dt { color: var(--muted); }
+.sync-key-box dd { margin: 0; overflow-wrap: anywhere; color: var(--gold-300); }
 .campaign-link .copy-link {
   overflow-wrap: anywhere;
   word-break: break-all;
@@ -280,7 +294,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 button:focus-visible { outline: 2px solid var(--gold-300); outline-offset: 2px; }
 
 /* Kleine Knöpfe in den Zeilen (Passwort ändern, Löschen) mit Goldrand statt Glut */
-.campaign-row button, td button, .date-popover-actions button[data-cancel] {
+.campaign-row button, .campaign-sync button, td button, .date-popover-actions button[data-cancel] {
   padding: 4px 12px;
   font-size: 0.68rem;
   background: rgb(13 10 8 / 0.4);
@@ -288,7 +302,7 @@ button:focus-visible { outline: 2px solid var(--gold-300); outline-offset: 2px; 
   color: var(--gold-200);
   box-shadow: none;
 }
-.campaign-row button:hover:not(:disabled), td button:hover:not(:disabled), .date-popover-actions button[data-cancel]:hover {
+.campaign-row button:hover:not(:disabled), .campaign-sync button:hover:not(:disabled), td button:hover:not(:disabled), .date-popover-actions button[data-cancel]:hover {
   background: rgb(216 174 90 / 0.12);
   border-color: var(--gold-300);
   box-shadow: 0 0 20px -6px rgb(216 174 90 / 0.5);

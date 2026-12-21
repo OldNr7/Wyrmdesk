@@ -8,6 +8,7 @@ from typing import Optional
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from . import internal
 from .db import row_to_dict
 from .links import rename_links
 from .i18n import t as _t
@@ -26,6 +27,9 @@ class CharacterFields(BaseModel):
     updated_at: Optional[str] = None
     # Level-up: the current HP rise along with the maximum.
     hp_gain: Optional[int] = None
+    # Identity shared with the Charaktererstellung (char_sync.py); None lets create_character_row
+    # generate one, an import passes the one from there.
+    sync_uid: Optional[str] = None
 
 
 def character_row(row) -> dict:
@@ -43,6 +47,23 @@ def get_character(conn, char_id: int) -> dict:
     return character_row(row)
 
 
+def _mark_for_sync(conn, char_id: int, campaign_id: Optional[int] = None) -> None:
+    """Tells char_sync_flow.py a synced character's sheet or play state changed, so it schedules a sync
+    of its campaign soon (no-op for a character without a sync_uid, or outside a running server)."""
+    row = conn.execute(
+        "SELECT sync_uid, campaign_id FROM characters WHERE id = ?", (char_id,)
+    ).fetchone()
+    if row is not None and row["sync_uid"]:
+        internal.character_changed(campaign_id or row["campaign_id"])
+
+
+def outside_sheet_changed(conn, char_id: int) -> None:
+    """A picture or the name changed without the sheet being saved: the sync has to notice it too. Not
+    updated_at, or a sheet open in an editor could no longer be saved."""
+    conn.execute("UPDATE characters SET state_updated_at = ? WHERE id = ?", (new_version(), char_id))
+    _mark_for_sync(conn, char_id)
+
+
 def set_character_hp(conn, char_id: int, current_hp: int, temp_hp: int) -> None:
     """HP of a character. The caller tells the tracker (tracker.sync_character), whose combatants follow."""
     conn.execute(
@@ -50,6 +71,7 @@ def set_character_hp(conn, char_id: int, current_hp: int, temp_hp: int) -> None:
         "WHERE id = ?",
         (current_hp, temp_hp, new_version(), char_id),
     )
+    _mark_for_sync(conn, char_id)
 
 
 def set_play_state(conn, char_id: int, play_state: dict) -> None:
@@ -57,6 +79,7 @@ def set_play_state(conn, char_id: int, play_state: dict) -> None:
         "UPDATE characters SET play_state = ?, state_updated_at = ? WHERE id = ?",
         (json.dumps(play_state), new_version(), char_id),
     )
+    _mark_for_sync(conn, char_id)
 
 
 _last_version = datetime.min
@@ -99,4 +122,5 @@ def save_character(conn, char_id: int, body: CharacterFields) -> dict:
     if entry is not None and entry["name"] != char["name"]:
         rename_links(conn, char["campaign_id"], entry["name"], char["name"])
         conn.execute("UPDATE entries SET name = ? WHERE id = ?", (char["name"], char["entry_id"]))
+    _mark_for_sync(conn, char_id, char["campaign_id"])
     return char

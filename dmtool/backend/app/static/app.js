@@ -91,6 +91,13 @@ const TYPES = {
     session: true,
     text: { body: t("Was wurde entschieden?"), secrets: t("Mögliche Folgen (nur DM)") },
   },
+  // Riddles (riddles.py): the task for the players, solution and hints for the DM; run from the battlemap.
+  riddle: {
+    label: t("Rätsel"), one: tc("Eins", "Rätsel"), icon: "🧩", riddle: true,
+    status: opt([tk("offen"), tk("gelöst")]), defaultStatus: "offen",
+    parent: { label: t("Gehört zu"), types: ["quest", "place", "location"] },
+    text: { body: t("Aufgabe für die Spieler"), secrets: t("Folgen und Notizen (nur DM)") },
+  },
   handout: {
     label: t("Handouts"), one: t("Handout"), icon: "📽", handout: true,
     text: { body: t("Text für die Spieler"), secrets: t("Notizen (nur DM)") },
@@ -102,7 +109,7 @@ const iconOf = (e) => TYPES[e.type]?.iconFor?.(e) || TYPES[e.type]?.icon || "•
 
 const STATUS_CLASS = {
   lebt: "good", aktiv: "good", erledigt: "good", ausgespielt: "good",
-  tot: "bad", zerschlagen: "bad", gescheitert: "bad",
+  tot: "bad", zerschlagen: "bad", gescheitert: "bad", [tk("Konflikt")]: "bad", [tk("Zurückgesetzt")]: "bad",
   offen: "open", ausstehend: "open",
 };
 
@@ -384,6 +391,9 @@ async function showPlayerQr() {
   $("#player-qr-dialog").showModal();
 }
 
+// A character's large picture is on the beamer (shown without an entry, see characterSection).
+const imageOnBeamer = (image) => !!S.display && !S.display.entry_id && S.display.image === image;
+
 function renderDisplayBadge() {
   const badge = $("#display-badge");
   badge.hidden = !S.display;
@@ -393,6 +403,11 @@ function renderDisplayBadge() {
   document.querySelectorAll("[data-board-focus]").forEach((el) => {
     const on = board?.focus === Number(el.dataset.boardFocus);
     el.textContent = on ? t("📌 Zurück ans Brett") : t("📌 Gross zeigen");
+    el.classList.toggle("on", on);
+  });
+  document.querySelectorAll("[data-image-beamer]").forEach((el) => {
+    const on = imageOnBeamer(el.dataset.imageBeamer);
+    el.textContent = on ? t("📽 Ausblenden") : t("📽 Auf Beamer zeigen");
     el.classList.toggle("on", on);
   });
   document.querySelectorAll("[data-display-entry]").forEach((el) => {
@@ -434,6 +449,7 @@ function renderPanel() {
   const panel = $("#panel");
   if (panel.hidden || !S.topic) return;
   panel.innerHTML = "";
+  if (S.topic === "pc") autoSync();
   if (!S.campaign) {
     panel.append(h("section", {}, h("div", { class: "muted" }, t("Zuerst eine Kampagne wählen oder unter Einrichtung anlegen."))));
     return;
@@ -499,6 +515,7 @@ function entryList(type) {
   const head = h("div", { class: "panel-head" }, h("h2", {}, spec.label),
     h("button", { class: "primary small-btn", onclick: fresh.open }, t("+ Neu")));
   sec.append(head, fresh.form, filter);
+  if (type === "pc" && S.campaign?.sync_url) sec.append(syncBarHtml());
 
   let statusFilter = null;
   if (spec.status) {
@@ -526,7 +543,9 @@ function entryList(type) {
     list.innerHTML = "";
     const item = (e, indent = 0, toggle) => listItem({
       icon: iconOf(e), image: e.image, title: e.name, sub: e.summary || e.fields?.role || e.fields?.kind, indent, toggle,
-      badge: e.status && e.status !== "lebt" && e.status !== "aktiv" ? e.status : null,
+      badge: type === "pc" && S.campaign?.sync_last_conflicts?.includes(e.name) ? "Konflikt"
+        : type === "pc" && S.campaign?.sync_last_restores?.includes(e.name) ? "Zurückgesetzt"
+        : e.status && e.status !== "lebt" && e.status !== "aktiv" ? e.status : null,
       active: r.kind === "entry" && r.id === e.id, onClick: () => go(`#entry/${e.id}`),
     });
     if (spec.tree && !q && !statusFilter) {
@@ -539,6 +558,398 @@ function entryList(type) {
   filter.addEventListener("input", draw);
   draw();
   return sec;
+}
+
+// ---------- character sync: status line, "Jetzt abgleichen", conflict dialog ----------
+
+function syncBarHtml() {
+  const campaign = S.campaign;
+  const text = syncStatusText(campaign) || t("Noch nicht abgeglichen.");
+  const syncBtn = h("button", { class: "small-btn", onclick: async (e) => {
+    e.target.disabled = true;
+    let result;
+    try {
+      result = await api("POST", `/api/campaigns/${campaign.id}/sync`);
+    } finally {
+      e.target.disabled = false;
+    }
+    await reloadIndex();
+    if (result.error) toast(t("Nicht erreichbar: {error}", { error: result.error }), true);
+    else if (result.new_conflicts?.length) toast(tn(result.new_conflicts.length, "{n} neuer Konflikt.", "{n} neue Konflikte."), true);
+  } }, t("🔄 Jetzt abgleichen"));
+  const conflictBtn = campaign.sync_last_conflicts?.length
+    ? h("button", { class: "small-btn danger", onclick: openSyncConflicts }, tn(campaign.sync_last_conflicts.length, "⚠ {n} Konflikt", "⚠ {n} Konflikte"))
+    : null;
+  const restoreBtn = campaign.sync_last_restores?.length
+    ? h("button", { class: "small-btn danger", onclick: openSyncRestores }, tn(campaign.sync_last_restores.length, "↶ {n} zurückgesetzter Charakter", "↶ {n} zurückgesetzte Charaktere"))
+    : null;
+  const missing = campaign.sync_last_missing?.here || [];
+  const missingBtn = missing.length
+    ? h("button", { class: "small-btn", title: missing.map((c) => c.name).join(", "), onclick: openSyncMissing },
+        tn(missing.length, "➕ {n} Charakter fehlt in der Charaktererstellung", "➕ {n} Charaktere fehlen in der Charaktererstellung"))
+    : null;
+  const deletedBtn = campaign.sync_last_deletions?.length
+    ? h("button", { class: "small-btn danger", onclick: openSyncDeletions }, tn(campaign.sync_last_deletions.length, "🗑 {n} auf einer Seite gelöscht", "🗑 {n} auf einer Seite gelöscht"))
+    : null;
+  return h("div", { class: "sync-bar muted small" }, text, " ", syncBtn, conflictBtn ? [" ", conflictBtn] : null, restoreBtn ? [" ", restoreBtn] : null,
+    deletedBtn ? [" ", deletedBtn] : null, missingBtn ? [" ", missingBtn] : null, syncContentHint(campaign));
+}
+
+// Characters that exist only here: created in the Charaktererstellung, matched to one there that was not
+// recognised (a draft, another name), or left out.
+function openSyncMissing() {
+  const { here, there } = S.campaign.sync_last_missing;
+  const campaignId = S.campaign.id;
+  const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const selects = here.map((c) => {
+    const twin = there.find((o) => same(o.name, c.name));
+    return h("select", { "data-char": c.id },
+      h("option", { value: "new" }, t("Dort neu anlegen")),
+      ...there.map((o) => h("option", { value: o.sync_uid, selected: o === twin }, t("Ist dort schon: {name}", { name: o.name }))),
+      h("option", { value: "off" }, t("Nicht abgleichen")));
+  });
+  const apply = async (e) => {
+    e.target.disabled = true;
+    let errors = [];
+    try {
+      const choices = {};
+      for (const el of selects) {
+        if (el.value === "off") await api("POST", `/api/characters/${el.dataset.char}/sync-off`, { off: true });
+        else choices[el.dataset.char] = el.value;
+      }
+      if (Object.keys(choices).length) ({ errors } = await api("POST", `/api/campaigns/${campaignId}/sync-missing`, { choices }));
+    } finally {
+      e.target.disabled = false;
+    }
+    closeModal();
+    await reloadIndex();
+    if (errors.length) toast(t("Nicht angelegt: {errors}", { errors: errors.join("; ") }), true);
+    else toast(t("Übernommen."));
+  };
+  openModal(h("div", { class: "conflict-modal" }, h("h2", {}, t("Noch nicht in der Charaktererstellung")),
+    h("p", { class: "muted small" }, t("Diese Charaktere gibt es nur hier. Beim Anlegen gehen Charakterblatt, Spielzustand, Bilder und der Name des Spielers hinüber, deine Notizen nicht. Die Spieler sehen sie dann über den Link der Kampagne.")),
+    ...here.map((c, i) => h("div", { class: "conflict-char" }, h("h3", {}, c.name), selects[i])),
+    h("div", { class: "modal-actions" }, h("button", { onclick: closeModal }, t("Später")),
+      h("button", { class: "primary", onclick: apply }, t("Übernehmen")))), { wide: true });
+}
+
+// The players choose from the content pack uploaded there; it does not follow the library here on its own.
+function syncContentHint(campaign) {
+  if (!campaign.sync_content_outdated) return null;
+  return h("div", { class: "sync-content-hint" },
+    t("⚠ Die Inhalte in der Charaktererstellung sind nicht auf dem Stand deiner Bibliothek. Zum Aktualisieren exportieren und dort in der Verwaltung unter „Inhalte“ hochladen."), " ",
+    h("a", { href: "/api/library/export" }, t("⬇ Charakterinhalte exportieren")));
+}
+
+// Deleted on one side only: never carried over on its own, the DM decides per character.
+function openSyncDeletions() {
+  const items = S.campaign.sync_last_deletions || [];
+  const act = (work, done) => async (e) => {
+    e.target.disabled = true;
+    try {
+      await work();
+    } finally {
+      e.target.disabled = false;
+    }
+    closeModal();
+    await reloadIndex();
+    toast(done);
+  };
+  const campaignId = S.campaign.id;
+  const answer = (d, again) => () => api("POST", `/api/campaigns/${campaignId}/sync-deleted`, { sync_uid: d.sync_uid, again });
+  const rows = items.map((d) => h("div", { class: "conflict-char" }, h("h3", {}, d.name),
+    ...(d.side === "there" ? [
+      h("p", { class: "muted small" }, t("In der Charaktererstellung gelöscht, hier noch vorhanden.")),
+      h("div", { class: "row" },
+        h("button", { class: "small-btn primary", onclick: act(() => api("POST", `/api/characters/${d.id}/sync-off`, { off: true }), t("Bleibt hier, ohne Abgleich.")) }, t("Hier behalten")),
+        h("button", { class: "small-btn danger", onclick: (e) => {
+          if (!confirm(t("„{name}“ mit Charakterblatt und Notizen endgültig löschen?", { name: d.name }))) return;
+          act(async () => { await api("DELETE", `/api/characters/${d.id}`); await api("POST", `/api/campaigns/${campaignId}/sync`); }, t("Gelöscht."))(e);
+        } }, t("Hier auch löschen"))),
+    ] : [
+      h("p", { class: "muted small" }, t("Hier gelöscht, in der Charaktererstellung noch vorhanden. Dort löschen kannst du ihn in der Verwaltung.")),
+      h("div", { class: "row" },
+        h("button", { class: "small-btn primary", onclick: act(answer(d, false), t("Bleibt hier gelöscht.")) }, t("Hier gelöscht lassen")),
+        h("button", { class: "small-btn", onclick: act(answer(d, true), t("Wieder übernommen.")) }, t("Wieder übernehmen"))),
+    ])));
+  openModal(h("div", { class: "conflict-modal" }, h("h2", {}, t("Auf einer Seite gelöscht")), ...rows,
+    h("div", { class: "modal-actions" }, h("button", { onclick: closeModal }, t("Schliessen")))), { wide: true });
+}
+
+// Opening the character list or a character syncs in the background: the page shows the state from here
+// first and follows if something came in. Not again within AUTO_SYNC_MS, however often the list is drawn.
+const AUTO_SYNC_MS = 30000;
+const autoSynced = {};
+async function autoSync() {
+  const id = S.campaign?.id;
+  if (!S.campaign?.sync_url || Date.now() - (autoSynced[id] || 0) < AUTO_SYNC_MS) return;
+  autoSynced[id] = Date.now();
+  let result, idx;
+  try {
+    result = await api("POST", `/api/campaigns/${id}/sync`);
+    idx = await api("GET", `/api/campaigns/${id}/index`);
+  } catch { return; } // in the background: the status line keeps the last known state
+  if (S.campaign?.id !== id) return;
+  for (const key of ["sync_last_at", "sync_last_error", "sync_last_conflicts", "sync_last_restores", "sync_last_deletions", "sync_last_missing", "sync_content_outdated"]) S.campaign[key] = idx.campaign[key];
+  document.querySelector("#panel .sync-bar")?.replaceWith(syncBarHtml());
+  if (!result.updated?.length && !result.imported) return;
+  S.entries = idx.entries.sort(byNameOrder);
+  nameIndex = byName();
+  // Never under the DM's hands: a sheet or entry being edited, or a filter being typed, stays as it is
+  // (saving an outdated sheet asks first, see characterSection).
+  if (!$("#panel").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") renderPanel();
+  if (currentRoute().kind === "entry" && !S.editing && !document.querySelector("#page .charsheet-editing")
+      && !$("#page").contains(document.activeElement)) route();
+}
+
+// Readable label for a char_sync.py field key; the Charaktererstellung has its own (sync.py).
+function syncFieldLabel(key) {
+  const name = key.replace(/^(stat_block|play_state)\./, "");
+  return {
+    name: t("Name"), max_hp: t("TP (maximal)"), ac: t("RK"), initiative_bonus: t("Initiative-Bonus"),
+    current_hp: t("TP"), temp_hp: t("Temporäre TP"), avatar_hash: t("Portrait"), image_hash: t("Grosses Bild"),
+    level: t("Stufe"), xp: t("Erfahrungspunkte"), inspiration: t("Inspiration"), alignment: t("Gesinnung"),
+    class_ref: t("Klasse"), class_key: t("Klasse"), char_class: t("Klasse"),
+    subclass_ref: t("Unterklasse"), subclass: t("Unterklasse"), race_ref: t("Volk"), race: t("Volk"),
+    background_ref: t("Hintergrund"), background: t("Hintergrund"),
+    abilities: t("Attribute"), ability_base: t("Attribute"), ability_choice: t("Attribute"),
+    speed: t("Bewegungsrate"), speed_ft: t("Bewegungsrate"), speed_adjust: t("Bewegungsrate (Anpassung)"),
+    initiative_adjust: t("Initiative-Bonus"), ac_adjust: t("RK (Anpassung)"), mage_armor: t("Magierrüstung"),
+    passive_perception: t("Passive Wahrnehmung"), save_prof: t("Rettungswürfe"), skill_prof: t("Fertigkeiten"),
+    skill_expertise: t("Expertise"), feats: t("Talente"), fighting_styles: t("Kampfstil"), spell_list: t("Zauber"),
+    spells: t("Notizen zu Zaubern"), languages: t("Sprachen"), proficiencies: t("Übung mit Rüstungen, Waffen, Werkzeugen"),
+    attacks: t("Angriffe"), equipment: t("Ausrüstung (Text)"), equipped: t("Angelegt"), coins: t("Münzen"),
+    features: t("Merkmale"), personality: t("Persönlichkeit"), ideals: t("Ideale"), bonds: t("Bindungen"), flaws: t("Makel"),
+    appearance: t("Aussehen"), backstory: t("Hintergrundgeschichte"), motivation: t("Motivation"),
+    ...Object.fromEntries(LOOK_FIELDS.map(([k, label]) => [k, label])),
+    factions: t("Fraktionen"), relationships: t("Beziehungen"),
+    inventory: t("Inventar"), ammo: t("Munition"), rations: t("Rationen"), slots_used: t("Verbrauchte Zauberplätze"),
+    pact_used: t("Verbrauchte Paktplätze"), hd_used: t("Verbrauchte Trefferwürfel"),
+    res_used: t("Verbrauchte Fähigkeiten"), concentration: t("Konzentration"),
+  }[name] || name;
+}
+
+// Fields that are one decision for the DM; same as GROUPS in char_sync.py. The first filled one is shown.
+const SYNC_GROUPS = [
+  ["stat_block.class_ref", "stat_block.char_class", "stat_block.class_key"],
+  ["stat_block.subclass_ref", "stat_block.subclass"],
+  ["stat_block.race_ref", "stat_block.race"],
+  ["stat_block.background_ref", "stat_block.background"],
+  ["stat_block.abilities", "stat_block.ability_base", "stat_block.ability_choice"],
+  ["stat_block.speed", "stat_block.speed_ft"],
+  ["initiative_bonus", "stat_block.initiative_adjust"],
+];
+function syncGroups(fields) {
+  const groups = new Map();
+  for (const field of fields) {
+    const group = SYNC_GROUPS.find((g) => g.includes(field)) || field;
+    groups.set(group, [...(groups.get(group) || []), field]);
+  }
+  return [...groups].map(([group, keys]) => (Array.isArray(group) ? group.filter((k) => keys.includes(k)) : keys));
+}
+
+// What the versions of a group say, one text per version (each a function: field -> value). Two that
+// differ only in something not named here (a detail of the same library entry) would read the same.
+function syncGroupTexts(keys, ...versions) {
+  const texts = versions.map((value) => keys.map((k) => syncDisplayValue(value(k), k)).find((s) => s !== "–") || "–");
+  if (texts[0] !== texts[1]) return texts;
+  const telling = keys.find((k) => syncDisplayValue(versions[0](k), k) !== syncDisplayValue(versions[1](k), k));
+  if (telling) return versions.map((value) => syncDisplayValue(value(telling), telling));
+  return texts.map((s, i) => (i < 2 ? t("{value} (andere Einzelheiten)", { value: s }) : s));
+}
+
+// The picture fields hold a checksum; shown is the picture itself.
+const SYNC_PICTURES = { avatar_hash: "avatar_path", image_hash: "image_path" };
+function syncPicture(src) {
+  return src ? h("img", { class: "conflict-picture", src, alt: "" }) : t("kein Bild");
+}
+
+// A field of a character as it is now, by its char_sync.py key.
+function syncFieldValue(c, key) {
+  const [part, ...rest] = key.split(".");
+  return rest.length ? c[part]?.[rest.join(".")] : c[key];
+}
+
+// key names the field, for the values stored as keys of their own (skills, abilities, classes).
+function syncDisplayValue(v, key = "") {
+  const word = (x) => {
+    if (/skill_/.test(key)) return SKILLS.find(([k]) => k === x)?.[1] || x;
+    return (/save_prof|abilit/.test(key) && ABILITIES.find(([k]) => k === x)?.[2]) || x;
+  };
+  if (v === null || v === undefined || v === "") return "–";
+  if (typeof v === "boolean") return v ? t("Ja") : t("Nein");
+  if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? x.name : word(x))).join(", ") || "–";
+  if (typeof v === "object") {
+    if (v.name) return v.name;
+    const parts = Object.entries(v).filter(([, x]) => x !== null && x !== undefined);
+    if (parts.some(([, x]) => typeof x === "object")) return JSON.stringify(v);
+    return parts.map(([k, x]) => `${COIN_NAMES[k] || word(k)} ${x}`).join(", ") || "–";
+  }
+  if (key.endsWith("class_key")) return classInfo(v)?.label || v;
+  return String(v);
+}
+
+async function openSyncConflicts() {
+  const chars = await api("GET", `/api/characters?campaign_id=${S.campaign.id}`);
+  const pending = chars.filter((c) => c.sync_conflict);
+  if (!pending.length) { toast(t("Keine offenen Konflikte mehr.")); return; }
+  const charBlocks = pending.map((c) => {
+    const conflict = JSON.parse(c.sync_conflict);
+    const choice = {};
+    const fieldRows = syncGroups(Object.keys(conflict.fields)).map((keys) => {
+      const field = keys[0], v = conflict.fields[field];
+      const choose = (side) => { for (const k of keys) choice[k] = side; };
+      choose("local");
+      const name = `sync-choice-${c.id}-${field}`;
+      const picture = SYNC_PICTURES[field];
+      const [here, there, before] = picture ? ["", "", ""] : syncGroupTexts(keys, (k) => syncFieldValue(c, k),
+        (k) => conflict.fields[k].remote, (k) => conflict.fields[k].base);
+      const image = (value, now) => (picture ? syncPicture(now ? c[picture] : conflict.pictures?.[value]) : null);
+      return h("div", { class: "conflict-field" },
+        h("div", { class: "conflict-field-name" }, syncFieldLabel(field)),
+        h("label", { class: "row" },
+          h("input", { type: "radio", name, value: "local", checked: true, onchange: () => choose("local") }),
+          t("Kampagnenbuch: {value}", { value: here }), image(v.local, true)),
+        h("label", { class: "row" },
+          h("input", { type: "radio", name, value: "remote", onchange: () => choose("remote") }),
+          t("Spieler: {value}", { value: there }), image(v.remote)),
+        picture ? null : h("div", { class: "muted small" }, t("Zuletzt gemeinsamer Stand: {value}", { value: before })));
+    });
+    return h("div", { class: "conflict-char" }, h("h3", {}, c.name), ...fieldRows,
+      h("button", { class: "small-btn primary", onclick: async (e) => {
+        e.target.disabled = true;
+        try {
+          await api("POST", `/api/characters/${c.id}/sync-resolve`, { choices: choice });
+        } finally {
+          e.target.disabled = false;
+        }
+        closeModal();
+        await reloadIndex();
+        toast(t("Entscheidung übernommen."));
+      } }, t("Entscheidung übernehmen")));
+  });
+  openModal(h("div", { class: "conflict-modal" }, h("h2", {}, t("Offene Konflikte")), ...charBlocks,
+    h("div", { class: "modal-actions" }, h("button", { onclick: closeModal }, t("Schliessen")))), { wide: true });
+}
+
+// A player restored a version from before the DM's last changes: what that changed here, to accept or to
+// take back field by field.
+async function openSyncRestores() {
+  const chars = await api("GET", `/api/characters?campaign_id=${S.campaign.id}`);
+  const pending = chars.filter((c) => c.sync_restore);
+  if (!pending.length) { toast(t("Keine offenen Hinweise mehr.")); return; }
+  const charBlocks = pending.map((c) => {
+    const notice = JSON.parse(c.sync_restore);
+    const chosen = new Set(Object.keys(notice.fields));
+    const rows = syncGroups(Object.keys(notice.fields)).map((keys) => {
+      const [before, after] = syncGroupTexts(keys, (k) => notice.fields[k].before, (k) => notice.fields[k].after);
+      return h("div", { class: "conflict-field" },
+        h("label", { class: "row" },
+          h("input", { type: "checkbox", checked: true, onchange: (e) => { for (const k of keys) { if (e.target.checked) chosen.add(k); else chosen.delete(k); } } }),
+          h("span", { class: "conflict-field-name" }, syncFieldLabel(keys[0]))),
+        h("div", {}, t("Vorher: {value}", { value: before })),
+        h("div", {}, t("Jetzt: {value}", { value: after })));
+    });
+    const answer = (fields, done) => async (e) => {
+      e.target.disabled = true;
+      let result;
+      try {
+        result = await api("POST", `/api/characters/${c.id}/sync-restore`, { take_back: fields() });
+      } finally {
+        e.target.disabled = false;
+      }
+      closeModal();
+      await reloadIndex();
+      if (result.skipped.length) toast(t("Inzwischen geändert und darum so gelassen: {fields}", { fields: [...new Set(result.skipped.map(syncFieldLabel))].join(", ") }), true);
+      else toast(done);
+    };
+    return h("div", { class: "conflict-char" }, h("h3", {}, c.name),
+      h("p", { class: "muted small" }, t("Am {date} auf den Stand vom {restored} zurückgesetzt. Damit sind Änderungen von dir weggefallen.",
+        { date: fmtDateTime(notice.at), restored: fmtDateTime(notice.restored_at) })),
+      ...rows,
+      h("div", { class: "row" },
+        h("button", { class: "small-btn primary", onclick: answer(() => [], t("Hinweis erledigt.")) }, t("So lassen")),
+        h("button", { class: "small-btn", onclick: (e) => {
+          if (!chosen.size) { toast(t("Nichts ausgewählt."), true); return; }
+          answer(() => [...chosen], t("Zurückgenommen."))(e);
+        } }, t("Gewählte Felder zurücknehmen"))));
+  });
+  openModal(h("div", { class: "conflict-modal" }, h("h2", {}, t("Von Spielern zurückgesetzt")), ...charBlocks,
+    h("div", { class: "modal-actions" }, h("button", { onclick: closeModal }, t("Schliessen")))), { wide: true });
+}
+
+// The versions of a synced character. They are kept in the Charaktererstellung, so this needs the connection.
+async function openCharHistory(c, onlySnapshots = false) {
+  let history;
+  try {
+    // First bring both sides together: the newest version is then the character as it is here.
+    await api("POST", `/api/campaigns/${c.campaign_id}/sync`);
+    history = await api("GET", `/api/characters/${c.id}/sync-history`);
+  } catch { return; }  // api() has shown why
+  const who = (author) => (author === "kampagnenbuch" ? t("du") : t("Spieler"));
+  const draw = () => {
+    const shown = onlySnapshots ? history.filter((v) => v.label) : history;
+    const rows = shown.map((v) => h("div", { class: `conflict-char${v.label ? " history-snapshot" : ""}` },
+      v.label ? h("h3", {}, `📌 ${v.label}`) : null,
+      h("div", { class: "muted small" }, [fmtDateTime(v.created_at), who(v.author),
+        v.count > 1 ? t("{n} Änderungen beim Spielen", { n: v.count }) : null].filter(Boolean).join(" · ")),
+      h("ul", { class: "history-summary" }, ...v.summary.map((s) => h("li", {}, s))),
+      v === history[0] ? h("span", { class: "muted small" }, t("Aktuelle Version"))
+        : h("button", { class: "small-btn", onclick: () => openCharVersion(c, v, onlySnapshots) }, t("Ansehen und vergleichen"))));
+    openModal(h("div", { class: "conflict-modal" }, h("h2", {}, t("Verlauf von {name}", { name: c.name })),
+      h("div", { class: "row" },
+        h("button", { class: "small-btn", onclick: async () => { if (await takeCharSnapshot(c)) openCharHistory(c, onlySnapshots); } }, t("📌 Stand festhalten")),
+        h("label", {}, h("input", { type: "checkbox", checked: onlySnapshots, onchange: (e) => { onlySnapshots = e.target.checked; draw(); } }),
+          " ", t("Nur Schnappschüsse"))),
+      ...(rows.length ? rows : [h("p", { class: "muted" }, t("Noch keine Schnappschüsse."))]),
+      h("div", { class: "modal-actions" }, h("button", { onclick: closeModal }, t("Schliessen")))), { wide: true });
+  };
+  draw();
+}
+
+async function takeCharSnapshot(c) {
+  const label = (prompt(t("Name für den jetzigen Stand, zum Beispiel „Vor dem Drachen“:")) || "").trim();
+  if (!label) return false;
+  const { delivered } = await api("POST", `/api/characters/${c.id}/sync-snapshot`, { label });
+  toast(delivered ? t("Stand festgehalten.") : t("Festgehalten. Die Charaktererstellung bekommt ihn beim nächsten Abgleich."));
+  return true;
+}
+
+// One version: what going back to it would change, by area, and the sheet as it was.
+async function openCharVersion(c, v, onlySnapshots) {
+  const old = await api("GET", `/api/characters/${c.id}/sync-history/${v.rev}`);
+  const chosen = new Set(old.areas);
+  const sheet = h("div", {});
+  sheet.innerHTML = pcSheetHtml(old.character, false, {});
+  const restore = async (e) => {
+    if (!chosen.size) return toast(t("Nichts ausgewählt."), true);
+    const all = chosen.size === old.areas.length;
+    if (!confirm(all ? t("„{name}“ auf diesen Stand zurücksetzen? Auch Änderungen des Spielers seither fallen weg. Der jetzige Stand bleibt im Verlauf.", { name: c.name })
+      : t("Die gewählten Bereiche wiederherstellen? Der Rest bleibt, wie er ist."))) return;
+    e.target.disabled = true;
+    try {
+      await api("POST", `/api/characters/${c.id}/sync-rollback`, { rev: v.rev, fields: all ? null : [...chosen].flatMap((a) => a.fields) });
+    } finally {
+      e.target.disabled = false;
+    }
+    closeModal();
+    await reloadIndex();
+    toast(t("Wiederhergestellt."));
+  };
+  openModal(h("div", { class: "conflict-modal" },
+    h("h2", {}, v.label ? `📌 ${v.label}` : t("Version vom {date}", { date: fmtDateTime(v.created_at) })),
+    h("button", { class: "small-btn", onclick: () => openCharHistory(c, onlySnapshots) }, t("← Zurück zum Verlauf")),
+    ...(old.areas.length ? [
+      h("h3", {}, t("Beim Wiederherstellen ändert sich")),
+      ...old.areas.map((a) => h("div", { class: "conflict-field" },
+        h("label", { class: "row" },
+          h("input", { type: "checkbox", checked: true, onchange: (e) => { if (e.target.checked) chosen.add(a); else chosen.delete(a); } }),
+          h("span", { class: "conflict-field-name" }, a.label)),
+        h("ul", { class: "history-summary" }, ...a.changes.map((s) => h("li", {}, s))))),
+      h("button", { class: "small-btn primary", onclick: restore }, t("Ausgewähltes wiederherstellen")),
+    ] : [h("p", { class: "muted" }, t("Kein Unterschied zum jetzigen Stand."))]),
+    sheet,
+    h("div", { class: "modal-actions" }, h("button", { onclick: closeModal }, t("Schliessen")))), { wide: true });
 }
 
 // ---------- place tree: chapters, open/closed ----------
@@ -648,7 +1059,7 @@ function sessionList() {
     list.append(listItem({
       icon: s.status === "played" ? "✓" : "✎", title: sessionLabel(s),
       sub: [formatDay(s.played_on), cal.formatRange(calendar(), s.game_start, s.game_end)].filter(Boolean).join(" · "),
-      badge: s.status === "planned" ? "geplant" : null,
+      badge: s.status === "planned" ? t("geplant") : null,
       active: r.kind === "session" && r.id === s.id, onClick: () => go(`#session/${s.id}`),
     }));
   }
@@ -947,6 +1358,7 @@ async function route() {
       if (token !== routeToken) return;
       if (entry.campaign_id !== S.campaign.id) return go("");
       page.replaceChildren(entryPage(entry));
+      if (entry.character) autoSync();
     } else if (kind === "session" && id) {
       const session = await api("GET", `/api/sessions/${id}`);
       if (token !== routeToken) return;
@@ -1164,7 +1576,7 @@ function entryPage(e) {
   if (e.type !== "pc") facts.push(factCheck(t("Den Spielern bekannt"), e.known, (v) => save({ known: v })));
 
   const actions = [editToggle()];
-  if (e.image || spec.handout) {
+  if (e.image || spec.handout || spec.riddle) {
     const withText = spec.handout ? factCheck(t("Text mitzeigen"), e.fields.with_text ?? true, (v) => saveField("with_text", v)) : null;
     actions.push(h("button", { "data-display-entry": e.id, onclick: () => toggleDisplay(e) }, t("📽 Auf Beamer zeigen")), withText);
   }
@@ -1215,10 +1627,15 @@ function entryPage(e) {
   if (e.type === "quest") page.append(questBoardSection(e, saveField));
   page.append(
     textField({ key: `e${e.id}:body`, label: text.body, value: e.body, onSave: (v) => save({ body: v }),
-      placeholder: t("Text… Mit [[ verknüpfst du andere Einträge."), empty: t("Noch leer. Doppelklick zum Bearbeiten.") }),
+      placeholder: t("Text… Mit [[ verknüpfst du andere Einträge."), empty: t("Noch leer. Doppelklick zum Bearbeiten.") }));
+  // A riddle's solution and hints come right after the task; while editing, symbols to put into it.
+  if (e.type === "riddle" && S.editing) page.lastElementChild.append(symbolPalette(page.lastElementChild));
+  if (e.type === "riddle") page.append(riddleSection(e, saveField));
+  page.append(
     textField({ key: `e${e.id}:secrets`, label: text.secrets, value: e.secrets, cls: "secret", onSave: (v) => save({ secrets: v }),
       placeholder: t("Was die Spieler (noch) nicht wissen…"), empty: t("Keine.") }),
   );
+  if (e.type === "quest" || e.type === "riddle") page.append(questNotesSection(e));
   if (!S.editing && e.type !== "pc") {
     if (e.fields && "body_en" in e.fields) page.append(originalBox("entry", e.id, e.fields.body_en));
     else if (`${e.body}${e.summary}`.trim()) {
@@ -1238,6 +1655,179 @@ function entryPage(e) {
   }
   page.append(backlinkSection(e.backlinks));
   return page;
+}
+
+// ---------- quest notes from the table (quests.py) ----------
+
+// The DM's notes on a quest, mostly typed in the battlemap's Quests tab during play; here to read them
+// afterwards, fix a typo or add one. Plus the quest's focus there (🎯, several quests at once).
+function noteWhen(n) {
+  const [y, m, d] = (n.d || "").split("-");
+  return y ? `${Number(d)}.${Number(m)}.${y} ${n.t || ""}`.trim() : n.t || "";
+}
+
+function questNotesSection(e) {
+  const log = e.dm_log || [];
+  const list = h("ul", { class: "quest-notes" });
+  for (const n of log) {
+    const text = h("span", { class: "quest-note-text" }, n.text);
+    const edit = h("button", { class: "small-btn", title: t("Notiz ändern"), onclick: () => {
+      const input = h("textarea", { rows: 2 });
+      input.value = n.text;
+      let finished = false; // Enter and the blur that follows it save only once
+      const done = async (save) => {
+        if (finished) return;
+        finished = true;
+        if (save && input.value.trim() !== n.text) {
+          await api("PATCH", `/api/entries/${e.id}/dm-log/${n.id}`, { text: input.value });
+        }
+        route();
+      };
+      input.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); done(true); }
+        if (ev.key === "Escape") done(false);
+      });
+      input.addEventListener("blur", () => done(true));
+      text.replaceWith(input);
+      input.focus();
+    } }, "✎");
+    const del = h("button", { class: "small-btn", title: t("Notiz löschen"), onclick: async () => {
+      if (!confirm(t("Diese Notiz löschen?"))) return;
+      await api("DELETE", `/api/entries/${e.id}/dm-log/${n.id}`);
+      route();
+    } }, "✕");
+    list.append(h("li", {}, h("span", { class: "quest-note-time muted small" }, noteWhen(n)), text, edit, del));
+  }
+  if (!log.length) list.append(h("li", { class: "muted" }, e.type === "riddle"
+    ? t("Noch keine. In der Battlemap unter 🔎 Nachschlagen → 🧩 Rätsel notierst du sie während des Spiels.")
+    : t("Noch keine. In der Battlemap unter 🔎 Nachschlagen → ❗ Quests notierst du sie während des Spiels.")));
+  const input = h("textarea", { rows: 2, placeholder: t("Notiz… (Enter speichert, Shift+Enter neue Zeile)") });
+  const add = async () => {
+    if (!input.value.trim()) return;
+    await api("POST", `/api/entries/${e.id}/dm-log`, { text: input.value });
+    route();
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); add(); }
+  });
+  return h("section", { class: "field secret quest-notes-field" },
+    h("h3", {}, t("Spielnotizen (nur DM)")),
+    e.type === "quest" ? h("div", { class: "facts" },
+      factCheck(t("🎯 Im Fokus (Battlemap)"), !!e.focus, async (v) => { await api("PUT", `/api/entries/${e.id}/focus`, { focus: v }); })) : null,
+    list,
+    h("div", { class: "quest-note-add" }, input, h("button", { onclick: add }, t("Notiz speichern"))));
+}
+
+// ---------- riddles (riddles.py) ----------
+
+// Solution and hints of a riddle, for the DM only. The hints are given one by one in the battlemap
+// (🔎 Nachschlagen → 🧩 Rätsel); here they are written, in the order they are to be given.
+// Symbols for riddles, drawn with the fonts "Wyrmdesk Symbols" (shared_static/wyrmdesk.css). A click puts one where
+// the cursor is in the text above (the button keeps the focus there). Elder Futhark runes with their names; all
+// alchemical symbols; zodiac signs, planets and moon phases.
+const RUNES = "ᚠ fehu,ᚢ uruz,ᚦ thurisaz,ᚨ ansuz,ᚱ raido,ᚲ kaunan,ᚷ gebo,ᚹ wunjo,ᚺ hagalaz,ᚾ naudiz,ᛁ isa,ᛃ jera,ᛇ eihwaz,ᛈ perthro,ᛉ algiz,ᛊ sowilo,ᛏ tiwaz,ᛒ berkano,ᛖ ehwaz,ᛗ mannaz,ᛚ laguz,ᛜ ingwaz,ᛞ dagaz,ᛟ othala";
+function symbolGroups() {
+  const zodiac = [t("Widder"), t("Stier"), t("Zwillinge"), t("Krebs"), t("Löwe"), t("Jungfrau"), t("Waage"), t("Skorpion"),
+    t("Schütze"), t("Steinbock"), t("Wassermann"), t("Fische")];
+  return [
+    [t("Runen"), RUNES.split(",").map((r) => r.split(" "))],
+    [t("Alchemie"), Array.from({ length: 0x74 }, (_, i) => [String.fromCodePoint(0x1f700 + i), ""])],
+    // U+FE0E: as a sign in the symbol font, not as a coloured emoji (browsers draw these as emoji by default).
+    [t("Sternzeichen"), [...zodiac.map((name, i) => [String.fromCodePoint(0x2648 + i) + "\uFE0E", name]), ["⛎\uFE0E", t("Schlangenträger")]]],
+    [t("Sonne, Mond und Planeten"), [["☉", t("Sonne")], ["☽", t("Mond")], ["☾", t("Mond")], ["☿", t("Merkur")], ["♀", t("Venus")],
+      ["♁", t("Erde")], ["♂", t("Mars")], ["♃", t("Jupiter")], ["♄", t("Saturn")], ["♅", t("Uranus")], ["♆", t("Neptun")], ["♇", t("Pluto")]]],
+    [t("Mondphasen"), [["●", t("Neumond")], ["◐", t("Zunehmender Halbmond")], ["○", t("Vollmond")], ["◑", t("Abnehmender Halbmond")],
+      ["◒", t("Halb (unten)")], ["◓", t("Halb (oben)")]]],
+  ];
+}
+
+function symbolPalette(field) {
+  const insert = (ch) => {
+    const target = field.querySelector("textarea, [contenteditable]");
+    if (!target) return;
+    if (document.activeElement !== target) {
+      // Not in the text yet: at its end.
+      target.focus();
+      if (target.isContentEditable) {
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        range.collapse(false);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      } else {
+        target.selectionStart = target.selectionEnd = target.value.length;
+      }
+    }
+    document.execCommand("insertText", false, ch);
+  };
+  const groups = symbolGroups().map(([label, items]) => h("div", { class: "symbol-group" },
+    h("span", { class: "symbol-label muted small" }, label),
+    h("div", { class: "symbol-grid" }, ...items.map(([ch, name]) => h("button", {
+      type: "button", class: "symbol-btn", title: name || ch,
+      // mousedown, not click: the text keeps its cursor.
+      onmousedown: (ev) => { ev.preventDefault(); insert(ch); },
+    }, ch)))));
+  return h("details", { class: "symbol-palette" }, h("summary", {}, t("ᚱ Symbole einfügen")), ...groups);
+}
+
+function riddleSection(e, saveField) {
+  const hints = [...(e.fields.hints || [])];
+  const given = Math.min(e.play?.hints || 0, hints.filter((x) => x.trim()).length);
+  const solution = h("input", { type: "text", value: e.fields.solution || "", placeholder: t("z. B. Eine Landkarte"),
+    oninput: () => saveLater(`e${e.id}:solution`, () => saveField("solution", solution.value.trim())) });
+  // How the solution comes to the beamer: shown once solved, or as an answer box from the start that the players fill.
+  const answer = h("select", { onchange: () => saveField("answer", answer.value) },
+    h("option", { value: "zettel" }, t("Lösung einblenden, sobald gelöst")),
+    h("option", { value: "feld" }, t("Lösungsfeld: Linien oder Zahlenschloss")));
+  answer.value = e.fields.answer === "feld" ? "feld" : "zettel";
+  // What the riddle is written on, on the beamer; hints and answer box come in the same material.
+  const material = h("select", { onchange: () => saveField("material", material.value) },
+    h("option", { value: "pergament" }, t("Pergament")),
+    h("option", { value: "stein" }, t("Steintafel")),
+    h("option", { value: "magisch" }, t("Magisch glühend")),
+    h("option", { value: "holz" }, t("Massive Holztür")),
+    h("option", { value: "nebel" }, t("Nebelwand")));
+  material.value = ["stein", "magisch", "holz", "nebel"].includes(e.fields.material) ? e.fields.material : "pergament";
+  const list = h("ol", { class: "riddle-hints" });
+  const saveHints = () => saveLater(`e${e.id}:hints`, () => saveField("hints", hints));
+  const draw = () => {
+    list.innerHTML = "";
+    hints.forEach((text, i) => {
+      const area = h("textarea", { rows: 2, placeholder: t("Hinweis…"), oninput: () => { hints[i] = area.value; saveHints(); } });
+      area.value = text;
+      const up = h("button", { class: "small-btn", title: t("Nach oben"), disabled: i === 0, onclick: () => {
+        [hints[i - 1], hints[i]] = [hints[i], hints[i - 1]];
+        saveHints();
+        draw();
+      } }, "▲");
+      const del = h("button", { class: "small-btn", title: t("Hinweis löschen"), onclick: () => {
+        hints.splice(i, 1);
+        saveHints();
+        draw();
+      } }, "✕");
+      list.append(h("li", { class: i < given ? "given" : "" }, area, up, del));
+    });
+  };
+  draw();
+  const add = h("button", { class: "small-btn", onclick: () => {
+    hints.push("");
+    draw();
+    list.lastElementChild?.querySelector("textarea")?.focus();
+  } }, t("+ Hinweis"));
+  const reset = given ? h("button", { class: "small-btn", onclick: async () => {
+    if (!confirm(t("Alle Hinweise zurücknehmen? Auf dem Beamer verschwinden sie."))) return;
+    await api("PATCH", `/api/riddles/${e.id}/play`, { hints: 0 });
+    route();
+  } }, t("Zurücknehmen")) : null;
+  return h("section", { class: "field secret riddle-field" },
+    h("h3", {}, t("Lösung und Hinweise (nur DM)")),
+    h("label", { class: "fact riddle-solution" }, h("span", { class: "fact-label" }, t("Lösung")), solution),
+    h("label", { class: "fact riddle-solution" }, h("span", { class: "fact-label" }, t("Auf dem Beamer")), answer),
+    h("label", { class: "fact riddle-solution" }, h("span", { class: "fact-label" }, t("Material")), material),
+    h("p", { class: "muted small" }, t("Die Hinweise gibst du in der Battlemap einzeln frei (🔎 Nachschlagen → 🧩 Rätsel), in dieser Reihenfolge. Dort tippst du beim Lösungsfeld auch die Antworten der Spieler ein.")),
+    list,
+    h("div", { class: "row" }, add,
+      given ? h("span", { class: "muted small" }, tn(given, "{n} Hinweis freigegeben", "{n} Hinweise freigegeben")) : null, reset));
 }
 
 // ---------- quest board (board.py) ----------
@@ -1313,20 +1903,45 @@ function characterSection(e) {
   }
   const show = (editing) => {
     // A fresh element every time, so listeners of the previous view don't pile up.
-    sheet = h("div");
-    sheet.innerHTML = editing ? charSheetFormHtml(c) : pcSheetHtml(c, false, { live: true });
-    if (editing) bindCharSheetForm(sheet);
-    else bindPcLive(sheet, c, live);
+    sheet = h("div", { class: editing ? "charsheet-editing" : "" });
+    sheet.innerHTML = editing ? pcSheetHtml(c, true) : pcSheetHtml(c, false, { live: true, image: c.image_path, imageBeamer: true });
+    if (editing) bindPcSheet(sheet);
+    else {
+      bindPcLive(sheet, c, live);
+      // The large picture of the "Beschreibung" part on the beamer, a second click takes it off.
+      sheet.addEventListener("click", (ev) => {
+        const b = ev.target.closest("[data-image-beamer]");
+        if (!b) return;
+        if (imageOnBeamer(b.dataset.imageBeamer)) api("DELETE", "/api/display");
+        else api("POST", "/api/display", { title: c.name, image: c.image_path });
+      });
+      renderDisplayBadge();
+    }
     const buttons = editing
       ? [h("button", { class: "primary", onclick: save }, t("Speichern")), h("button", { onclick: () => show(false) }, t("Abbrechen"))]
       : [
           ...(canLevelUp(c) ? [h("button", { onclick: levelUp }, t("⬆ Stufenaufstieg"))] : []),
           h("button", { onclick: () => show(true) }, t("✎ Blatt bearbeiten")),
         ];
-    sec.replaceChildren(h("div", { class: "charsheet-head" }, h("h3", {}, t("Charakterblatt")), ...buttons), sheet);
+    sec.replaceChildren(h("div", { class: "charsheet-head" }, h("h3", {}, t("Charakterblatt")), ...buttons),
+      ...(editing || !S.campaign?.sync_url || !(c.sync_rev || c.sync_off) ? [] : [syncSwitch()]), sheet);
   };
+  // This one character in or out of the sync with the Charaktererstellung.
+  function syncSwitch() {
+    return h("div", { class: "sync-bar muted small" },
+      c.sync_off ? t("Ohne Abgleich mit der Charaktererstellung.") : t("Wird mit der Charaktererstellung abgeglichen."), " ",
+      h("button", { class: "small-btn", onclick: async (ev) => {
+        if (!c.sync_off && !confirm(t("„{name}“ vom Abgleich lösen? Änderungen des Spielers kommen dann nicht mehr hierher und deine nicht mehr zu ihm.", { name: c.name }))) return;
+        ev.target.disabled = true;
+        await api("POST", `/api/characters/${c.id}/sync-off`, { off: !c.sync_off });
+        await reloadIndex();
+      } }, c.sync_off ? t("Wieder abgleichen") : t("Vom Abgleich lösen")),
+      ...(c.sync_off ? [] : [" ",
+        h("button", { class: "small-btn", onclick: () => openCharHistory(c) }, t("🕓 Verlauf")), " ",
+        h("button", { class: "small-btn", onclick: () => takeCharSnapshot(c) }, t("📌 Stand festhalten"))]));
+  }
   async function save() {
-    const body = readCharSheetForm(sheet);
+    const body = readPcSheet(sheet);
     if (!body.name || body.max_hp === null || body.ac === null) return toast(t("Name, TP und RK sind nötig."), true);
     const put = (extra) => fetch(`/api/characters/${c.id}`, {
       method: "PUT", headers: { "Content-Type": "application/json" },
@@ -1390,6 +2005,11 @@ function refIcon(r) {
 }
 
 async function toggleDisplay(e) {
+  if (e.type === "riddle") {
+    // A riddle shows as a tablet with only what the players may see (riddles.py).
+    await api("POST", `/api/riddles/${e.id}/display`, { on: S.display?.entry_id !== e.id });
+    return;
+  }
   if (S.display?.entry_id === e.id) {
     await api("DELETE", "/api/display");
     return;
@@ -1413,14 +2033,14 @@ function sessionPage(s) {
   const c = calendar();
 
   const facts = [
-    factSelect("Status", [["planned", "geplant"], ["played", "gespielt"]], s.status, (v) => save({ status: v })),
+    factSelect("Status", [["planned", t("geplant")], ["played", t("gespielt")]], s.status, (v) => save({ status: v })),
     (() => {
       const input = h("input", { type: "date", value: s.played_on || "", onchange: () => save({ played_on: input.value || null }) });
       return h("label", { class: "fact" }, h("span", { class: "fact-label" }, t("Spielabend")), input);
     })(),
     h("label", { class: "fact" }, h("span", { class: "fact-label" }, t("Spielwelt von")),
       cal.dateInput(c, s.game_start, (d) => save({ game_start: d }))),
-    h("label", { class: "fact" }, h("span", { class: "fact-label" }, "bis"),
+    h("label", { class: "fact" }, h("span", { class: "fact-label" }, t("bis")),
       cal.dateInput(c, s.game_end, (d) => save({ game_end: d }))),
   ];
   const actions = [
@@ -1482,7 +2102,7 @@ function sessionPage(s) {
   }
 
   return h("div", { class: "page session" },
-    pageHead({ kicker: `Session ${s.number} · ${s.status === "played" ? "gespielt" : "geplant"}`, title: s.title, titleEdit, facts, actions }),
+    pageHead({ kicker: `Session ${s.number} · ${s.status === "played" ? t("gespielt") : t("geplant")}`, title: s.title, titleEdit, facts, actions }),
     tabs, body);
 }
 
@@ -1987,7 +2607,7 @@ function openPastSessionModal() {
     h("div", { class: "title-row" }, number, title),
     h("label", { class: "fact" }, h("span", { class: "fact-label" }, t("Spielabend")), playedOn),
     h("label", { class: "fact" }, h("span", { class: "fact-label" }, t("Spielwelt von")), cal.dateInput(c, null, (d) => { start = d; updateToday(); })),
-    h("label", { class: "fact" }, h("span", { class: "fact-label" }, "bis"), cal.dateInput(c, null, (d) => { end = d; updateToday(); })),
+    h("label", { class: "fact" }, h("span", { class: "fact-label" }, t("bis")), cal.dateInput(c, null, (d) => { end = d; updateToday(); })),
     todayRow,
     h("div", { class: "modal-actions" },
       h("button", { onclick: closeModal }, t("Abbrechen")),
@@ -2121,7 +2741,58 @@ function renderSetup() {
   if (S.campaign) sel.value = S.campaign.id;
   renderTemplates();
   renderStreamDeck();
+  renderSyncSettings();
 }
+
+// ---------- Charakter-Abgleich settings (for the currently chosen campaign) ----------
+
+function renderSyncSettings() {
+  const url = $("#sync-url"), token = $("#sync-token"), key = $("#sync-key");
+  url.value = S.campaign?.sync_url || "";
+  token.value = S.campaign?.sync_campaign_token || "";
+  key.value = "";
+  key.placeholder = S.campaign?.sync_key ? t("(unverändert lassen, um den Schlüssel zu behalten)") : "";
+  $("#sync-settings-status").textContent = S.campaign ? syncStatusText(S.campaign) : "";
+}
+
+function syncStatusText(c) {
+  if (!c.sync_url) return "";
+  if (c.sync_last_error) return t("Nicht erreichbar: {error}", { error: c.sync_last_error });
+  const conflicts = c.sync_last_conflicts?.length
+    ? " · " + tn(c.sync_last_conflicts.length, "{n} Konflikt", "{n} Konflikte")
+    : "";
+  return c.sync_last_at
+    ? t("Zuletzt abgeglichen {date}", { date: fmtDateTime(c.sync_last_at) }) + conflicts
+    : t("Noch nicht abgeglichen.");
+}
+
+function fmtDateTime(iso) {
+  return iso ? new Date(iso).toLocaleString(UI_LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
+}
+
+async function saveSyncSettings() {
+  if (!S.campaign) { toast(t("Zuerst oben eine Kampagne wählen."), true); return false; }
+  const body = { sync_url: $("#sync-url").value.trim(), sync_campaign_token: $("#sync-token").value.trim() };
+  if ($("#sync-key").value) body.sync_key = $("#sync-key").value;
+  S.campaign = { ...S.campaign, ...await api("PATCH", `/api/campaigns/${S.campaign.id}`, body) };
+  renderSyncSettings();
+  return true;
+}
+
+$("#sync-settings-save").addEventListener("click", async () => {
+  if (await saveSyncSettings()) toast(t("Gespeichert."));
+});
+
+$("#sync-settings-check").addEventListener("click", async () => {
+  if (!(await saveSyncSettings())) return;
+  $("#sync-settings-status").textContent = t("Gleiche ab …");
+  const result = await api("POST", `/api/campaigns/${S.campaign.id}/sync`);
+  await reloadIndex();
+  renderSyncSettings();
+  if (result.error) toast(t("Nicht erreichbar: {error}", { error: result.error }), true);
+  else if (result.new_conflicts?.length) toast(tn(result.new_conflicts.length, "{n} neuer Konflikt.", "{n} neue Konflikte."), true);
+  else toast(t("Abgeglichen."));
+});
 
 // ---------- Stream Deck webhooks (main.py /api/remote/display…) ----------
 
@@ -2130,7 +2801,7 @@ function renderStreamDeck() {
   const before = sel.value;
   sel.innerHTML = "";
   // What "📽 Auf Beamer zeigen" offers: handouts, and every entry with a picture.
-  const shown = (S.entries || []).filter((e) => e.image || TYPES[e.type]?.handout);
+  const shown = (S.entries || []).filter((e) => e.image || TYPES[e.type]?.handout || TYPES[e.type]?.riddle);
   if (!shown.length) sel.append(h("option", { value: "" }, t("– keine Handouts oder Bilder –")));
   for (const [type, spec] of Object.entries(TYPES)) {
     const items = shown.filter((e) => e.type === type);
@@ -2458,7 +3129,9 @@ function wireStatic() {
   $("#sd-clear-copy").addEventListener("click", () => copyField($("#sd-clear-url")));
   $("#sd-qr-copy").addEventListener("click", () => copyField($("#sd-qr-url")));
   $("#sd-board-copy").addEventListener("click", () => copyField($("#sd-board-url")));
-  const playerUrl = `${location.protocol}//${location.hostname}:${Number(location.port || 80) + 1}/`;
+  // The beamer is the battlemap's beamer page on the public port (it shows handouts and riddles over the map or
+  // the title screen); the port's root only has the handouts.
+  const playerUrl = `${location.protocol}//${location.hostname}:${Number(location.port || 80) + 1}/beamer/`;
   $("#player-link").href = playerUrl;
   $("#player-url").textContent = playerUrl;
   $("#btn-player-qr").addEventListener("click", showPlayerQr);

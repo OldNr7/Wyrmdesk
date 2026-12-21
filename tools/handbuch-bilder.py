@@ -81,6 +81,11 @@ DEMO = {
              "Feuer, [[Grisk]] hinten bei den Fässern\n- In der Krypta: Ladung der Fuhrwerke, Skelette als Wächter\n\n"
              "## Belohnung\n\n- 50 GM von Hauptmann Stein\n- [[Versiegelter Brief]]", ""),
         ],
+        "quest_note": "Radspuren hinter dem Turm entdeckt, zwei Fuhrwerke stehen noch im Hof.",
+        # name, task, solution, hints, consequences
+        "riddle": ("Die Runentür der Krypta", "ᚠ ᛖ ᚢ ᛖ ᚱ\n\nIch fresse alles und werde doch nie satt.\nGib mir zu trinken, und ich sterbe.",
+                   "Feuer", ["In jeder Schmiede halte ich Hof.", "Ohne Luft verlösche ich."],
+                   "Die Tür schwingt auf. Bei einer falschen Antwort glühen die Runen rot, und die Skelette erwachen."),
         "encounters": ("Wachraum im alten Turm", "Krypta"),
         "scene": "Alter Wachturm – Keller",
         "areas": ("Speisesaal", "Wachraum", "Krypta"),
@@ -103,6 +108,20 @@ DEMO = {
         "cc_campaigns": ("Die Glut von Ascheberg", "Einzelabenteuer: Der Schwarze Pfad"),
         "dates": ("Session 3", "Session 4"),
         "new_char": ("Elara Mondlicht", "Nina", "Hochelf"),
+        # The register "Beschreibung" of the wizard (pub-describe); kinds of relations stay German (stored values).
+        "describe": {
+            "age": "112 Jahre", "height": "1,70 m", "weight": "55 kg", "eyes": "bernsteinfarben", "hair": "silberblond, geflochten",
+            "skin": "hell, Tintenflecken an den Fingern",
+            "appearance": "Schlank und aufrecht, in einem abgewetzten blauen Reisemantel. Am Gürtel hängt ein Zauberbuch mit Messingbeschlägen.",
+            "personality": "Stellt zu jeder Antwort drei neue Fragen.", "ideals": "Wissen gehört allen, nicht nur den Mächtigen.",
+            "bonds": "Das Zauberbuch ihrer Lehrmeisterin, das sie zu Ende schreiben will.", "flaws": "Liest lieber, als zuzuhören.",
+            "backstory": "Liora wuchs in der Bibliothek von Silberhain auf und lernte bei Meisterin Ilsa die Feuermagie. Als Ilsa "
+                         "auf einer Reise über den Pass verschwand, brach Liora auf, um ihre Spur zu finden.",
+            "motivation": "Herausfinden, was mit Meisterin Ilsa geschah, und ihr Zauberbuch vollenden.",
+            "factions": [{"name": "Bibliothek von Silberhain", "rank": "Schülerin", "note": "darf ins Archiv"}],
+            "relationships": [{"name": "Meisterin Ilsa", "kind": "Mentor", "note": "verschollen"},
+                              {"name": "Hedda Kohlbrand", "kind": "Freund", "note": "Wirtin in Ascheberg"}],
+        },
     },
     "en": {
         "campaign": "Embers of Ashford",
@@ -141,6 +160,10 @@ DEMO = {
              "fire, [[Grisk]] at the back by the barrels\n- In the crypt: the wagons' cargo, skeletons on guard\n\n"
              "## Reward\n\n- 50 gp from Captain Stone\n- [[Sealed Letter]]", ""),
         ],
+        "quest_note": "Found wheel tracks behind the tower, two wagons are still in the yard.",
+        "riddle": ("The Rune Door of the Crypt", "ᚠ ᛁ ᚱ ᛖ\n\nI devour everything and am never full.\nGive me a drink, and I die.",
+                   "Fire", ["I hold court in every forge.", "Without air I fade."],
+                   "The door swings open. On a wrong answer the runes glow red and the skeletons awake."),
         "encounters": ("Guard Room in the Old Tower", "Crypt"),
         "scene": "Old Watchtower – Cellar",
         "areas": ("Dining Hall", "Guard Room", "Crypt"),
@@ -163,6 +186,19 @@ DEMO = {
         "cc_campaigns": ("Embers of Ashford", "One-shot: The Black Path"),
         "dates": ("Session 3", "Session 4"),
         "new_char": ("Elara Moonlight", "Nina", "High Elf"),
+        "describe": {
+            "age": "112 years", "height": "5 ft 7 in", "weight": "120 lb", "eyes": "amber", "hair": "silver blonde, braided",
+            "skin": "pale, ink stains on the fingers",
+            "appearance": "Slim and upright, in a worn blue travelling cloak. A spellbook with brass fittings hangs from her belt.",
+            "personality": "Answers every answer with three new questions.", "ideals": "Knowledge belongs to everyone, not just the powerful.",
+            "bonds": "Her teacher's spellbook, which she means to finish.", "flaws": "Would rather read than listen.",
+            "backstory": "Liora grew up in the library of Silverwood and learned fire magic from Master Ilsa. When Ilsa "
+                         "vanished on a journey over the pass, Liora set out to find her trail.",
+            "motivation": "Find out what happened to Master Ilsa and complete her spellbook.",
+            "factions": [{"name": "Library of Silverwood", "rank": "Student", "note": "may enter the archive"}],
+            "relationships": [{"name": "Master Ilsa", "kind": "Mentor", "note": "missing"},
+                              {"name": "Hedda Coalbrand", "kind": "Freund", "note": "innkeeper in Ashford"}],
+        },
     },
 }
 
@@ -360,17 +396,20 @@ class Page:
         await asyncio.sleep(settle)
 
     async def shot(self, path: Path, fmt: str = "webp"):
+        # Fonts used only by what the last step opened (the wizard's headings) load late.
+        await self.js("if (document.fonts) await document.fonts.ready;")
+        await asyncio.sleep(0.3)
         r = await self.send("Page.captureScreenshot", format=fmt, quality=88,
                             clip={"x": 0, "y": 0, "width": W, "height": H, "scale": 1})
         path.write_bytes(base64.b64decode(r["data"]))
 
 
 class Edge:
-    def __init__(self, port: int, profile: Path):
+    def __init__(self, port: int, profile: Path, lang: str):
         self.port = port
         self.proc = subprocess.Popen([str(EDGE), "--headless=new", f"--remote-debugging-port={port}",
                                       f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-                                      "--disable-extensions", "--hide-scrollbars", "--force-color-profile=srgb",
+                                      "--disable-extensions", "--hide-scrollbars", f"--lang={lang}", "--force-color-profile=srgb",
                                       f"--window-size={W},{H}", "about:blank"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(f"http://127.0.0.1:{port}/json/version", 30)
@@ -463,7 +502,24 @@ def make_sheet(key: str, race: dict, bg: dict, cls: dict, items: list[dict], spe
     return sheet, hp, ac, mod["dex"]
 
 
-def seed(lang: str, data: Path, map_png: bytes) -> dict:
+async def render_picture(edge: Edge) -> bytes:
+    """The large picture of the wizard's "Beschreibung" register: the class picture widened to a landscape
+    picture (its background stretched to both sides), as PNG."""
+    svg = (CC_DIR / "app" / "shared_static" / "class-portraits" / "wizard.svg").read_text(encoding="utf-8")
+    svg = svg.replace('viewBox="0 0 512 512"', 'viewBox="-200 0 912 512"').replace(
+        '<rect width="512" height="512"', '<rect x="-200" width="912" height="512"')
+    w, h = 1140, 640
+    page, ws = await edge.page(w, h)
+    await page.goto("about:blank", 0.2)
+    await page.js(f"document.body.style.margin = '0'; const i = new Image({w}, {h});"
+                  f"i.src = 'data:image/svg+xml;base64,{base64.b64encode(svg.encode()).decode()}';"
+                  "document.body.append(i); await i.decode();")
+    r = await page.send("Page.captureScreenshot", format="png", clip={"x": 0, "y": 0, "width": w, "height": h, "scale": 1})
+    await ws.close()
+    return base64.b64decode(r["data"])
+
+
+def seed(lang: str, data: Path, map_png: bytes, picture: bytes) -> dict:
     d = DEMO[lang]
     kb_port, kb_pub, cc_port, _ = PORTS[lang]
     kb = Api(f"http://127.0.0.1:{kb_port}")
@@ -471,8 +527,10 @@ def seed(lang: str, data: Path, map_png: bytes) -> dict:
     ids: dict = {}
 
     print("  Bibliothek (Wyrmdesk-Inhalte) …", flush=True)
-    for kind in ("classes", "subclasses", "races", "backgrounds", "feats", "spells", "items", "monsters"):
-        kb("POST", f"/api/{kind}/custom/import-open5e-all?source=wyrmdesk")
+    preview = kb("POST", "/api/library/import/preview", {"source": "wyrmdesk", "kinds": [
+        "classes", "subclasses", "races", "backgrounds", "feats", "spells", "items", "monsters"]})
+    kb("POST", "/api/library/import/run", {
+        "token": preview["token"], "picks": [{"i": r["i"]} for r in preview["rows"] if not r["twin"] and not r["blocked"]]})
     cc("POST", "/api/admin/content/wyrmdesk")
 
     print("  Kampagne …", flush=True)
@@ -497,6 +555,11 @@ def seed(lang: str, data: Path, map_png: bytes) -> dict:
     ids["item"] = entry("item", iname, ibody, ibody, "", ids[owner], {"kind": ikind})
     qname, giver, qbody, qsecret = d["quest"]
     ids["quest"] = entry("quest", qname, qbody.split(".")[0] + ".", qbody, "offen", ids[giver], secrets=qsecret, known=True)
+    kb("POST", f"/map/api/lookup-quests/{ids['quest']}/notes", {"text": d["quest_note"]})
+    rname, rtask, solution, hints, after = d["riddle"]
+    ids["riddle"] = entry("riddle", rname, "", rtask, "offen", ids["tower"],
+                          {"solution": solution, "hints": hints, "answer": "feld", "material": "stein"}, secrets=after)
+    kb("PATCH", f"/api/riddles/{ids['riddle']}/play", {"hints": 1})
     hname, htext = d["handout"]
     ids["handout"] = entry("handout", hname, "", htext)
 
@@ -514,8 +577,12 @@ def seed(lang: str, data: Path, map_png: bytes) -> dict:
                    is_2024=0 if bg_key == "acolyte" else 1)
         cls = by_en([o for o in opts if o["kind"] == "classes"], CHARS[key]["class"], is_2024=0)
         sheet, hp, ac, init = make_sheet(key, race, bg, cls, items, spells, lang, d["languages"][race_key])
+        if key == "wizard":
+            sheet.update(d["describe"])
         ch = cc("POST", f"/api/k/{token}/characters", {"player_name": player, "name": name, "max_hp": hp, "ac": ac,
                                                          "initiative_bonus": init, "stat_block": sheet})
+        if key == "wizard":  # the large picture travels with the export into the Kampagnenbuch
+            cc("POST", f"/api/k/{token}/characters/{ch['id']}/image?filename=liora.png", raw=picture)
         cc("PUT", f"/api/k/{token}/characters/{ch['id']}/status", {"status": "fertig"})
     for i, title in enumerate(d["dates"]):
         cc("POST", f"/api/admin/campaigns/{ccamp['id']}/dates", {"date": f"2026-12-{5 + 7 * i:02d}", "note": title})
@@ -527,6 +594,19 @@ def seed(lang: str, data: Path, map_png: bytes) -> dict:
     ids["pc_entries"] = {e["name"]: e["id"] for e in index["entries"] if e["type"] == "pc"}
     for name, player, key, race_key, _ in d["chars"]:
         kb("PATCH", f"/api/entries/{ids['pc_entries'][name]}", {"fields": {"player": player, "class": d["pc_line"][name]}})
+
+    print("  Charakter-Abgleich …", flush=True)
+    cc_camp = next(c for c in cc("GET", "/api/admin/campaigns") if c["token"] == ids["cc_token"])
+    key = cc("POST", f"/api/admin/campaigns/{cc_camp['id']}/sync-key")["sync_key"]
+    kb("PATCH", f"/api/campaigns/{cid}", {"sync_url": f"http://127.0.0.1:{cc_port}",
+                                          "sync_campaign_token": ids["cc_token"], "sync_key": key})
+    kb("POST", f"/api/campaigns/{cid}/sync")
+    wizard = ids["chars"][d["chars"][2][0]]
+    kb("POST", f"/api/characters/{wizard}/sync-snapshot",
+       {"label": {"de": "Vor dem Abstieg in den Keller", "en": "Before going down to the cellar"}[lang]})
+    hp = kb("GET", f"/api/characters/{wizard}")["current_hp"]
+    kb("PUT", f"/api/characters/{wizard}/hp", {"current_hp": hp - 2})
+    kb("POST", f"/api/campaigns/{cid}/sync")
 
     print("  Encounter …", flush=True)
     tr = Api(f"http://127.0.0.1:{kb_port}/tracker")
@@ -616,12 +696,17 @@ def seed(lang: str, data: Path, map_png: bytes) -> dict:
 WAIT = "await new Promise(r => setTimeout(r, 800));"
 
 
+def until(cond: str, seconds: int = 15) -> str:
+    """Waits until the JS expression cond is true (a page still loading), at most seconds."""
+    return f"for (let i = 0; i < {seconds * 5} && !({cond}); i++) await new Promise(r => setTimeout(r, 200));"
+
+
 def click(sel: str) -> str:
-    return f"{{ document.querySelector({json.dumps(sel)}).click(); {WAIT} }}"
+    return f"{{ {until(f'document.querySelector({json.dumps(sel)})')} document.querySelector({json.dumps(sel)}).click(); {WAIT} }}"
 
 
 def typed(sel: str, text: str) -> str:
-    return (f"{{ const el = document.querySelector({json.dumps(sel)}); el.value = {json.dumps(text)};"
+    return (f"{{ {until(f'document.querySelector({json.dumps(sel)})')} const el = document.querySelector({json.dumps(sel)}); el.value = {json.dumps(text)};"
             f"el.dispatchEvent(new Event('input', {{bubbles: true}})); {WAIT} }}")
 
 
@@ -652,17 +737,29 @@ def shots(lang: str, ids: dict) -> list[tuple]:
         ("kb", f"/#entry/{ids['tavern']}", [("kb-places", kb_rail("place"))]),
         ("kb", f"/#entry/{ids['quest']}", [("kb-quest", kb_rail("quest"))]),
         ("kb", f"/#entry/{ids['handout']}", [("kb-handout", kb_rail("handout"))]),
-        ("kb", f"/#entry/{ids['pc_entries'][pc]}", [("kb-pc", kb_rail("pc"))]),
-        ("kb", "/#library/bestiary", [("kb-bestiary", typed("#bestiary-search", "Goblin"))]),
+        ("kb", f"/#entry/{ids['pc_entries'][pc]}", [("kb-pc", kb_rail("pc") + until("document.querySelector('.pc-sheet')") + WAIT),
+                                                          ("kb-history", pick(".sync-bar button", "🕓") + until("document.querySelector('.history-summary')") + WAIT)]),
+        ("kb", "/#library/bestiary", [("kb-bestiary", typed("#bestiary-search", "Goblin")),
+                                      ("kb-import", click("#lib-bestiary .lib-import-btn") + "document.querySelector('.imp-ask form').requestSubmit();"
+                                       + until("document.querySelector('.imp-run')") + typed(".imp-search", "Goblin"))]),
         ("kb", "/#", [("kb-setup", click("#btn-setup"))]),
-        ("pub", "/spieler/", [("pub-player", f"const s = document.getElementById('char-select'); s.value = '{ids['chars'][pc]}';"
-                                             f"s.dispatchEvent(new Event('change', {{bubbles: true}})); {WAIT} {WAIT}")]),
+        ("pub", "/spieler/", [("pub-player", until(f"document.querySelector('#char-select option[value=\"{ids['chars'][pc]}\"]')")
+                                             + f"const s = document.getElementById('char-select'); s.value = '{ids['chars'][pc]}';"
+                                             f"s.dispatchEvent(new Event('change', {{bubbles: true}})); {until('document.querySelector(\'.pc-sheet\')')} {WAIT} {WAIT}"
+                                             + click('[data-sheet-tab="stats"]')),  # the page remembers the last register
+                              ("pub-describe", click('[data-sheet-tab="describe"]') + "window.scrollTo(0, 0);")]),
         ("kb", "/tracker/", [("tracker", "")]),
         ("pub", "/anzeige/tracker/", [("tracker-display", WAIT)]),
         ("kb", "/map/", [("map-tools", map_panel("tools")), ("map-sight", map_panel("sight") + "{ const w = document.getElementById('show-walls'); if (!w.checked) w.click(); }" + WAIT),
                          ("map-tokens", "{ const w = document.getElementById('show-walls'); if (w.checked) w.click(); }" + map_panel("tokens") + pick("#token-list li", d["chars"][1][0])),
                          ("map-tracker", map_panel("tracker") + pick("#tracker-list li .c-head", d["chars"][0][0]))]),
+        ("kb", "/map/", [("map-lookup", click("#btn-lookup") + click('#lookup [data-tab="rules"]') + typed("#lookup-search", "Fireball")
+                          + "[...document.querySelectorAll('#lookup-results li')].find(li => /^\\W*Fireball\\s/.test(li.textContent)).click();"
+                          + WAIT * 2),
+                         ("map-riddle", click('#lookup [data-tab="riddles"]') + typed("#lookup-search", "")
+                          + pick("#lookup-results li", d["riddle"][0]) + WAIT)]),
         ("pub", "/beamer/", [("beamer", WAIT + WAIT)]),
+        ("pub", "/beamer/", [("beamer-riddle", WAIT * 6)]),  # until the hint has appeared
         ("cc-admin", "/admin/", [("cc-admin", WAIT)]),
         ("cc", f"/k/{ids['cc_token']}/", [
             ("cc-list", ""),
@@ -673,8 +770,9 @@ def shots(lang: str, ids: dict) -> list[tuple]:
             ("cc-wizard-class", click("[data-next]") + click('[data-wiz-class="ranger"]')),
         ]),
         ("cc", f"/k/{ids['cc_token']}/", [
-            ("cc-sheet", f"[...document.querySelectorAll('[data-open]')].find(li => li.textContent.includes({json.dumps(pc)})).click();"
-                         "await new Promise(r => setTimeout(r, 1500));"),
+            ("cc-sheet", until(f"[...document.querySelectorAll('[data-open]')].some(li => li.textContent.includes({json.dumps(pc)}))")
+                         + f"[...document.querySelectorAll('[data-open]')].find(li => li.textContent.includes({json.dumps(pc)})).click();"
+                         "await new Promise(r => setTimeout(r, 1500));" + WAIT + WAIT),  # the medal's icon file
         ]),
     ]
 
@@ -697,6 +795,9 @@ async def take(lang: str, data: Path, ids: dict, edge: Edge, only: set[str] | No
             continue
         if part == "cc":
             drop_drafts(lang, data)
+        riddle = any(name == "beamer-riddle" for name, _ in pictures)
+        if riddle:
+            Api(base["kb"])("POST", f"/api/riddles/{ids['riddle']}/display", {"on": True})
         page, ws = await edge.page()
         try:
             await page.goto(base[part] + path)
@@ -716,6 +817,8 @@ async def take(lang: str, data: Path, ids: dict, edge: Edge, only: set[str] | No
             print(f"  FEHLER {path}: {e}", flush=True)
         finally:
             await ws.close()
+            if riddle:
+                Api(base["kb"])("POST", f"/api/riddles/{ids['riddle']}/display", {"on": False})
     drop_drafts(lang, data)
 
 
@@ -723,7 +826,7 @@ async def take(lang: str, data: Path, ids: dict, edge: Edge, only: set[str] | No
 
 async def attach(lang: str, data: Path, only: set[str] | None) -> None:
     ids = json.loads((data / "ids.json").read_text(encoding="utf-8"))
-    edge = Edge(PORTS[lang][3] + 1, Path(tempfile.mkdtemp(prefix="wyrmdesk-edge-")))
+    edge = Edge(PORTS[lang][3] + 1, Path(tempfile.mkdtemp(prefix="wyrmdesk-edge-")), lang)
     try:
         await take(lang, data, ids, edge, only)
     finally:
@@ -733,10 +836,10 @@ async def attach(lang: str, data: Path, only: set[str] | None) -> None:
 async def run(lang: str, only: set[str] | None, keep: bool) -> None:
     data = Path(tempfile.mkdtemp(prefix=f"wyrmdesk-bilder-{lang}-"))
     procs = start_instances(lang, data)
-    edge = Edge(PORTS[lang][3], data / "edge")
+    edge = Edge(PORTS[lang][3], data / "edge", lang)
     try:
         print(f"{lang}: Demo-Kampagne anlegen ({data})", flush=True)
-        ids = seed(lang, data, await render_map(edge))
+        ids = seed(lang, data, await render_map(edge), await render_picture(edge))
         (data / "ids.json").write_text(json.dumps(ids, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"{lang}: Bilder", flush=True)
         await take(lang, data, ids, edge, only)

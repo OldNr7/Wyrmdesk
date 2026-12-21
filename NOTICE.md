@@ -26,8 +26,9 @@ from D&D Beyond is included here. See the section on imports in the [README](REA
 
 ## Icons
 
-The class portraits (`shared_static/class-portraits/*.svg`) and the icons of the creation wizard
-(`charcreator/backend/app/shared_static/creation-icons.svg`) are from [game-icons.net](https://game-icons.net)
+The class portraits (`shared_static/class-portraits/*.svg`), the icons of the creation wizard
+(`charcreator/backend/app/shared_static/creation-icons.svg`) and of the level-up
+(`shared_static/levelup-icons.svg`: subclasses, fighting styles, steps) are from [game-icons.net](https://game-icons.net)
 by Lorc, Delapouite and other contributors, licensed under
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
@@ -40,6 +41,11 @@ subsets from [Fontsource](https://fontsource.org)):
 [Alegreya](https://github.com/huertatipografica/Alegreya) and
 [Alegreya Sans](https://github.com/huertatipografica/Alegreya-Sans) © The Alegreya Project Authors,
 all licensed under the [SIL Open Font License 1.1](https://openfontlicense.org).
+
+Symbols for riddles (runes, alchemy, zodiac and planets, moon phases) come from
+[Noto Sans Runic](https://github.com/notofonts/runic), [Noto Sans Symbols and Noto Sans Symbols 2](https://github.com/notofonts/symbols),
+© The Noto Project Authors, SIL Open Font License 1.1, cut down to those symbols
+(`dmtool/backend/app/shared_static/fonts/noto-sans-*.woff2`, license text in `OFL-Noto.txt` next to them).
 
 ## Libraries
 

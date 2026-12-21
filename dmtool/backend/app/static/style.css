@@ -15,9 +15,9 @@
   --good: #3f6b22;
   --warn: #b8661a;
   --danger-text: #a3302a;
-  --font-head: "Cinzel", "Trajan Pro", Georgia, serif;
-  --font-serif: "Alegreya", Georgia, serif;
-  --font-sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --font-head: "Cinzel", "Wyrmdesk Symbols", "Trajan Pro", Georgia, serif;
+  --font-serif: "Alegreya", "Wyrmdesk Symbols", Georgia, serif;
+  --font-sans: "Alegreya Sans", "Wyrmdesk Symbols", "Segoe UI", system-ui, sans-serif;
   --link: #7a2a1c;
   --secret: #f6e3df;
   --on-accent: #fff8ec;
@@ -188,6 +188,18 @@ body.no-campaign #rail button { opacity: 0.35; pointer-events: none; }
 .chip { padding: 2px 8px; font-size: 12px; border-radius: 10px; }
 .chip.on { background: var(--accent-2); border-color: var(--accent-2); color: var(--on-accent); }
 
+.sync-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.conflict-char { padding: 10px 0; border-top: 1px solid var(--border); }
+.conflict-char:first-of-type { border-top: none; }
+.conflict-char h3 { margin: 0 0 6px; font-size: 14px; }
+.conflict-field { margin: 6px 0 10px; padding-left: 8px; border-left: 2px solid var(--border); }
+.conflict-field-name { font-weight: 600; margin-bottom: 2px; }
+.history-summary { margin: 4px 0 8px; padding-left: 18px; }
+.conflict-modal > .row { margin-bottom: 10px; }
+.history-snapshot { border-left: 3px solid var(--gold); padding-left: 10px; }
+.conflict-picture { max-width: 140px; max-height: 140px; border-radius: 6px; }
+.sync-content-hint { flex-basis: 100%; }
+
 .list { list-style: none; margin: 0; padding: 0; }
 .list li {
   display: flex;
@@ -267,6 +279,19 @@ body.no-campaign #rail button { opacity: 0.35; pointer-events: none; }
 .quest-board .quest-notice { margin-top: 8px; }
 .quest-board .quest-notice textarea { width: 100%; resize: vertical; font: inherit; }
 .quest-board.off .quest-notice, .quest-board.off .facts > :not(.check) { opacity: 0.55; }
+.quest-notes { list-style: none; margin: 6px 0; padding: 0; }
+.quest-notes li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-bottom: 1px dashed var(--border, #ccc); }
+.quest-note-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quest-note-text { flex: 1; white-space: pre-wrap; }
+.quest-notes li textarea { flex: 1; resize: vertical; font: inherit; }
+.quest-note-add { display: flex; gap: 6px; align-items: flex-end; }
+.riddle-solution input { min-width: 18em; }
+.riddle-hints { margin: 6px 0; padding-left: 1.6em; }
+.riddle-hints li { margin: 4px 0; }
+.riddle-hints li > * { vertical-align: top; }
+.riddle-hints textarea { width: calc(100% - 5em); resize: vertical; font: inherit; }
+.riddle-hints li.given::marker { content: "✔ "; color: var(--accent, #b8892e); }
+.quest-note-add textarea { flex: 1; resize: vertical; font: inherit; }
 .fact-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .modal .fact, #modal .fact { margin-top: 8px; }
 
@@ -587,3 +612,12 @@ iframe.doc-pdf { width: 100%; height: 78vh; border: 1px solid var(--border); bor
 #player-qr svg { display: block; width: 100%; height: auto; }
 #player-qr-url { text-align: center; font-family: ui-monospace, monospace; font-size: 15px; word-break: break-all; user-select: all; }
 #player-qr-choices { justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* Symbols for riddles (app.js symbolPalette). */
+.symbol-palette { margin-top: 6px; }
+.symbol-palette summary { cursor: pointer; font-size: 0.9em; color: var(--ink-soft, #6b5a48); }
+.symbol-group { margin-top: 6px; }
+.symbol-grid { display: flex; flex-wrap: wrap; gap: 3px; max-height: 9.5em; overflow-y: auto; }
+.symbol-btn { min-width: 2em; height: 2em; padding: 0 4px; font-family: var(--font-serif); font-size: 1.15em; line-height: 1;
+  background: transparent; border: 1px solid rgb(120 90 60 / 0.3); border-radius: 4px; cursor: pointer; }
+.symbol-btn:hover { background: rgb(120 90 60 / 0.12); }

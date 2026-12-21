@@ -6,6 +6,26 @@ gebaut. Ergebnis: `dist\packages\Wyrmdesk-Setup-<Version>.exe`, ein Installer oh
 
 ## Stand (bitte nachführen)
 
+**21.12.2026, Version 0.8.0** (Python 3.12.10, PyInstaller 6.22.3, Inno Setup 6). venv aufgefrischt und `build\wyrmdesk\`
+gelöscht, weil sich Requirements geändert haben; neu in `datas`: `app/import_examples`:
+
+1. ✅ `build-windows.bat` baut `dist\packages\Wyrmdesk-Setup-0.8.0.exe` (28 MB), ProductVersion „0.8.0“.
+2. ✅ Gebaute App mit einer Datenbank aus 0.7.0 (Kampagne, Charakter, Monster, Einträge, Encounter): alles noch da, alle
+   Seiten antworten, Rätsel anlegen, alle Dokument-Beispiele (DE/EN, .docx/.txt) herunterladen und einlesen, Sicherung
+   und Wiederherstellen.
+3. ✅ Downloads in der App aus dem Quellcode (`launcher.py`): Vorlagen und Sicherung, je ein Speichern-Dialog. (Unter Linux
+   kam er doppelt und die App stürzte ab, behoben in `launcher.py`, `_linux_downloads`.)
+4. ⏳ Installer von Hand testen (Installation über 0.7.0, Daten bleiben; Importfenster: Vorlage und Bibliotheksdatei über
+   den Speichern-Dialog; grosses Bild hochladen), dann Tag `v0.8.0`.
+
+**15.12.2026, Gitea-Runner** (Python 3.12.10, PyInstaller 6.22.3, Inno Setup 6, beides für alle
+Benutzer installiert; der Runner läuft als lokales Konto `runner` ohne Adminrechte). Ohne Änderungen an `wyrmdesk.spec` und den Requirements:
+
+1. ✅ Von Hand nach dieser Anleitung gebaut: `dist\packages\Wyrmdesk-Setup-0.7.0.exe` (27 MB), ProductVersion „0.7.0“.
+2. Neu: `.gitea/workflows/windows-installer.yml` baut denselben Installer auf dem Runner `windows-host`
+   (ein eigener Windows-Rechner) bei jedem Tag `v*` und von Hand, frisches venv pro Lauf; Ergebnis als Artefakt
+   `wyrmdesk-windows-<Version>` am Lauf. Lokales Bauen ist damit nur noch für Tests nötig.
+
 **08.12.2026, Version 0.7.0** (gleiche Werkzeuge wie 0.1.0). Ohne Änderungen an `wyrmdesk.spec` und den
 Requirements:
 

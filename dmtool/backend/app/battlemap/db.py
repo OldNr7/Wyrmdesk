@@ -38,14 +38,23 @@ DEFAULT_SETTINGS = {
     # The combat tracker's player display, embedded as a strip along the left beamer edge.
     "tracker_strip": True,
     "tracker_strip_px": 200,
+    # Corner of the beamer screen the compass sits in (scenes with compass on): tl, tr, bl, br.
+    "compass_corner": "tr",
     # Handouts shown in the Kampagnenbuch appear over the blurred map.
     "handout_overlay": True,
     # The Wyrmdesk title screen on the beamer: on at every start, off once a scene or a beamer image
     # is put up (set_setting), and on and off by hand (button, Stream Deck).
     "title_screen": True,
+    # A rules-lookup card (Schnellzugriff) the DM pushed to the beamer: {kind, id} or None.
+    "lookup": None,
+    # Font size of that card on the beamer, relative to the size set by the beamer calibration
+    # (A−/A+ in the lookup panel).
+    "lookup_scale": 1.0,
 }
 
 # Putting one of these up ends the title screen.
+# Overlays (handouts, the quest board, a rules-lookup card) only lie on top of what is shown and blur it;
+# they never end it, the title screen included.
 STARTS_SHOW = {"active_scene_id", "active_beamer_image_id"}
 
 
@@ -75,6 +84,8 @@ MIGRATIONS = {
         # as it is (measuring and the fields are off), set on import.
         ("grid_import", "TEXT"),
         ("grid_locked", "INTEGER NOT NULL DEFAULT 0"),
+        ("compass", "INTEGER NOT NULL DEFAULT 0"),
+        ("north", "INTEGER NOT NULL DEFAULT 0"),
     ],
     "tokens": [
         ("vision", "INTEGER NOT NULL DEFAULT 0"),

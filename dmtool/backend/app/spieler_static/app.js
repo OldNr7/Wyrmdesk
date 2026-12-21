@@ -150,6 +150,7 @@ function render() {
   const root = document.createElement("div");
   root.innerHTML = pcSheetHtml(current, editing, {
     live: true, tabs: sheetTab, portrait: current.avatar_path, portraitEdit: editing, portraitFallback: characterPortraitFallback(current),
+    image: current.image_path, imageEdit: true,
   });
   sheetEl.replaceChildren(root);
   bindSheetTabs(root, (key) => {
@@ -194,12 +195,14 @@ function bindSheet(container) {
   // A new class brings its own spell list for the picker.
   container.addEventListener("change", async (e) => {
     if (e.target.matches("[data-portrait-input]")) return e.target.files[0] && changePortrait(e.target.files[0]);
+    if (e.target.matches("[data-image-input]")) return e.target.files[0] && changePortrait(e.target.files[0], "image");
     if (!e.target.matches('[data-field="class_key"]')) return;
     await loadSpells(e.target.value).catch(() => {});
     refreshPcDerived(container);
   });
   container.addEventListener("click", (e) => {
     if (e.target.closest("[data-portrait-remove]")) changePortrait(null);
+    if (e.target.closest("[data-image-remove]")) changePortrait(null, "image");
   });
   for (const input of container.querySelectorAll("[data-ability]")) {
     input.addEventListener("input", () => {
@@ -211,11 +214,13 @@ function bindSheet(container) {
 
 // Portrait upload (file) or removal (null), as in the Charaktererstellung. While editing only the
 // picture is swapped, so nothing typed into the sheet gets lost.
-async function changePortrait(file) {
-  const path = `/api/player/characters/${current.id}/avatar`;
+// kind "image": the large picture of the "Beschreibung" register instead.
+async function changePortrait(file, kind = "avatar") {
+  const path = `/api/player/characters/${current.id}/${kind}`;
   try {
     let fresh;
     if (file) {
+      file = await shrinkImage(file, kind === "avatar" ? 800 : 1600);
       const resp = await fetch(`${path}?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
       if (!resp.ok) throw Object.assign(new Error(), { status: resp.status });
       fresh = await resp.json();
@@ -223,14 +228,13 @@ async function changePortrait(file) {
       fresh = await api(path, "DELETE");
     }
     current.avatar_path = fresh.avatar_path;
-    const wrap = sheetEl.querySelector(".pc-portrait-wrap");
-    if (wrap) wrap.outerHTML = pcPortraitSlotHtml(current.avatar_path, editing, characterPortraitFallback(current));
-    else render();
+    current.image_path = fresh.image_path;
+    const wrap = sheetEl.querySelector(kind === "image" ? ".pc-image-wrap" : ".pc-portrait-wrap");
+    if (!wrap) render();
+    else if (kind === "image") wrap.outerHTML = pcImageSlotHtml(current.image_path, true, false);
+    else wrap.outerHTML = pcPortraitSlotHtml(current.avatar_path, editing, characterPortraitFallback(current));
   } catch (e) {
-    showStatus(
-      e && e.status === 400 ? t("Dieses Bildformat geht nicht (PNG, JPG, WebP oder GIF).") : file ? t("Bild nicht hochgeladen. Verbindung prüfen.") : t("Bild nicht entfernt. Verbindung prüfen."),
-      "error"
-    );
+    showStatus(pictureError(e, file), "error");
   }
 }
 

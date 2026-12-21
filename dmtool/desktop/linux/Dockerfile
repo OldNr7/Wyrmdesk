@@ -3,7 +3,7 @@
 # from about 2022 on (glibc 2.36); the official Python image adds Python 3.12 on top (numpy needs it).
 # GTK, GLib and WebKitGTK are NOT bundled: the app uses the ones of the system it runs on
 # (see wyrmdesk.spec), here they are only needed to build PyGObject and to let PyInstaller analyse.
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gcc pkg-config libgirepository1.0-dev libcairo2-dev gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \

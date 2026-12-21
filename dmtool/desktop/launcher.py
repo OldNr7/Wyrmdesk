@@ -196,6 +196,47 @@ def _app_window(title: str, url: str, width: int, height: int):
     return window
 
 
+def _linux_downloads() -> None:
+    """Linux: exactly one "save as" dialog per download.
+
+    pywebview connects its download handler once per window, but all windows share one WebKit context: every
+    download asked twice (Spielleiter and Beamer window), and setting the destination a second time, with the
+    download already running, crashes newer WebKitGTK versions. It also needs a downloads folder set up in the
+    user's XDG folders. So: only the window the download comes from asks, once, and it falls back to the home folder."""
+    if not sys.platform.startswith("linux"):
+        return
+    # pywebview first: it picks GTK 3. Gtk imported before that would be GTK 4 where both are installed, and the
+    # app wouldn't start.
+    from webview.platforms.gtk import BrowserView
+    from gi.repository import GLib, Gtk
+
+    def started(self, context, download):
+        view = download.get_web_view()
+        first = next(iter(BrowserView.instances.values()), self)
+        if self.webview == view or (view is None and self is first):
+            download.connect("decide-destination", self.on_download_decide_destination)
+
+    def decide(self, download, suggested_filename):
+        folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+        dialog = Gtk.FileChooserDialog(title=_t("Speichern unter"), transient_for=self.window, modal=True,
+                                       action=Gtk.FileChooserAction.SAVE)
+        dialog.add_buttons(_t("Abbrechen"), Gtk.ResponseType.CANCEL, _t("Speichern"), Gtk.ResponseType.OK)
+        dialog.set_do_overwrite_confirmation(True)
+        dialog.set_current_folder(folder if folder and os.path.isdir(folder) else str(Path.home()))
+        dialog.set_current_name(suggested_filename or "download")
+        path = dialog.get_filename() if dialog.run() == Gtk.ResponseType.OK else None
+        dialog.destroy()
+        if path:
+            download.set_allow_overwrite(True)  # the dialog has asked
+            download.set_destination(GLib.filename_to_uri(path))
+        else:
+            download.cancel()
+        return True  # decided, no other handler
+
+    BrowserView.on_download_started = started
+    BrowserView.on_download_decide_destination = decide
+
+
 def _show_error(message: str, details: str = "") -> None:
     title = _t("Wyrmdesk konnte nicht starten.")
     body = f"<h2>{html.escape(title)}</h2><p>{html.escape(message)}</p>"
@@ -231,6 +272,7 @@ def main() -> None:
     gm.events.closing += lambda: os._exit(0)
     # pywebview cancels every download by default; the app has some (Sicherung, Bibliothek-Export): they get a "Speichern unter" dialog now.
     webview.settings["ALLOW_DOWNLOADS"] = True
+    _linux_downloads()
     # WYRMDESK_DEBUG=1: right-click -> "Untersuchen"/"Inspect" opens the web inspector in each window.
     # private_mode=False: start()'s default (private browsing) makes WebKitGTK drop localStorage
     # entirely (not just its persistence) - the app relies on it (e.g. the selected campaign).

@@ -61,13 +61,13 @@ def import_note(entry: dict) -> str:
     return note
 
 
-async def _search_v2(base_url: str, query: str, limit: int, normalize, pool_size: int = 50) -> list[dict]:
+async def _search_v2(base_url: str, query: str, limit: int, normalize, pool_size: int = 50, srd_only: bool = False) -> list[dict]:
     """v2's 'search' query param is ignored server-side (it returns the whole
     unfiltered, alphabetical collection), so name__icontains is used instead.
     That's already a much tighter match than v1's full-text search, hence the
     smaller pool before re-ranking."""
     async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        resp = await client.get(base_url, params={"name__icontains": query, "limit": pool_size})
+        resp = await client.get(base_url, params={"name__icontains": query, **_bulk_params(True, srd_only, pool_size)})
         resp.raise_for_status()
         data = resp.json()
     results = [normalize(entry) for entry in data.get("results", [])]
@@ -198,14 +198,6 @@ def _full_creature(entry: dict) -> dict:
     return normalized
 
 
-async def search_monsters(query: str, limit: int = 20) -> list[dict]:
-    return await _search_v2(CREATURES_BASE, query, limit, _normalize_creature)
-
-
-async def get_monster(slug: str) -> dict | None:
-    return await _get_one_v2(CREATURES_BASE, slug, _normalize_creature)
-
-
 async def get_monster_full(slug: str) -> dict | None:
     return await _get_one_v2(CREATURES_BASE, slug, _full_creature)
 
@@ -213,23 +205,14 @@ async def get_monster_full(slug: str) -> dict | None:
 # ---------- generic v1 search helper, reused by items below ----------
 
 
-async def _search(base_url: str, query: str, limit: int, normalize) -> list[dict]:
+async def _search(base_url: str, query: str, limit: int, normalize, srd_only: bool = False) -> list[dict]:
     async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
-        resp = await client.get(base_url, params={"search": query, "limit": SEARCH_POOL_SIZE})
+        resp = await client.get(base_url, params={"search": query, **_bulk_params(False, srd_only, SEARCH_POOL_SIZE)})
         resp.raise_for_status()
         data = resp.json()
     results = [normalize(entry) for entry in data.get("results", [])]
     results.sort(key=lambda r: (_name_relevance(r["name"] or "", query), r["name"] or ""))
     return results[:limit]
-
-
-async def _get_one(base_url: str, slug: str, normalize) -> dict | None:
-    async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
-        resp = await client.get(f"{base_url}{slug}/")
-        if resp.status_code == 404:
-            return None
-        resp.raise_for_status()
-    return normalize(resp.json())
 
 
 # ---------- magic items (still v1 — see note at the top of this file) ----------
@@ -248,14 +231,6 @@ def _normalize_item(entry: dict) -> dict:
         "source_name": entry.get("document__title"),
         "is_2024": False,  # v1 predates the 2024 ruleset; nothing here is 2024 content.
     }
-
-
-async def search_items(query: str, limit: int = 20) -> list[dict]:
-    return await _search(ITEMS_BASE, query, limit, _normalize_item)
-
-
-async def get_item_full(slug: str) -> dict | None:
-    return await _get_one(ITEMS_BASE, slug, _normalize_item)
 
 
 # ---------- mundane armor and weapons (SRD, v1) ----------
@@ -395,14 +370,6 @@ def _normalize_spell(entry: dict) -> dict:
     }
 
 
-async def search_spells(query: str, limit: int = 20) -> list[dict]:
-    return await _search_v2(SPELLS_BASE, query, limit, _normalize_spell)
-
-
-async def get_spell_full(slug: str) -> dict | None:
-    return await _get_one_v2(SPELLS_BASE, slug, _normalize_spell)
-
-
 # ---------- bulk import ----------
 
 # "SRD only" spans both official WotC documents so a DM who only wants core
@@ -450,14 +417,6 @@ async def creature_sizes() -> dict[str, str]:
     return {name: size for name, (_, size) in best.items()}
 
 
-async def count_all(kind: str, srd_only: bool) -> int:
-    base, _, is_v2 = BULK_SOURCES[kind]
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        resp = await client.get(base, params=_bulk_params(is_v2, srd_only, 1))
-        resp.raise_for_status()
-    return resp.json().get("count", 0)
-
-
 async def fetch_all(kind: str, srd_only: bool) -> list[dict]:
     """Every entry of a category, page by page, normalized like a single import.
     Each entry keeps its slug/source so the importer can note where it came from.
@@ -476,3 +435,11 @@ async def fetch_all(kind: str, srd_only: bool) -> list[dict]:
             out.extend(normalize(e) for e in data.get("results", []))
             url, params = data.get("next"), None  # "next" already carries the query
     return out
+
+
+async def search_full(kind: str, query: str, srd_only: bool = False, limit: int = 50) -> list[dict]:
+    """The entries whose name fits best, whole as fetch_all gives them."""
+    base, normalize, is_v2 = BULK_SOURCES[kind]
+    if is_v2:
+        return await _search_v2(base, query, limit, normalize, srd_only=srd_only)
+    return await _search(base, query, limit, normalize, srd_only)

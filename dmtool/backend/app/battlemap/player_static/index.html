@@ -7,6 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="/shared/brand/favicon.svg" />
   <link rel="apple-touch-icon" href="/shared/brand/apple-touch-icon.png" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="kb/shared/charsheet.css" />
 </head>
 <body>
   <div id="stage">
@@ -23,10 +24,18 @@
     </div>
     <iframe id="tracker-strip" title="Combat Tracker" hidden></iframe>
     <iframe id="handout" title="Handout" hidden></iframe>
+    <!-- Vom DM über den Schnellzugriff auf den Beamer geschickte Regelwerk-Karte. -->
+    <div id="lookup-overlay" hidden>
+      <div id="lookup-overlay-body"></div>
+    </div>
   </div>
   <div id="handles"></div>
   <div id="hint">Klicken für Vollbild</div>
   <script src="ui-lang.js"></script>
+  <script src="kb/shared/charsheet-rules.js"></script>
+  <script src="kb/shared/charsheet.js"></script>
+  <script src="kb/shared/monstersheet.js"></script>
+  <script src="shared/lookup_render.js"></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

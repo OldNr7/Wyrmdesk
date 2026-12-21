@@ -48,6 +48,8 @@ class ScenePatch(BaseModel):
     view_zoom: Optional[float] = None
     vision_enabled: Optional[bool] = None
     grid_locked: Optional[bool] = None
+    compass: Optional[bool] = None
+    north: Optional[int] = None
 
 
 GRID_FIELDS = {"grid_size", "grid_ox", "grid_oy"}
@@ -139,6 +141,12 @@ class TokenPatch(BaseModel):
     darkvision: Optional[int] = None  # feet; null: as the character sheet says
 
 
+class LookupRef(BaseModel):
+    kind: str
+    id: int
+    feature: Optional[str] = None
+
+
 class SettingsPatch(BaseModel):
     active_scene_id: Optional[int] = None
     active_beamer_image_id: Optional[int] = None
@@ -153,6 +161,9 @@ class SettingsPatch(BaseModel):
     tracker_strip_px: Optional[int] = None
     handout_overlay: Optional[bool] = None
     title_screen: Optional[bool] = None
+    compass_corner: Optional[str] = Field(None, pattern=r"^(tl|tr|bl|br)$")
+    lookup: Optional[LookupRef] = None
+    lookup_scale: Optional[float] = Field(None, ge=0.4, le=3.0)
 
 
 class LightingPatch(BaseModel):
@@ -277,6 +288,120 @@ def choose_campaign(body: CampaignChoice):
     return {"ok": True}
 
 
+# ---------- rules lookup: the Schnellzugriff panel ----------
+
+# Quests of the open campaign (focus, status, the DM's notes): DM only, so not in public.py.
+class QuestPatch(BaseModel):
+    focus: Optional[bool] = None
+    status: Optional[str] = None
+
+
+class QuestNote(BaseModel):
+    text: str
+
+
+def _campaign_here() -> Optional[int]:
+    with get_conn() as conn:
+        return current_campaign(conn)
+
+
+@app.get("/api/lookup-quests")
+def api_lookup_quests():
+    return kb.quests().quest_index(_campaign_here())
+
+
+@app.get("/api/lookup-quests/{entry_id}")
+def api_lookup_quest(entry_id: int):
+    return kb.quests().quest_detail(_campaign_here(), entry_id)
+
+
+@app.patch("/api/lookup-quests/{entry_id}")
+async def api_patch_quest(entry_id: int, body: QuestPatch):
+    q, campaign_id = kb.quests(), _campaign_here()
+    if body.focus is not None:
+        q.set_focus(campaign_id, entry_id, body.focus)
+    if body.status is not None:
+        await q.set_status(campaign_id, entry_id, body.status)
+    return q.quest_detail(campaign_id, entry_id)
+
+
+@app.post("/api/lookup-quests/{entry_id}/notes")
+def api_add_quest_note(entry_id: int, body: QuestNote):
+    return kb.quests().add_note(_campaign_here(), entry_id, body.text)
+
+
+@app.delete("/api/lookup-quests/{entry_id}/notes/{note_id}")
+def api_delete_quest_note(entry_id: int, note_id: int):
+    return kb.quests().edit_note(_campaign_here(), entry_id, note_id, None)
+
+
+# Riddles of the open campaign (riddles.py): DM only, so not in public.py. The beamer gets what the players
+# may see through the Kampagnenbuch's handout display.
+class RiddlePatch(BaseModel):
+    hints: Optional[int] = None
+    status: Optional[str] = None
+    shown: Optional[bool] = None
+    reveal: Optional[int] = None    # uncover the letter at that place of the solution (again: cover it)
+    guess: Optional[str] = None     # an answer of the players
+    reset: Optional[bool] = None    # start the riddle anew: no hints, letters or answers, open again
+
+
+@app.get("/api/lookup-riddles")
+def api_lookup_riddles():
+    return kb.riddles().index(_campaign_here())
+
+
+@app.get("/api/lookup-riddles/{entry_id}")
+def api_lookup_riddle(entry_id: int):
+    return kb.riddles().detail(_campaign_here(), entry_id)
+
+
+@app.patch("/api/lookup-riddles/{entry_id}")
+async def api_patch_riddle(entry_id: int, body: RiddlePatch):
+    r, campaign_id = kb.riddles(), _campaign_here()
+    result = None
+    if any(v is not None for v in (body.hints, body.status, body.reveal, body.guess)) or body.reset:
+        result = await r.update(campaign_id, entry_id, body.hints, body.status, body.reveal, body.guess, bool(body.reset))
+    if body.shown is not None:
+        await r.show(campaign_id, entry_id, body.shown)
+    return {**r.detail(campaign_id, entry_id), "result": result}
+
+
+@app.post("/api/lookup-riddles/{entry_id}/notes")
+def api_add_riddle_note(entry_id: int, body: QuestNote):
+    return kb.quests().add_note(_campaign_here(), entry_id, body.text)
+
+
+@app.delete("/api/lookup-riddles/{entry_id}/notes/{note_id}")
+def api_delete_riddle_note(entry_id: int, note_id: int):
+    return kb.quests().edit_note(_campaign_here(), entry_id, note_id, None)
+
+
+# Story (NPCs, places, chapters, factions of the open campaign): DM only, so not in public.py.
+@app.get("/api/lookup-story")
+def api_lookup_story():
+    with get_conn() as conn:
+        campaign_id = current_campaign(conn)
+    return kb.story_index(campaign_id)
+
+
+@app.get("/api/lookup-story/{entry_id}")
+def api_lookup_story_detail(entry_id: int):
+    with get_conn() as conn:
+        campaign_id = current_campaign(conn)
+    return kb.story_detail(campaign_id, entry_id)
+
+
+@app.get("/api/lookup")
+def api_lookup():
+    return kb.lookup_index()
+
+
+@app.get("/api/lookup/{kind}/{item_id}")
+def api_lookup_detail(kind: str, item_id: int, feature: Optional[str] = None):
+    return kb.lookup_detail(kind, item_id, feature)
+
+
 @app.post("/api/scenes")
 async def create_scene(body: SceneIn):
     with get_conn() as conn:
@@ -306,6 +431,8 @@ async def patch_scene(scene_id: int, body: ScenePatch):
             raise HTTPException(409, _t("Das Raster ist gesperrt. Zuerst unter Einrichtung → Raster entsperren."))
         if "view_zoom" in fields:
             fields["view_zoom"] = min(8.0, max(0.05, fields["view_zoom"]))
+        if "north" in fields:
+            fields["north"] = fields["north"] % 360
         for key, value in fields.items():
             conn.execute(f"UPDATE scenes SET {key} = ? WHERE id = ?", (value, scene_id))
     if "vision_enabled" in fields:
@@ -383,12 +510,20 @@ def _sniff_image_ext(data: bytes) -> str:
 WALL_KINDS = {"wall", "door", "secret", "window"}
 
 
+def _north(value) -> int:
+    """Where north is on a map from Wyrmforge 7 and later: degrees clockwise from the top, else 0."""
+    try:
+        return round(float(value)) % 360
+    except (TypeError, ValueError):
+        return 0
+
+
 def _parse_uvtt(data: dict) -> dict:
     """One Universal VTT file (Dungeondraft .dd2vtt, Wyrmforge .uvtt) as the columns of a scene.
 
     Wyrmforge's extra field "wyrmforge" carries what Universal VTT can't: all wall kinds, rooms,
-    switchable lights, darkness indoors/outdoors, weather, hidden objects, objects that throw shadows and its
-    floor with the stairs.
+    switchable lights, darkness indoors/outdoors, weather, hidden objects, objects that throw shadows, where
+    north is and its floor with the stairs.
     """
     try:
         res = data["resolution"]
@@ -470,7 +605,7 @@ def _parse_uvtt(data: dict) -> dict:
     return {
         "image": image, "width": width, "height": height, "ppg": ppg, "walls": walls, "areas": areas,
         "lights": lights, "lighting": lighting, "weather": weather, "hidden": hidden, "links": links,
-        "casters": casters, "map_name": wf.get("name") or "", "floor_id": floor.get("id"), "floor_name": floor.get("name"),
+        "casters": casters, "north": _north(wf.get("north")), "map_name": wf.get("name") or "", "floor_id": floor.get("id"), "floor_name": floor.get("name"),
         "floor_index": floor.get("index"),
     }
 
@@ -480,13 +615,13 @@ def _insert_scene(conn, sc: dict, name: str, building: str | None = None) -> int
     order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM scenes").fetchone()["n"]
     scene_id = conn.execute(
         "INSERT INTO scenes (name, sort_order, map_w, map_h, grid_size, view_x, view_y, walls, vision_enabled, "
-        "campaign_id, areas, lights, lighting, weather, hidden_objects, links, casters, building, floor_index, "
-        "floor_name, grid_import, grid_locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+        "campaign_id, areas, lights, lighting, weather, hidden_objects, links, casters, north, building, "
+        "floor_index, floor_name, grid_import, grid_locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         (name, order, sc["width"], sc["height"], sc["ppg"], sc["width"] / 2, sc["height"] / 2, json.dumps(sc["walls"]),
          1 if sc["walls"] else 0, current_campaign(conn), json.dumps(sc["areas"]), json.dumps(sc["lights"]),
          json.dumps(sc["lighting"]), json.dumps(sc["weather"]),
          json.dumps([{k: v for k, v in h.items() if k != "_png"} for h in sc["hidden"]]), json.dumps(sc["links"]),
-         json.dumps(sc["casters"]), building, sc["floor_index"] if building else None, sc["floor_name"] if building else None,
+         json.dumps(sc["casters"]), sc["north"], building, sc["floor_index"] if building else None, sc["floor_name"] if building else None,
          json.dumps({"size": sc["ppg"], "ox": 0, "oy": 0})),
     ).lastrowid
     dest = MAP_DIR / f"scene-{scene_id}-{uuid4().hex[:8]}.{ext}"

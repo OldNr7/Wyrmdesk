@@ -227,3 +227,345 @@ html.overlay #title { text-shadow: 0 0 6px #000, 0 0 18px #000, 0 2px 3px #000; 
 #board-focus[hidden] { display: none; }
 #board-focus .note { left: 50%; top: 50%; }
 #board.focused #board-wood { filter: blur(2px); }
+
+/* ---------- a riddle (riddle.js) ---------- */
+#riddle { position: absolute; inset: 0; opacity: 1; transition: opacity 0.4s; }
+#riddle[hidden] { display: block; opacity: 0; pointer-events: none; }
+
+/* Parchment, layer by layer: fine grain and fibres (noise), a few large blotches and stains, singed darker
+   towards the edges, warm and uneven in the middle. The noise is an SVG filter, so it stays sharp at any size. */
+.riddle-paper {
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.32  0 0 0 0 0.22  0 0 0 0 0.1  0 0 0 0.55 0'/></filter><rect width='100%25' height='100%25' filter='url(%23g)'/></svg>");
+  --fibres: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='0.03 0.16' numOctaves='3' seed='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.4  0 0 0 0 0.28  0 0 0 0 0.12  0 0 0 0.45 -0.14'/></filter><rect width='100%25' height='100%25' filter='url(%23f)'/></svg>");
+  --blotches: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='4' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.3  0 0 0 0 0.12  0 0 0 1.6 -0.62'/></filter><rect width='100%25' height='100%25' filter='url(%23b)'/></svg>");
+  position: relative;
+  padding: calc(var(--fs) * 1.3) calc(var(--fs) * 1.7);
+  font-family: var(--font-serif);
+  color: #2b2116;
+  background:
+    radial-gradient(circle at var(--stain-x, 78%) var(--stain-y, 22%), rgb(120 80 30 / calc(var(--stain, 1) * 0.1)) 0,
+      rgb(120 80 30 / calc(var(--stain, 1) * 0.07)) 2.2em, rgb(120 80 30 / calc(var(--stain, 1) * 0.2)) 2.5em, transparent 2.9em),
+    var(--grain), var(--fibres), var(--blotches),
+    radial-gradient(ellipse at 30% 20%, rgb(255 250 235 / 0.5), transparent 55%),
+    radial-gradient(ellipse at center, #f1e3c2 50%, #dcc394 80%, #b08a52 100%);
+  background-size: auto, 260px 260px, 420px 420px, 600px 600px, auto, auto;
+  box-shadow: inset 0 0 5vmin rgb(110 70 25 / 0.5), inset 0 0 1vmin rgb(90 55 20 / 0.65);
+}
+.riddle-sheet { position: absolute; filter: drop-shadow(0.3vmin 1vmin 1.2vmin rgb(0 0 0 / 0.7));
+  transform: rotate(var(--tilt, 0deg)); transition: left 0.8s ease, top 0.8s ease; }
+
+/* The riddle's own parchment, with a fold across its middle that stays where it is. */
+.riddle-sheet { --fs: 3vmin; width: min(calc(var(--fs) * 30), 92%); font-size: var(--fs); line-height: 1.45; text-align: center; z-index: 1; }
+.riddle-sheet .riddle-paper::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent 48.8%, rgb(90 60 25 / 0.1) 49.5%, rgb(80 50 20 / 0.28) 49.9%, rgb(255 245 225 / 0.4) 50.2%, transparent 51.2%); }
+#riddle-title { margin: 0; font-family: var(--font-head); font-size: 1.55em; font-weight: 700; letter-spacing: 0.08em;
+  color: #5a2e12; text-shadow: 0 0.08em 0 rgb(255 240 210 / 0.6); }
+#riddle-title:empty { display: none; }
+.riddle-rule { height: 0.6em; margin: 0.35em auto 0.7em; width: 60%;
+  background: radial-gradient(circle, #7a4a1e 0.11em, transparent 0.13em) center / 1.2em 0.6em repeat-x; opacity: 0.55; }
+#riddle-image { display: block; max-width: 70%; max-height: 30vmin; margin: 0 auto 0.6em; border-radius: 0.6vmin;
+  mix-blend-mode: multiply; filter: sepia(0.25) contrast(1.05); }
+#riddle-image[hidden] { display: none; }
+#riddle-task { font-size: 1.05em; }
+#riddle-task p { margin: 0.35em 0; }
+#riddle-task em { color: #4a2a10; }
+
+/* ---------- hints, answer box and solution: the same for every material ---------- */
+/* Straight on the dark table, below the tablet (beside it on a wide screen), in Wyrmdesk's gold: the hints one under
+   the other, the answer box above them, the solution in their place once solved. */
+#riddle-lines { --fs: 2.6vmin; position: absolute; z-index: 2; display: grid; pointer-events: none;
+  font-family: var(--font-head); font-size: var(--fs); line-height: 1.35; color: #e2bd6e;
+  text-shadow: 0 0 0.45em rgb(216 174 90 / 0.55); transition: left 0.8s ease, top 0.8s ease; }
+.rl-box { grid-area: 1 / 1; }
+.rl-box:not(:empty) { margin-bottom: 1.1em; }
+/* Hints and solution share one cell: the solution appears where the hints dissolve. */
+.rl-hints, .rl-sol { grid-area: 2 / 1; }
+/* The list as a block in the middle under the riddle, its lines starting at the same edge. */
+.rl-hints { justify-self: center; max-width: 100%; }
+.rl-hint { display: flex; gap: 0.6em; align-items: baseline; letter-spacing: 0.03em; margin-bottom: 0.5em; }
+.rl-hint p { margin: 0; }
+.rl-mark { flex: none; color: #f3d28a; }
+/* Allowed to be narrower than its longest word, so a word that doesn't fit shows as overflow (riddle.js). */
+.rl-text { min-width: 0; }
+/* A new hint is conjured: its letters close in out of a golden blur. */
+.rl-hint.in { animation: rl-conjure 1.8s ease-out both; }
+@keyframes rl-conjure {
+  0% { opacity: 0; filter: blur(0.35em); letter-spacing: 0.5em; text-shadow: 0 0 1.2em #ffd98a; }
+  60% { opacity: 1; filter: blur(0); letter-spacing: 0.03em; text-shadow: 0 0 0.9em #ffd98a; }
+}
+/* Solved: the hints dissolve like mist, one after another, rising a little. */
+.rl-hint.out { animation: rl-dissolve 1.6s ease-in forwards; animation-delay: calc(var(--n, 0) * 0.18s); }
+@keyframes rl-dissolve {
+  to { opacity: 0; filter: blur(0.7em); transform: translateY(-1em) scale(1.06); letter-spacing: 0.35em; }
+}
+.rl-solution { text-align: center; }
+.rl-label { font-size: 0.7em; letter-spacing: 0.35em; text-transform: uppercase; color: #b99a5e; text-align: center;
+  margin-bottom: 0.3em; }
+.rl-word { font-size: 2.1em; font-weight: 700; letter-spacing: 0.06em; color: #f2cd78; text-shadow: 0 0 0.4em rgb(255 200 100 / 0.7); }
+.rl-solution.reveal .rl-label { animation: rl-fade 0.8s ease-out 1.2s both; }
+.rl-solution.reveal .rl-letter { display: inline-block; animation: rl-letter 0.8s ease-out both;
+  animation-delay: calc(1.5s + var(--i) * 0.09s); }
+@keyframes rl-fade { from { opacity: 0; } }
+@keyframes rl-letter {
+  0% { opacity: 0; transform: translateY(-0.2em) scale(1.4); filter: blur(0.12em); text-shadow: 0 0 1em #ffd98a; }
+  100% { opacity: 1; transform: none; filter: none; }
+}
+/* The answer box: a golden line per letter, a glowing ring per digit. */
+.rl-answer { text-align: center; }
+.rl-answer.in { animation: rl-conjure 1.8s ease-out both; }
+.rl-cells { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5em 1.1em; }
+.rl-w { display: inline-flex; gap: 0.28em; white-space: nowrap; }
+.rl-cell, .rl-fixed { font-size: 1.5em; font-weight: 700; }
+/* Lines and rings lie over the burning line of a wrong answer. */
+.rl-w, .rl-lock { position: relative; }
+.rl-cell, .rl-fixed, .rl-ring { z-index: 1; }
+.rl-cell { width: 1.05em; height: 1.35em; display: inline-flex; align-items: flex-end; justify-content: center; position: relative;
+  border-bottom: 0.07em solid rgb(226 189 110 / 0.75); color: #f2cd78;
+  background: linear-gradient(to top, rgb(255 200 100 / 0.22), transparent 35%); }
+.rl-fixed { align-self: flex-end; color: #f2cd78; }
+.rl-cell.known .rl-ch { color: #fff0c4; text-shadow: 0 0 0.5em rgb(255 215 130 / 0.9); }
+.rl-answer.solved .rl-cell { border-bottom-color: #f2cd78; }
+.rl-answer.solved .rl-ch { color: #f2cd78; text-shadow: 0 0 0.45em rgb(255 200 100 / 0.85); }
+/* The players' answer written on, one letter after another; wrong, it flashes red and shakes, then stays, a fine
+   red line glowing behind it (.struck), its ends running out to a point like the tip of a flame. Still: no movement
+   while it stands there, nothing to paint anew. */
+.rl-answer.typing .rl-cell:not(.known) .rl-ch { display: inline-block; animation: rl-letter 0.5s ease-out both;
+  animation-delay: calc(0.3s + var(--k) * 0.09s); }
+.rl-answer.wrong .rl-cells, .rl-answer.wrong .rl-lock { animation: rl-shake 0.5s ease-in-out; }
+.rl-answer.wrong .rl-cell.filled .rl-ch { color: #e0705f; text-shadow: 0 0 0.5em #e0705f; }
+.rl-answer.wrong .rl-cell.filled { border-bottom-color: #e0705f; }
+.rl-answer.struck .rl-cell.filled .rl-ch, .rl-answer.struck .rl-ring { color: #f0b48a; text-shadow: 0 0 0.4em rgb(255 120 60 / 0.45); }
+.rl-burn { position: absolute; left: -0.9em; right: -0.9em; top: 50%; height: 0; pointer-events: none;
+  opacity: 0; transform: scaleX(0); transition: transform 0.9s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.4s; }
+.rl-w .rl-burn { left: -0.5em; right: -0.5em; top: 56%; }
+.rl-answer.struck .rl-burn { opacity: 1; transform: none; }
+.rl-burn-glow { position: absolute; left: 3%; right: 3%; top: -0.32em; height: 0.64em; border-radius: 50%;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgb(255 80 40 / 0.55), rgb(255 60 30 / 0.22) 45%, transparent 75%); }
+.rl-burn-core { position: absolute; left: 0; right: 0; top: -0.05em; height: 0.1em; box-shadow: 0 0 0.15em #ff5a2a;
+  background: linear-gradient(90deg, transparent, #ff5a2a 7%, #ff7a45 25%, #ffb080 50%, #ff7a45 75%, #ff5a2a 93%, transparent);
+  clip-path: polygon(0% 50%, 8% 0%, 92% 0%, 100% 50%, 92% 100%, 8% 100%); }
+.rl-answer.reveal .rl-cell, .rl-answer.reveal .rl-ring { animation: rl-glow 1.2s ease-out both; animation-delay: calc(0.6s + var(--k) * 0.08s); }
+@keyframes rl-shake { 20%, 60% { transform: translateX(-0.4em); } 40%, 80% { transform: translateX(0.4em); } }
+@keyframes rl-glow { 40% { filter: brightness(1.6) drop-shadow(0 0 0.4em rgb(255 210 120 / 0.95)); } }
+.rl-lock { display: inline-flex; gap: 0.5em; align-items: center; }
+.rl-lock .rl-fixed { align-self: center; }
+.rl-ring { width: 1.9em; height: 1.9em; border-radius: 50%; overflow: hidden; position: relative; font-size: 1.25em; font-weight: 700;
+  /* The rim drawn as the border box's background: it can then run from gold into red where the line crosses it. The
+     inside is the dark of the table, so the line passes behind the ring. */
+  --rim: linear-gradient(rgb(226 189 110 / 0.75), rgb(226 189 110 / 0.75));
+  border: 0.08em solid transparent; background: linear-gradient(#0d0a08, #0d0a08) padding-box, var(--rim) border-box;
+  color: #f2cd78; box-shadow: 0 0 0.45em rgb(216 174 90 / 0.45), inset 0 0 0.4em rgb(216 174 90 / 0.35);
+  transition: color 0.9s, text-shadow 0.9s, box-shadow 0.9s; }
+/* The strip: an empty place, then 0 to 9; --d -1 is the empty one. */
+.rl-strip { display: flex; flex-direction: column; transform: translateY(calc((var(--d, -1) + 1) * -1.9em));
+  transition: transform 0.9s cubic-bezier(0.4, 1.4, 0.6, 1); transition-delay: calc(var(--k, 0) * 0.15s); }
+.rl-strip span { height: 1.9em; display: flex; align-items: center; justify-content: center; }
+.rl-ring.known { --rim: linear-gradient(#fff0c4, #fff0c4); box-shadow: 0 0 0.7em rgb(255 215 130 / 0.8), inset 0 0 0.4em rgb(255 215 130 / 0.5); }
+.rl-answer.wrong .rl-ring { animation: rl-red 1.4s ease-out; }
+@keyframes rl-red { 20% { --rim: linear-gradient(#e0705f, #e0705f); color: #e0705f; box-shadow: 0 0 0.8em #e0705f, inset 0 0 0.6em rgb(224 112 95 / 0.7); } }
+.rl-answer.struck .rl-ring:not(.known) {
+  --rim: linear-gradient(180deg, #e2bd6e 0%, #e2bd6e 32%, #ff5a2a 47%, #ff7a45 50%, #ff5a2a 53%, #e2bd6e 68%, #e2bd6e 100%);
+  box-shadow: 0 0 0.45em rgb(216 174 90 / 0.35), 0.45em 0 0.6em -0.4em rgb(255 90 40 / 0.7), -0.45em 0 0.6em -0.4em rgb(255 90 40 / 0.7); }
+.rl-answer.solved .rl-ring { --rim: linear-gradient(#f2cd78, #f2cd78); box-shadow: 0 0 0.8em rgb(255 210 120 / 0.85), inset 0 0 0.5em rgb(255 210 120 / 0.5); }
+@media (prefers-reduced-motion: reduce) {
+  .rl-hint.in, .rl-answer.in, .rl-solution.reveal .rl-label, .rl-solution.reveal .rl-letter { animation: none; }
+  .rl-hint.out { animation-duration: 0.01s; }
+}
+
+/* Laid down: it drops from a little above, slightly turned, and settles. */
+.laid { animation: riddle-lay 0.9s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+@keyframes riddle-lay {
+  0% { opacity: 0; transform: translate(-4%, -18%) rotate(calc(var(--tilt, 0deg) - 6deg)) scale(1.12); }
+  100% { opacity: 1; transform: rotate(var(--tilt, 0deg)); }
+}
+/* Solved just now: a golden glow sweeps over the riddle's parchment, the solution's slip lands on top and its
+   letters appear one after another. */
+.riddle-sheet.just-solved { animation: riddle-glow 2.6s ease-out; }
+@keyframes riddle-glow { 25% { filter: drop-shadow(0.3vmin 1vmin 1.2vmin rgb(0 0 0 / 0.7)) brightness(1.2) saturate(1.2); } }
+.riddle-sheet.just-solved .riddle-paper::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: linear-gradient(110deg, transparent 30%, rgb(255 225 140 / 0.55) 50%, transparent 70%) -150% 0 / 250% 100% no-repeat;
+  animation: riddle-sweep 1.8s ease-out forwards;
+}
+@keyframes riddle-sweep { to { background-position: 250% 0; } }
+
+/* ---------- riddle materials: a stone tablet ---------- */
+/* A thick slab of grey stone: its corners knocked off (riddle.js), a side face below and to the right as deep as
+   two fingers, a soft shadow on the table. The face is lit from the top left, so its grain stands out in relief;
+   the upper and left edges catch the light like a bevel; fine scratches and a few nicks. Letters are cut in
+   (dark, a light lip below); a new hint is chiselled in, stroke by stroke, with dust. */
+.material-stein {
+  /* The side face: the outline stacked down and to the right, light where it meets the face, darker beyond. */
+  --stone-depth: drop-shadow(0.065em 0.13em 0 #7a756c) drop-shadow(0.065em 0.13em 0 #5c5850) drop-shadow(0.065em 0.13em 0 #524e47)
+    drop-shadow(0.065em 0.13em 0 #4a4640) drop-shadow(0.065em 0.13em 0 #433f3a) drop-shadow(0.065em 0.13em 0 #3d3a35)
+    drop-shadow(0.065em 0.13em 0 #383531) drop-shadow(0.065em 0.13em 0 #33302c);
+  --stone-shadow: drop-shadow(0.6vmin 1.6vmin 1.2vmin rgb(0 0 0 / 0.85)) drop-shadow(0 0.4vmin 0.3vmin rgb(0 0 0 / 0.6));
+}
+.material-stein .riddle-paper {
+  --relief: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1400' height='1400'><filter id='r' x='0' y='0' width='100%25' height='100%25'><feTurbulence type='fractalNoise' baseFrequency='0.035' numOctaves='5' seed='3' stitchTiles='stitch'/><feDiffuseLighting surfaceScale='2.6' lighting-color='white'><feDistantLight azimuth='225' elevation='52'/></feDiffuseLighting><feColorMatrix values='0.46 0 0 0 0  0 0.44 0 0 0  0 0 0.4 0 0  0 0 0 0 1'/></filter><rect width='100%25' height='100%25' filter='url(%23r)'/></svg>");
+  --scratches: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='700' height='500' fill='none'><g stroke='%232a2622' stroke-opacity='0.4' stroke-width='0.8'><path d='M227.5 76.30000000000001L245.5 75.0'/><path d='M637.5999999999999 108.2L673.3 96.9'/><path d='M579.5999999999999 62.8L608.3 102.7'/><path d='M35.5 111.4L48.4 128.6'/><path d='M393.0 341.9L436.2 326.09999999999997'/><path d='M395.90000000000003 310.4L423.8 344.09999999999997'/><path d='M253.9 125.10000000000001L294.90000000000003 165.70000000000002'/><path d='M613.4 365.59999999999997L658.8 417.4'/><path d='M107.2 245.4L137.4 287.0'/><path d='M238.9 176.0L285.3 211.8'/><path d='M332.7 333.0L352.2 382.59999999999997'/><path d='M200.0 193.8L215.20000000000002 191.8'/><path d='M346.40000000000003 110.0L369.0 160.5'/><path d='M57.199999999999996 225.5L85.0 282.59999999999997'/><path d='M495.3 494.09999999999997L528.8 483.2'/><path d='M163.20000000000002 117.60000000000001L201.9 144.20000000000002'/><path d='M375.0 305.79999999999995L395.7 309.7'/><path d='M320.5 436.4L401.2 526.3'/><path d='M73.3 318.0L86.89999999999999 329.5'/><path d='M421.3 52.1L463.90000000000003 63.4'/><path d='M612.8 307.9L640.3 301.7'/><path d='M81.5 244.9L165.70000000000002 313.9'/></g><g stroke='%23f2efe8' stroke-opacity='0.38' stroke-width='0.7'><path d='M226.7 75.4L244.7 74.1'/><path d='M636.8 107.3L672.5 96.0'/><path d='M578.8 61.9L607.5 101.8'/><path d='M34.7 110.5L47.6 127.7'/><path d='M392.2 341.0L435.4 325.2'/><path d='M395.1 309.5L423.0 343.2'/><path d='M253.1 124.2L294.1 164.8'/><path d='M612.6 364.7L658.0 416.5'/><path d='M106.4 244.5L136.6 286.1'/><path d='M238.1 175.1L284.5 210.9'/><path d='M331.9 332.1L351.4 381.7'/><path d='M199.2 192.9L214.4 190.9'/><path d='M345.6 109.1L368.2 159.6'/><path d='M56.4 224.6L84.2 281.7'/><path d='M494.5 493.2L528.0 482.3'/><path d='M162.4 116.7L201.1 143.3'/><path d='M374.2 304.9L394.9 308.8'/><path d='M319.7 435.5L400.4 525.4'/><path d='M72.5 317.1L86.1 328.6'/><path d='M420.5 51.2L463.1 62.5'/><path d='M612.0 307.0L639.5 300.8'/><path d='M80.7 244.0L164.9 313.0'/></g></svg>");
+  --blotches: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='0.008' numOctaves='4' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.2  0 0 0 0 0.22  0 0 0 0 0.18  0 0 0 1.2 -0.55'/></filter><rect width='100%25' height='100%25' filter='url(%23b)'/></svg>");
+  color: #34312c;
+  background:
+    var(--scratches), var(--blotches),
+    radial-gradient(ellipse at 20% 10%, rgb(255 255 250 / 0.14), transparent 60%),
+    linear-gradient(160deg, transparent 55%, rgb(20 18 15 / 0.22)),
+    var(--relief);
+  /* The large spots stretched over the whole piece: tiled, their seams would show as straight lines. */
+  background-size: 700px 500px, 100% 100%, auto, auto, 1400px 1400px;
+  background-position: var(--stain-x, 30%) var(--stain-y, 40%), 0 0, 0 0, 0 0, var(--stain-y, 20%) var(--stain-x, 60%);
+  /* The bevel: light on the upper and left edge, a little shade on the lower and right one. */
+  box-shadow: inset 0.14em 0.14em 0.06em -0.04em rgb(255 255 250 / 0.42), inset -0.1em -0.12em 0.1em -0.04em rgb(0 0 0 / 0.35),
+    inset 0 0 3vmin rgb(40 36 30 / 0.25);
+}
+.material-stein .riddle-sheet .riddle-paper::after { display: none; }
+.material-stein .riddle-paper, .material-stein #riddle-title, .material-stein #riddle-task em {
+  color: #3a3631; text-shadow: 0 -0.04em 0 rgb(0 0 0 / 0.55), 0 0.06em 0 rgb(255 255 250 / 0.35); }
+.material-stein #riddle-title { font-weight: 700; }
+.material-stein .riddle-rule { background-image: radial-gradient(circle, #3a3631 0.11em, transparent 0.13em); }
+.material-stein #riddle-image { filter: grayscale(0.6) contrast(1.1); }
+.material-stein .riddle-sheet { filter: var(--stone-depth) var(--stone-shadow); }
+/* Solved: the slab lights up without losing its depth. */
+.material-stein .riddle-sheet.just-solved { animation: riddle-stone-glow 2.6s ease-out; }
+@keyframes riddle-stone-glow { 25% { filter: var(--stone-depth) var(--stone-shadow) brightness(1.18); } }
+
+/* ---------- riddle materials: magic ---------- */
+/* A tablet of night: deep violet and blue, mist moving in it, a glowing rim. The writing is light; it breathes
+   softly. A new hint condenses out of the mist; solved, the tablet flares up bright. */
+.material-magisch .riddle-paper {
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.7  0 0 0 0 0.8  0 0 0 0 1  0 0 0 0.12 0'/></filter><rect width='100%25' height='100%25' filter='url(%23g)'/></svg>");
+  --blotches: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='4' seed='5' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.45  0 0 0 0 0.35  0 0 0 0 0.95  0 0 0 1.5 -0.55'/></filter><rect width='100%25' height='100%25' filter='url(%23b)'/></svg>");
+  color: #dcecff;
+  border-radius: 1.2vmin;
+  /* The mist lies in a layer of its own (::after, behind the writing) that is only moved and faded: the graphics
+     card shifts a finished picture instead of painting the tablet anew in every frame. */
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    var(--grain),
+    radial-gradient(ellipse at 50% 40%, #2c2462 0%, #17133a 60%, #0d0a22 100%);
+  background-size: 260px 260px, auto;
+  box-shadow: inset 0 0 0 0.2vmin rgb(150 200 255 / 0.55), inset 0 0 3vmin rgb(120 90 255 / 0.45), inset 0 0 0.8vmin rgb(150 200 255 / 0.5);
+}
+.material-magisch .riddle-paper::after {
+  content: ""; position: absolute; inset: -25%; z-index: -1; pointer-events: none;
+  background: var(--blotches) 0 0 / 100% 100%;
+  will-change: transform, opacity;
+  animation: riddle-mist 22s ease-in-out infinite alternate;
+}
+@keyframes riddle-mist {
+  0% { transform: translate(-6%, -3%) scale(1); opacity: 0.85; }
+  50% { opacity: 1; }
+  100% { transform: translate(6%, 4%) scale(1.08); opacity: 0.8; }
+}
+.material-magisch .riddle-sheet {
+  filter: drop-shadow(0 0 1.6vmin rgb(110 140 255 / 0.55)) drop-shadow(0.3vmin 1vmin 1.2vmin rgb(0 0 0 / 0.6)); }
+.material-magisch .riddle-paper, .material-magisch #riddle-task em {
+  color: #dcecff; text-shadow: 0 0 0.3em rgb(120 190 255 / 0.85); }
+.material-magisch #riddle-title { color: #f0e2ff; text-shadow: 0 0 0.4em rgb(190 130 255 / 0.95), 0 0 1em rgb(150 100 255 / 0.6);
+  animation: riddle-breathe 5s ease-in-out infinite; will-change: transform; }
+@keyframes riddle-breathe { 50% { text-shadow: 0 0 0.6em rgb(210 160 255 / 1), 0 0 1.4em rgb(150 100 255 / 0.8); } }
+.material-magisch .riddle-rule { background-image: radial-gradient(circle, #a9c8ff 0.11em, transparent 0.13em); opacity: 0.8; }
+.material-magisch #riddle-image { mix-blend-mode: screen; filter: invert(1) hue-rotate(200deg) brightness(1.1); }
+.material-magisch .riddle-sheet.just-solved .riddle-paper::before {
+  background: linear-gradient(110deg, transparent 30%, rgb(220 235 255 / 0.6) 50%, transparent 70%) -150% 0 / 250% 100% no-repeat; }
+.material-magisch .riddle-sheet.just-solved { animation: riddle-flare 2.6s ease-out; }
+@keyframes riddle-flare { 25% { filter: drop-shadow(0 0 5vmin rgb(170 200 255 / 0.95)) brightness(1.4); } }
+/* ---------- riddle materials: a massive wooden door ---------- */
+/* The riddle is burnt into a door of oak planks: an arched top, standing planks with dark seams and their grain
+   running up and down, two iron bands with rivets across it, a side face as thick as a door leaf. Hints are boards
+   nailed on, their grain running across. A new hint is burnt in: it glows like an ember and goes dark; solved, a
+   warm light shines out of the door and the solution stands in brass. */
+.material-holz {
+  --wood-depth: drop-shadow(0.05em 0.1em 0 #5a3a20) drop-shadow(0.05em 0.1em 0 #4a2f19) drop-shadow(0.05em 0.1em 0 #3e2714)
+    drop-shadow(0.05em 0.1em 0 #352111) drop-shadow(0.05em 0.1em 0 #2d1c0e);
+  --wood-shadow: drop-shadow(0.5vmin 1.4vmin 1.2vmin rgb(0 0 0 / 0.85));
+}
+.material-holz .riddle-paper {
+  /* Grain: noise stretched along the planks, standing on the door, lying on the boards. */
+  --grain-up: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='w'><feTurbulence type='fractalNoise' baseFrequency='0.18 0.006' numOctaves='4' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.22  0 0 0 0 0.12  0 0 0 0 0.05  0 0 0 1.3 -0.38'/></filter><rect width='100%25' height='100%25' filter='url(%23w)'/></svg>");
+  --grain-across: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='w'><feTurbulence type='fractalNoise' baseFrequency='0.006 0.18' numOctaves='4' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.22  0 0 0 0 0.12  0 0 0 0 0.05  0 0 0 1.3 -0.38'/></filter><rect width='100%25' height='100%25' filter='url(%23w)'/></svg>");
+  --blotches: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='0.01' numOctaves='3' seed='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.18  0 0 0 0 0.09  0 0 0 0 0.03  0 0 0 1.2 -0.6'/></filter><rect width='100%25' height='100%25' filter='url(%23b)'/></svg>");
+  color: #22110a;
+  border-radius: 0.35vmin;
+  background:
+    var(--blotches), var(--grain-across),
+    radial-gradient(ellipse at 30% 20%, rgb(255 230 190 / 0.18), transparent 60%),
+    linear-gradient(90deg, #a87a4c, #b98b5a 30%, #a47548 60%, #b4875a);
+  background-size: 100% 100%, 600px 600px, auto, auto;
+  background-position: 0 0, var(--stain-x, 30%) var(--stain-y, 50%), 0 0, 0 0;
+  box-shadow: inset 0.12em 0.12em 0.05em -0.04em rgb(255 235 200 / 0.35), inset -0.1em -0.12em 0.1em -0.04em rgb(0 0 0 / 0.4),
+    inset 0 0 2.5vmin rgb(50 25 8 / 0.45);
+}
+/* The door: arched at the top, standing planks with seams, iron bands with rivets at top and bottom. */
+.material-holz .riddle-sheet .riddle-paper {
+  border-radius: 48% 48% 0.4vmin 0.4vmin / 7% 7% 0.4vmin 0.4vmin;
+  padding-top: calc(var(--fs) * 3.4); padding-bottom: calc(var(--fs) * 2.8);
+  background:
+    radial-gradient(circle, #d8d0c4 0, #6d655d 0.13em, #1e1a17 0.2em, transparent 0.24em) left 1.1em top 1.55em / 2.6em 0.9em repeat-x,
+    radial-gradient(circle, #d8d0c4 0, #6d655d 0.13em, #1e1a17 0.2em, transparent 0.24em) left 1.1em bottom 0.85em / 2.6em 0.9em repeat-x,
+    linear-gradient(#55504b, #3a3632 35%, #24211f) left 0 top 1.55em / 100% 0.9em no-repeat,
+    linear-gradient(#55504b, #3a3632 35%, #24211f) left 0 bottom 0.85em / 100% 0.9em no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 4.36em, rgb(40 18 6 / 0.32) 4.36em 4.43em, rgb(255 225 180 / 0.07) 4.43em 4.48em) 1.6em 0 / auto,
+    var(--blotches) 0 0 / 100% 100%,
+    var(--grain-up) var(--stain-x, 30%) 0 / 600px 600px,
+    radial-gradient(ellipse at 30% 15%, rgb(255 230 190 / 0.2), transparent 60%),
+    linear-gradient(90deg, #a77849, #b68757 18%, #a07145 36%, #b3865a 55%, #9f7146 74%, #b2855a);
+}
+.material-holz .riddle-sheet .riddle-paper::after { display: none; }
+.material-holz .riddle-sheet { filter: var(--wood-depth) var(--wood-shadow); }
+/* Burnt in: dark, with a faint scorched halo. */
+.material-holz .riddle-paper, .material-holz #riddle-title, .material-holz #riddle-task em {
+  color: #24110a; text-shadow: 0 0 0.12em rgb(70 30 8 / 0.55), 0 0.05em 0 rgb(255 230 190 / 0.25); }
+.material-holz .riddle-rule { background-image: radial-gradient(circle, #2e160a 0.11em, transparent 0.13em); opacity: 0.7; }
+.material-holz #riddle-image { filter: sepia(0.6) contrast(1.1); }
+/* Solved: warm light shines out of the door; the solution stands in brass. */
+.material-holz .riddle-sheet.just-solved { animation: riddle-wood-glow 2.6s ease-out; }
+@keyframes riddle-wood-glow { 25% { filter: var(--wood-depth) var(--wood-shadow) drop-shadow(0 0 4vmin rgb(255 190 100 / 0.8)) brightness(1.15); } }
+
+/* ---------- riddle materials: a wall of mist ---------- */
+/* No tablet at all: a bank of pale mist hangs over the table, its edges fading into the dark, the writing standing
+   in it as dark shapes. The mist drifts slowly (one layer, only moved: cheap for the graphics card). Hints are
+   smaller wisps; they swell out of nothing and their words surface from the mist. Solved, a pale light passes and the
+   solution stands clear. */
+.material-nebel .riddle-paper {
+  --blotches: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='0.007' numOctaves='4' seed='13' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.93  0 0 0 0 0.95  0 0 0 0 0.98  0 0 0 1.4 -0.45'/></filter><rect width='100%25' height='100%25' filter='url(%23b)'/></svg>");
+  --wisps: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='s'><feTurbulence type='fractalNoise' baseFrequency='0.006 0.016' numOctaves='4' seed='21' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.42  0 0 0 0 0.47  0 0 0 0 0.54  0 0 0 1.9 -0.78'/></filter><rect width='100%25' height='100%25' filter='url(%23s)'/></svg>");
+  color: #1a222b;
+  isolation: isolate;
+  overflow: hidden;
+  --cloud: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><filter id='c' x='-20%25' y='-20%25' width='140%25' height='140%25'><feTurbulence type='fractalNoise' baseFrequency='0.05' numOctaves='3' seed='4'/><feDisplacementMap in='SourceGraphic' scale='11'/><feGaussianBlur stdDeviation='3.6'/></filter><rect x='6' y='8' width='88' height='84' rx='18' filter='url(%23c)'/></svg>");
+  padding: calc(var(--fs) * 1.8) calc(var(--fs) * 2.6);
+  background:
+    var(--wisps) var(--stain-x, 30%) var(--stain-y, 40%) / 140% 140%,
+    radial-gradient(ellipse at 50% 45%, rgb(226 231 237 / 0.97) 40%, rgb(196 205 214 / 0.92) 80%, rgb(170 181 192 / 0.88));
+  box-shadow: none;
+  /* A cloud's outline instead of a straight edge: a rounded shape, frayed by noise and softened. */
+  -webkit-mask: var(--cloud) 0 0 / 100% 100% no-repeat;
+  mask: var(--cloud) 0 0 / 100% 100% no-repeat;
+}
+.material-nebel .riddle-sheet .riddle-paper { padding: calc(var(--fs) * 2.6) calc(var(--fs) * 3.4); }
+.material-nebel .riddle-paper::after {
+  content: ""; position: absolute; inset: -30%; z-index: -1; pointer-events: none;
+  background: var(--blotches) 0 0 / 100% 100%;
+  will-change: transform;
+  animation: riddle-drift 30s ease-in-out infinite alternate;
+}
+@keyframes riddle-drift { from { transform: translate(-8%, -2%); } to { transform: translate(8%, 3%) scale(1.06); } }
+.material-nebel .riddle-sheet { filter: none; }
+.material-nebel .riddle-paper, .material-nebel #riddle-title, .material-nebel #riddle-task em { color: #1a222b; text-shadow: 0 0 0.25em rgb(255 255 255 / 0.55); }
+.material-nebel #riddle-title { color: #26303a; }
+.material-nebel .riddle-rule { background-image: radial-gradient(circle, #36414d 0.11em, transparent 0.13em); opacity: 0.6; }
+.material-nebel #riddle-image { filter: grayscale(1) contrast(0.9); opacity: 0.85; }
+/* Laid down: a wisp swells out of nothing instead of dropping. */
+.material-nebel .laid { animation: riddle-fog-in 1.6s ease-out both; }
+@keyframes riddle-fog-in {
+  0% { opacity: 0; transform: rotate(var(--tilt, 0deg)) scale(0.85); filter: blur(2vmin); }
+  100% { opacity: 1; transform: rotate(var(--tilt, 0deg)); filter: none; }
+}
+/* Solved: the mist thins, a pale light passes through it, the solution stands clear in old gold. */
+.material-nebel .riddle-sheet.just-solved .riddle-paper::before {
+  background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.6) 50%, transparent 70%) -150% 0 / 250% 100% no-repeat; }
+.material-nebel .riddle-sheet.just-solved { animation: none; }
+/* A line of nothing but symbols (riddle.js): the riddle itself, large and spaced. */
+#riddle-task p.riddle-symbols { font-size: 2.3em; letter-spacing: 0.35em; line-height: 1.3; margin: 0.25em 0; }

@@ -69,7 +69,7 @@ function renderList() {
   document.getElementById("campaign-name").textContent = campaignTitle();
   backBtn.hidden = true;
   statusBtn.hidden = true;
-  for (const id of ["edit-btn", "levelup-btn", "print-btn", "download-btn", "share-btn", "delete-btn", "save-btn", "cancel-btn"]) document.getElementById(id).hidden = true;
+  for (const id of ["edit-btn", "levelup-btn", "print-btn", "download-btn", "history-btn", "share-btn", "delete-btn", "save-btn", "cancel-btn"]) document.getElementById(id).hidden = true;
   document.title = campaignTitle();
 
   // The sheet keeps the library name as it was picked ("Hochelf"); shown in the UI language.
@@ -187,6 +187,7 @@ function renderSheet() {
   document.getElementById("levelup-btn").hidden = editing || !canLevelUp(current);
   document.getElementById("print-btn").hidden = editing;
   document.getElementById("download-btn").hidden = editing;
+  document.getElementById("history-btn").hidden = editing;
   document.getElementById("save-btn").hidden = !editing;
   document.getElementById("cancel-btn").hidden = !editing;
   document.getElementById("share-btn").hidden = editing;
@@ -200,8 +201,9 @@ function renderSheet() {
   document.getElementById("campaign-name").textContent = campaignTitle();
 
   const root = document.createElement("div");
-  root.innerHTML = pcSheetHtml(current, editing, {
+  root.innerHTML = (editing ? "" : sheetMetaHtml()) + pcSheetHtml(current, editing, {
     live: true, tabs: sheetTab(), portrait: current.avatar_path, portraitEdit: editing && !campaign.open, portraitFallback: sheetPortrait(),
+    image: current.image_path, imageEdit: !campaign.open,
   });
   appEl.replaceChildren(root);
   bindSheetTabs(root, (key) => storage((s) => s.setItem(TAB_KEY, key)));
@@ -257,12 +259,14 @@ function bindSheet(container) {
   bindPcSheet(container);
   container.addEventListener("change", async (e) => {
     if (e.target.matches("[data-portrait-input]")) return uploadPortrait(e.target.files[0]);
+    if (e.target.matches("[data-image-input]")) return e.target.files[0] && changeImage(e.target.files[0]);
     if (!e.target.matches('[data-field="class_key"]')) return;
     await loadSpells(e.target.value, current && current.stat_block).catch(() => {});
     refreshPcDerived(container);
   });
   container.addEventListener("click", (e) => {
     if (e.target.closest("[data-portrait-remove]")) removePortrait();
+    if (e.target.closest("[data-image-remove]")) changeImage(null);
   });
   for (const input of container.querySelectorAll("[data-ability]")) {
     input.addEventListener("input", () => {
@@ -273,9 +277,10 @@ function bindSheet(container) {
 }
 
 // Uploads (file) or removes (null) a character's portrait; returns the fresh character row.
-async function setPortrait(characterId, file) {
-  if (!file) return api(`${API}/characters/${characterId}/avatar`, "DELETE");
-  const resp = await fetch(`${API}/characters/${characterId}/avatar?filename=${encodeURIComponent(file.name)}`, {
+async function setPortrait(characterId, file, kind = "avatar") {
+  if (!file) return api(`${API}/characters/${characterId}/${kind}`, "DELETE");
+  file = await shrinkImage(file, kind === "avatar" ? 800 : 1600);
+  const resp = await fetch(`${API}/characters/${characterId}/${kind}?filename=${encodeURIComponent(file.name)}`, {
     method: "POST",
     headers: authHeaders(),
     body: file,
@@ -295,11 +300,21 @@ async function changePortrait(file) {
     if (wrap) wrap.outerHTML = pcPortraitSlotHtml(current.avatar_path, editing, sheetPortrait());
     else renderSheet();
   } catch (e) {
-    showStatus(
-      e && e.status === 400 ? t("Dieses Bildformat geht nicht (PNG, JPG, WebP oder GIF).")
-        : file ? t("Bild nicht hochgeladen. Verbindung prüfen.") : t("Bild nicht entfernt. Verbindung prüfen."),
-      "error"
-    );
+    showStatus(pictureError(e, file), "error");
+  }
+}
+
+// The large picture of the "Beschreibung" register, swapped in the same way.
+async function changeImage(file) {
+  try {
+    const fresh = await setPortrait(current.id, file, "image");
+    current.image_path = fresh.image_path;
+    current.updated_at = fresh.updated_at;
+    const wrap = appEl.querySelector(".pc-image-wrap");
+    if (wrap) wrap.outerHTML = pcImageSlotHtml(current.image_path, true, false);
+    else renderSheet();
+  } catch (e) {
+    showStatus(pictureError(e, file), "error");
   }
 }
 
@@ -332,7 +347,7 @@ document.getElementById("levelup-btn").addEventListener("click", async () => {
 });
 
 document.getElementById("print-btn").addEventListener("click", () => {
-  printPcSheet(current, { portrait: current.avatar_path, portraitFallback: sheetPortrait() }, state.spells);
+  printPcSheet(current, { portrait: current.avatar_path, portraitFallback: sheetPortrait(), image: current.image_path }, state.spells);
 });
 
 // The character as a file for the DM's Kampagnenbuch (Einrichtung → Charaktere importieren). Fetched
@@ -361,6 +376,150 @@ document.getElementById("delete-btn").addEventListener("click", async () => {
   }
   showList();
 });
+
+// ---------- history (Verlauf, Rückgängig, Wiederherstellen) ----------
+
+function fmtDateTime(iso) {
+  return iso ? new Date(iso).toLocaleString(UI_LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
+}
+
+function authorLabel(author) {
+  return author === "kampagnenbuch" ? t("Spielleiter") : t("du");
+}
+
+function sheetMetaHtml() {
+  return `<p class="sheet-meta">${t("Stand vom {date}, zuletzt geändert von {who}.",
+    { date: fmtDateTime(current.updated_at), who: authorLabel(current.last_author) })}</p>`;
+}
+
+const historyDialog = document.getElementById("history-dialog");
+
+document.getElementById("history-btn").addEventListener("click", async () => {
+  try {
+    renderHistory(await api(`${API}/characters/${current.id}/history`));
+    historyDialog.showModal();
+  } catch {
+    showStatus(t("Verlauf nicht geladen. Verbindung prüfen."), "error");
+  }
+});
+
+let onlySnapshots = false;
+
+function renderHistory(history) {
+  const shown = onlySnapshots ? history.filter((h) => h.label) : history;
+  const rows = shown.map((h) => `
+    <li class="history-entry${h.label ? " snapshot" : ""}" data-rev="${h.rev}">
+      ${h.label ? `<div class="history-label">📌 ${escapeHtml(h.label)}</div>` : ""}
+      <div class="history-meta"><span>${escapeHtml(fmtDateTime(h.created_at))} · ${escapeHtml(authorLabel(h.author))}${
+        h.count > 1 ? ` · ${escapeHtml(t("{n} Änderungen beim Spielen", { n: h.count }))}` : ""}</span></div>
+      <ul class="history-summary">${h.summary.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
+      <div class="history-actions">
+        <button type="button" class="ghost" data-view="${h.rev}">${h.rev === current.rev ? t("Ansehen") : t("Ansehen und vergleichen")}</button>
+        ${h.rev === current.rev ? `<span class="hint">${t("Aktuelle Version")}</span>`
+          : `<button type="button" class="ghost" data-restore="${h.rev}">${t("Diese Version wiederherstellen")}</button>`}
+      </div>
+    </li>`).join("");
+  historyDialog.innerHTML = `
+    <div class="history-top">
+      <h2>${t("Verlauf")}</h2>
+      <button type="button" class="ghost" data-close>${t("Schliessen")}</button>
+    </div>
+    <div class="history-tools">
+      ${history[0]?.previous_rev ? `<button type="button" class="ghost" data-undo>${t("↶ Letzte Änderung rückgängig")}</button>` : ""}
+      <button type="button" class="ghost" data-snapshot>${t("📌 Stand festhalten")}</button>
+      <label><input type="checkbox" data-only${onlySnapshots ? " checked" : ""}> ${t("Nur Schnappschüsse")}</label>
+    </div>
+    <ul class="history-list">${rows || `<li class="hint">${t("Noch keine Schnappschüsse.")}</li>`}</ul>`;
+  historyDialog.querySelector("[data-snapshot]").addEventListener("click", () => takeSnapshot());
+  historyDialog.querySelector("[data-only]").addEventListener("change", (e) => {
+    onlySnapshots = e.target.checked;
+    renderHistory(history);
+  });
+  historyDialog.querySelector("[data-close]").addEventListener("click", () => historyDialog.close());
+  historyDialog.querySelector("[data-undo]")?.addEventListener("click", () => restoreRevision(history[0].previous_rev, history));
+  historyDialog.querySelectorAll("[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => viewRevision(Number(btn.dataset.view), history));
+  });
+  historyDialog.querySelectorAll("[data-restore]").forEach((btn) => {
+    btn.addEventListener("click", () => restoreRevision(Number(btn.dataset.restore), history));
+  });
+}
+
+async function takeSnapshot() {
+  const label = (prompt(t("Name für den jetzigen Stand, zum Beispiel „Vor dem Stufenaufstieg“:")) || "").trim();
+  if (!label) return;
+  try {
+    await api(`${API}/characters/${current.id}/snapshot`, "POST", { label });
+    renderHistory(await api(`${API}/characters/${current.id}/history`));
+  } catch {
+    alert(t("Nicht gespeichert. Verbindung prüfen."));
+  }
+}
+
+// What going back to a version would change, by area; only the ticked ones are restored.
+function compareHtml(areas) {
+  if (!areas.length) return `<p class="hint">${t("Kein Unterschied zum jetzigen Stand.")}</p>`;
+  return `<div class="history-compare">
+    <h3>${t("Beim Wiederherstellen ändert sich")}</h3>
+    ${areas.map((a, i) => `<label><input type="checkbox" data-area="${i}" checked> <b>${escapeHtml(a.label)}</b></label>
+      <ul class="history-summary">${a.changes.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>`).join("")}
+    <button type="button" class="ghost" data-restore-areas>${t("Ausgewähltes wiederherstellen")}</button>
+  </div>`;
+}
+
+async function viewRevision(rev, history) {
+  let data, areas = null;
+  try {
+    data = await api(`${API}/characters/${current.id}/revisions/${rev}`);
+    if (rev !== history[0].rev) areas = await api(`${API}/characters/${current.id}/compare/${rev}`);
+  } catch {
+    return showStatus(t("Version nicht geladen. Verbindung prüfen."), "error");
+  }
+  const root = document.createElement("div");
+  root.innerHTML = pcSheetHtml(data, false, { tabs: sheetTab() });
+  historyDialog.innerHTML = `
+    <div class="history-top">
+      <h2>${t("Version vom {date}", { date: fmtDateTime(data.created_at) })}</h2>
+      <button type="button" class="ghost" data-back>${t("← Zurück zum Verlauf")}</button>
+    </div>
+    ${areas ? compareHtml(areas) : ""}
+    <div class="history-view-sheet"></div>`;
+  historyDialog.querySelector("[data-restore-areas]")?.addEventListener("click", () => {
+    const chosen = [...historyDialog.querySelectorAll("[data-area]:checked")].map((el) => areas[el.dataset.area]);
+    if (!chosen.length) return alert(t("Nichts ausgewählt."));
+    // Everything ticked is the whole version.
+    restoreRevision(rev, history, chosen.length < areas.length ? chosen.flatMap((a) => a.fields) : null);
+  });
+  historyDialog.querySelector(".history-view-sheet").replaceChildren(root);
+  bindSheetTabs(root, () => {});
+  historyDialog.querySelector("[data-back]").addEventListener("click", () => renderHistory(history));
+}
+
+async function restoreRevision(rev, history, fields = null) {
+  // Going back behind changes of the Spielleiter (damage, loot, XP of a session) is allowed, but not by accident.
+  const undone = history.filter((h) => h.rev > rev && h.author === "kampagnenbuch");
+  if (!confirm(undone.length
+    ? t("Achtung: Damit gehen die Änderungen des Spielleiters seit dem {date} verloren, zum Beispiel Trefferpunkte, Beute oder Erfahrung aus der Session. Der Spielleiter bekommt beim nächsten Abgleich einen Hinweis.\n\nTrotzdem wiederherstellen?",
+      { date: fmtDateTime(undone[undone.length - 1].created_at) })
+    : fields ? t("Die gewählten Bereiche wiederherstellen? Der Rest bleibt, wie er ist.")
+    : t("Diese Version wiederherstellen? Das legt eine neue Version mit diesem alten Stand an, die jetzige bleibt im Verlauf."))) return;
+  try {
+    current = await api(`${API}/characters/${current.id}/restore`, "POST", { rev, base_rev: history[0].rev, fields });
+  } catch (err) {
+    if (err.status === 409) {
+      // Saved elsewhere since the list was loaded: show what is new before asking again.
+      renderHistory(await api(`${API}/characters/${current.id}/history`));
+      alert(t("Der Charakter wurde inzwischen anderswo geändert. Der Verlauf ist neu geladen, bitte nochmals wählen."));
+      return;
+    }
+    return showStatus(t("Nicht wiederhergestellt. Verbindung prüfen."), "error");
+  }
+  historyDialog.close();
+  await loadSpells(current.stat_block && current.stat_block.class_key, current.stat_block);
+  renderSheet();
+  showStatus(t("Wiederhergestellt."), "ok");
+  setTimeout(() => showStatus(""), 2000);
+}
 
 // ---------- share link (share.py) ----------
 // A link of its own per character, for the DM: it downloads this one character, nothing else.
@@ -642,7 +801,7 @@ function renderDates() {
   closeVotePopover();
   backBtn.hidden = false;
   statusBtn.hidden = true;
-  for (const id of ["edit-btn", "levelup-btn", "print-btn", "download-btn", "share-btn", "delete-btn", "save-btn", "cancel-btn"]) document.getElementById(id).hidden = true;
+  for (const id of ["edit-btn", "levelup-btn", "print-btn", "download-btn", "history-btn", "share-btn", "delete-btn", "save-btn", "cancel-btn"]) document.getElementById(id).hidden = true;
   document.getElementById("campaign-name").textContent = campaignTitle();
   document.title = `${t("Termine")} – ${campaign.name}`;
 

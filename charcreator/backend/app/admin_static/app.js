@@ -82,11 +82,28 @@ async function loadCampaigns() {
         <span class="link-label">${t("Link für Spieler:")}</span>
         <span class="copy-link" title="${t("Klicken, um zu kopieren")}">${escapeHtml(link)}</span>
       </div>
+      <div class="campaign-sync">
+        <span class="link-label">${t("Abgleich mit dem Kampagnenbuch:")}</span>
+        <span>${c.has_sync_key ? t("eingerichtet") : t("kein Schlüssel")}</span>
+        <button data-sync-create>${c.has_sync_key ? t("Neuen Schlüssel erzeugen") : t("Abgleich-Schlüssel erzeugen")}</button>
+        ${c.has_sync_key ? `<button data-sync-revoke>${t("Zurückziehen")}</button>` : ""}
+      </div>
     `;
     entry.querySelector(".copy-link").addEventListener("click", (e) => {
       navigator.clipboard.writeText(link);
       e.target.textContent = t("kopiert!");
       setTimeout(() => (e.target.textContent = link), 1000);
+    });
+    entry.querySelector("[data-sync-create]").addEventListener("click", async () => {
+      if (c.has_sync_key && !confirm(t("Neuen Schlüssel erzeugen? Der bisherige gilt dann nicht mehr, im Kampagnenbuch muss der neue eingetragen werden."))) return;
+      const { sync_key } = await api(`/api/admin/campaigns/${c.id}/sync-key`, { method: "POST" });
+      await loadCampaigns();
+      showSyncKey(c, sync_key);
+    });
+    entry.querySelector("[data-sync-revoke]")?.addEventListener("click", async () => {
+      if (!confirm(t("Schlüssel zurückziehen? Das Kampagnenbuch kann \"{name}\" dann nicht mehr abgleichen.", { name: c.name }))) return;
+      await api(`/api/admin/campaigns/${c.id}/sync-key`, { method: "DELETE" });
+      loadCampaigns();
     });
     entry.querySelector("[data-password]").addEventListener("click", async () => {
       const pw = prompt(t("Neues Passwort für \"{name}\" (leer lassen, um es zu entfernen):", { name: c.name }));
@@ -103,10 +120,31 @@ async function loadCampaigns() {
       await api(`/api/admin/campaigns/${c.id}`, { method: "DELETE" });
       loadCampaigns();
     });
+    entry.dataset.campaign = c.id;
     list.appendChild(entry);
   }
   renderDatesCampaignSelect();
   renderCharactersCampaignSelect();
+}
+
+// The three values the Kampagnenbuch asks for, below the campaign. The key is stored hashed only, so this
+// is the one time it can be read; the next loadCampaigns() removes it.
+function showSyncKey(c, key) {
+  const box = document.createElement("div");
+  box.className = "sync-key-box";
+  box.innerHTML = `
+    <p>${t("Im Kampagnenbuch unter „⚙ Einrichtung → Charakter-Abgleich“ eintragen. Der Schlüssel wird nur jetzt angezeigt.")}</p>
+    <dl>${[[t("Adresse"), location.origin], [t("Kampagnen-Token"), c.token], [t("Schlüssel"), key]].map(([label, value]) => `
+      <dt>${label}</dt><dd class="copy-link" title="${t("Klicken, um zu kopieren")}">${escapeHtml(value)}</dd>`).join("")}</dl>`;
+  box.querySelectorAll(".copy-link").forEach((el) => {
+    const value = el.textContent;
+    el.addEventListener("click", () => {
+      navigator.clipboard.writeText(value);
+      el.textContent = t("kopiert!");
+      setTimeout(() => (el.textContent = value), 1000);
+    });
+  });
+  document.querySelector(`.campaign-entry[data-campaign="${c.id}"]`)?.append(box);
 }
 
 document.querySelector("#new-campaign").addEventListener("submit", async (e) => {

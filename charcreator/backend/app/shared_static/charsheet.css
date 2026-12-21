@@ -1285,3 +1285,116 @@ button.pc-pip { cursor: pointer; }
 .pc-magic-row { flex-wrap: wrap; align-items: center; }
 .char-sheet .pc-magic-row select[data-magic-bonus] { flex: 0 0 auto; width: auto; }
 .char-sheet .pc-magic-row select[data-magic-base] { flex: 1 1 140px; }
+
+/* Picture tiles with an icon in a medal (creation wizard and level-up), icons from levelup-icons.svg
+   or creation-icons.svg. --wz-c: accent colour of the chosen tile. */
+.lu .wz-tiles-head { margin: 10px 0 6px; font-size: 0.8rem; font-weight: 600; color: #7a6a52; }
+.lu .wz-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.lu .wz-tiles-class { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.lu .wz-tile {
+  --wz-c: #5c2e1a;
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 6px 8px; border: 1px solid #d6c8ad; border-radius: 10px; background: #fffdf8;
+  color: #2b2118; font: inherit; text-align: center; cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
+}
+.lu .wz-tile:hover { transform: translateY(-1px); box-shadow: 0 3px 10px rgba(60, 40, 20, 0.2); }
+.lu .wz-tile:focus-visible { outline: 2px solid #8c2a24; outline-offset: 2px; }
+.lu .wz-tile[aria-pressed="true"] { border-color: var(--wz-c); box-shadow: 0 0 0 2px var(--wz-c), 0 3px 10px rgba(60, 40, 20, 0.2); }
+.lu .wz-medal {
+  display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%;
+  border: 2px solid #b08a2a; background: radial-gradient(circle at 35% 30%, #3a2c20, #1f1812); color: #f3dca0;
+}
+.lu .wz-tile[aria-pressed="true"] .wz-medal { border-color: #e9cf7a; background: var(--wz-c); color: #fff; }
+.lu .wz-tile-icon { width: 36px; height: 36px; }
+.lu .wz-tile-name { hyphens: auto; font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif; font-size: 0.98rem; line-height: 1.15; }
+.lu .wz-tile-line { font-size: 0.72rem; color: #7a6a52; line-height: 1.2; }
+.lu .wz-tile-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.lu .wz-tile-stats span { padding: 0 6px; border-radius: 999px; background: #ece4d4; font-size: 0.68rem; }
+.lu .wz-variants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; padding: 8px 10px; border: 1px solid #d6c8ad; border-radius: 10px; background: #fffdf8; }
+.lu .wz-variants-head { width: 100%; font-size: 0.8rem; font-weight: 600; color: #7a6a52; }
+.lu .wz-chip { padding: 3px 12px; border: 1px solid #c9b48a; border-radius: 999px; background: #f5f0e6; color: #2b2118; font: inherit; font-size: 0.88rem; cursor: pointer; }
+.lu .wz-chip[aria-pressed="true"] { background: #8c2a24; border-color: #8c2a24; color: #fff; }
+.lu .wz-tile-hint { margin: 4px 0 0; font-size: 0.68rem; color: #7a6a52; }
+.lu .wz-tile-hint a { color: inherit; }
+/* Small icon in front of a text (step bar, headings, choices). */
+.lu-icon { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 4px; color: #8c2a24; flex: none; }
+.lu .lu-steps li.done:has(.lu-icon)::before { content: none; }
+.lu .lu-steps li.done .lu-icon { color: #3f6b22; opacity: 1; }
+.lu .lu-steps .lu-icon { width: 1em; height: 1em; margin-right: 2px; color: inherit; opacity: 0.8; }
+.lu .wz-tile-text { font-size: 0.72rem; color: #5a4a36; line-height: 1.25; text-align: left; }
+.lu .wz-tiles-sub { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
+/* Register "Beschreibung" (and its part below the sheet without registers, a page of its own in print). */
+.pc-looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; margin-bottom: 8px; }
+.pc-describe { margin-top: 14px; }
+.pc-describe-title { margin: 0 0 8px; font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif; font-size: 1.1rem; color: var(--cs-ink); }
+.pc-tabbed .pc-describe-title { display: none; }
+.pc-attacks.pc-describe-list { table-layout: fixed; width: 100%; }
+.pc-describe-list th:nth-child(1) { width: 38%; }
+.pc-describe-list th:nth-child(2) { width: 27%; }
+.pc-describe-list select, .pc-describe-list input { width: 100%; box-sizing: border-box; }
+@media print {
+  .pc-describe { break-before: page; }
+}
+@media (max-width: 560px) {
+  .pc-looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.pc-image-panel { padding: 8px; }
+.pc-image { display: block; width: 100%; max-height: 560px; object-fit: contain; border-radius: 6px; background: #1f1812; }
+.pc-image-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pc-image-tools label { cursor: pointer; }
+.pc-image-add {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 24px 12px; text-align: center;
+  border: 2px dashed #c9b48a; border-radius: 8px; cursor: pointer; color: #5a4a36;
+}
+.pc-image-add:hover { border-color: #8c2a24; }
+@media print {
+  .pc-image-tools, .pc-image-add { display: none; }
+  .pc-image { max-height: 140mm; background: none; }
+}
+
+/* ---------- look of the class (classLook in charsheet.js: data-class and --cs-class on .pc-sheet) ---------- */
+
+.pc-sheet { --cs-accent: var(--cs-class, var(--cs-ink)); border-top: 6px solid var(--cs-accent); }
+.pc-sheet .cs-name { border-bottom-color: var(--cs-accent); box-shadow: inset 0 -3px 0 var(--cs-accent); }
+.pc-sheet .cs-panel-title { border-bottom: 2px solid var(--cs-accent); }
+.char-sheet.pc-sheet .pc-tab.active { box-shadow: inset 0 3px 0 var(--cs-accent); }
+.pc-sheet .pc-tabs { border-bottom-color: var(--cs-accent); }
+
+/* The portrait in a double frame of the class colour, the class's medal below it. */
+.pc-portrait-frame { position: relative; flex: 0 0 auto; margin: 4px 4px 14px; }
+.pc-sheet .pc-portrait-frame .pc-portrait {
+  border-color: var(--cs-accent);
+  box-shadow: 0 0 0 2px var(--cs-paper), 0 0 0 4px var(--cs-accent);
+}
+.pc-medal {
+  position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%);
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  border: 2px solid #b08a2a; background: var(--cs-accent); color: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+}
+.pc-medal-icon { width: 20px; height: 20px; fill: currentColor; }
+@container (max-width: 640px) {
+  .pc-medal { width: 26px; height: 26px; bottom: -13px; }
+  .pc-medal-icon { width: 16px; height: 16px; }
+}
+@media print {
+  /* No dark areas on paper: a light medal with a coloured outline. */
+  .pc-medal { background: #fff; color: var(--cs-accent); border-color: var(--cs-accent); box-shadow: none; }
+}
+
+/* Features of a class by level, each level folded (optionInfoHtml with byLevel). */
+.pc-info-levels { margin: 8px 0; }
+.pc-info-levels-head { margin: 0 0 4px; }
+.pc-info-level { margin: 0 0 4px; border: 1px solid #d6c8ad; border-radius: 8px; background: #fffdf8; }
+.pc-info-level > summary { padding: 6px 10px; cursor: pointer; line-height: 1.35; }
+.pc-info-level > summary .pc-hint { margin-left: 4px; }
+.pc-info-level[open] > summary { border-bottom: 1px solid #e3d6bb; }
+.pc-info-level > .pc-info-list { margin: 8px 10px 8px 28px; }
+.pc-info-desc { margin: 0 0 8px; }
+.pc-info-desc > summary { cursor: pointer; color: #7d5a1c; }
+/* What a benefit links to, written out below it (optionInfoHtml with expand). */
+.pc-info-sub { margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid #c9b48a; background: rgba(255, 253, 248, 0.7); }
+.pc-info-sub-title { font-weight: 700; }
+.pc-info-sub p { margin: 2px 0 4px; }

@@ -56,8 +56,8 @@ höchsten Grad, den die Stufe erlaubt). Unterstrichene Begriffe zeigen beim Anti
 Die Bewegungsrate rechnet das Blatt aus Volk, Klasse und Rüstung (in m, ft und Feldern à 1,5 m);
 Talente oder Gegenstände kommen über die Anpassung dazu.
 
-Klassen, Unterklassen, Völker und Hintergründe importiert das Kampagnenbuch von Open5e (Menüpunkte
-links, wie Bestiarium und Zauber; SRD-Einträge mit deutschen Namen, 2014 und 2024 getrennt). Auf dem
+Klassen, Unterklassen, Völker und Hintergründe importiert das Kampagnenbuch aus den Wyrmdesk-Inhalten oder
+von Open5e („⇩ Importieren“ auf jeder Seite der Bibliothek; SRD-Einträge mit deutschen Namen, 2014 und 2024 getrennt). Auf dem
 Blatt werden sie per Dropdown gewählt; die Unterklassen passen sich der Klasse an. Bei den Attributen
 trägt man die Grundwerte ein, die Boni von Volk und Hintergrund rechnet das Blatt dazu. Frei
 verteilbare Punkte (z.B. Halbelf, Hintergründe 2024) wählt man unter „Attributserhöhungen“. Kein
@@ -73,17 +73,17 @@ was ein Talent bewirkt (Initiative, Zauber …), trägt man selbst ein. Der Stuf
 der Attributserhöhung die Talente der Bibliothek an, die Charaktererstellung hat einen Schritt
 „Talente“ (Herkunftstalent des Hintergrunds, Talentwahl beim Menschen 2024).
 
-Gekaufte Unterklassen, Völker, Hintergründe und Talente von D&D Beyond kommen über „D&D Beyond-Import“ auf
-den Seiten Unterklassen, Völker, Hintergründe bzw. Talente dazu. Einmalig das Lesezeichen „📋 DDB kopieren“ von dort in
+Gekaufte Unterklassen, Völker, Hintergründe und Talente von D&D Beyond kommen über „⇩ Importieren → D&D Beyond“
+auf jeder Seite der Bibliothek dazu, ebenso Monster und magische Gegenstände aus den Anhängen von Abenteuern. Einmalig das Lesezeichen „📋 DDB kopieren“ von dort in
 die Lesezeichenleiste ziehen (ein älteres „📋 DDB-Unterklassen kopieren“ kann gelöscht werden). Dann
 im eigenen Browser bei D&D Beyond angemeldet eine Klassenseite (für deren Unterklassen, z.B.
 `dndbeyond.com/classes/2-cleric`) oder die Seite eines Volks (`dndbeyond.com/species/13-dwarf`),
-Hintergrunds oder Talents öffnen, das Lesezeichen anklicken, im Kampagnenbuch einfügen und „Lesen“.
+Hintergrunds oder Talents öffnen, das Lesezeichen anklicken, im Kampagnenbuch einfügen und „Vorschau zeigen“.
 Völker, Hintergründe und Talente haben je eine eigene Seite; mehrere
 kann man nacheinander kopieren und untereinander einfügen. Alternativ die Seiten speichern (Strg+S)
 und die Dateien wählen. Das Kampagnenbuch ruft D&D Beyond nie selbst ab. Es zeigt, was es gefunden
-hat; schon vorhandene Einträge (z.B. die SRD-Fassung von Open5e) sind nicht angehakt und werden nur
-ersetzt, wenn man sie anhakt. Die Stufen der Unterklassen-Merkmale liest es aus dem Text („Starting
+hat; schon vorhandene Einträge (z.B. die SRD-Fassung von Open5e) werden ausgelassen, bis man
+in der Vorschau „ersetzen“ oder „als Kopie dazu“ wählt. Die Stufen der Unterklassen-Merkmale liest es aus dem Text („Starting
 at 6th level“). Ob 2014 oder 2024 gilt, schätzt es bei Unterklassen aus den „Legacy“-Markierungen,
 bei Hintergründen daraus, ob sie Attributswerte und ein Talent geben, bei Talenten aus der Zeile
 „General Feat (Prerequisite: …)“, die nur 2024-Talente haben, bei Völkern aus der „Legacy“-Markierung
@@ -158,8 +158,8 @@ Nie `docker compose down -v` ausführen: das löscht die Volumes und damit alle 
 
 ## Native App statt Docker (Kampagnenbuch)
 
-Für Windows und Linux gibt es das Kampagnenbuch (mit Tracker und Battlemap) auch als native,
-installationsfreie App ohne Docker: `dmtool/desktop` baut mit PyInstaller aus demselben,
+Für Windows und Linux gibt es das Kampagnenbuch (mit Tracker und Battlemap) auch als native
+App ohne Docker: `dmtool/desktop` baut mit PyInstaller aus demselben,
 unveränderten Code (`dmtool/backend/app`) eine eigenständige `.exe` bzw. ein Linux-Programm. Zwei
 Fenster statt Browser-Tabs: „Wyrmdesk – Spielleiter“ (Kampagnenbuch, Tracker, Battlemap in einem
 Fenster) und „Wyrmdesk – Beamer“ (zieht man von Hand auf den Projektor/zweiten Bildschirm, dort
@@ -174,8 +174,10 @@ Die Daten liegen dabei nicht in einem Docker-Volume, sondern unter `~/.local/sha
 (Linux) bzw. `%LOCALAPPDATA%\Wyrmdesk\` (Windows). Build-Anleitung: `dmtool/desktop/README.md`.
 Voraussetzung ist die System-eigene Web-Engine (Windows: WebView2, meist über Edge vorhanden;
 Linux: WebKitGTK, meist Teil des Desktop-Unterbaus) - `pywebview` bringt anders als Electron keine
-eigene mit. Ein fertiges Installationspaket (mit Signatur) gibt es noch nicht, nur das rohe,
-lauffähige Programm aus dem Build.
+eigene mit. Fertige Pakete (Windows-Installer, `.deb` und AppImage) liegen auf
+[wyrmdesk.ch](https://www.wyrmdesk.ch/de/download) und bei den
+[Releases](https://github.com/OldNr7/Wyrmdesk/releases). Sie sind nicht digital signiert, Windows warnt
+deshalb beim ersten Start. Schritt für Schritt steht die Installation im Handbuch, Kapitel 2.
 
 ## Daten übernehmen
 
@@ -241,7 +243,7 @@ Ein Release:
 
 Statt direkt von Open5e lässt sich die Bibliothek aus den **Wyrmdesk-Inhalten** füllen: dasselbe SRD
 (5.1 und 5.2), als Dateien auf wyrmdesk.ch, mit deutschen Texten für den Übersetzungsspeicher. In
-jeder Bibliotheksseite beim Massenimport „Wyrmdesk-Inhalte: SRD mit deutschen Texten“ wählen. Ein
+jeder Bibliotheksseite „⇩ Importieren → Wyrmdesk-Inhalte“ wählen, auf Wunsch alle Bereiche auf einmal. Ein
 DeepL-Schlüssel ist dafür nicht nötig; Monster bekommen bei deutscher Oberfläche gleich den deutschen
 Wertekasten. Ein erneuter Import überspringt Vorhandenes und bringt neue Übersetzungen mit.
 
@@ -250,7 +252,7 @@ Die Adresse ist `https://www.wyrmdesk.ch/inhalte/srd/`; zum Testen gegen eine an
 
 Erzeugt werden die Dateien mit `tools/srd_export.py` (Python-Umgebung des Kampagnenbuchs, z. B.
 `dmtool/desktop/.venv`), Ziel ist der Ordner `inhalte/srd` im Website-Repo. Das Skript holt die
-Einträge über den Open5e-Import des Kampagnenbuchs, nimmt vorhandene deutsche Zeilen aus früheren
+Einträge mit dem Open5e-Import des Kampagnenbuchs, nimmt vorhandene deutsche Zeilen aus früheren
 Läufen und auf Wunsch aus der Datenbank eines Kampagnenbuchs (`--memory`, nur lesend, nur Zeilen, die
 im SRD vorkommen) und übersetzt den Rest mit DeepL (`DEEPL_API_KEY`, höchstens `--max-chars` Zeichen
 pro Lauf). Waffen und natürliche Angriffe haben feste deutsche Namen (`FIXED_TERMS` in
@@ -265,6 +267,38 @@ dmtool/desktop/.venv/bin/python tools/srd_export.py --out ../wyrmdesk-webseite/i
 Dabei entsteht auch `charaktererstellung.json`, das Inhaltspaket für die offene Charaktererstellung
 (Klassen, Völker, Hintergründe, Talente, Gegenstände und Zauber mit deutschen Texten, nur SRD). Das
 Skript baut es in einer frischen, temporären Kampagnenbuch-Datenbank mit dem Code des Kampagnenbuchs.
+
+## Bibliotheksdatei (Einträge weitergeben)
+
+„⇧ Exportieren“ auf jeder Seite der Bibliothek schreibt ausgewählte Einträge in eine JSON-Datei
+(`….wyrmdesk.json`), „⇩ Importieren → Datei oder Text“ liest sie wieder. Bilder und die deutschen Texte der
+Einträge stecken in der Datei. Man kann sie auch von Hand oder mit einem Skript schreiben; nötig ist nur der Name, bei
+Monstern dazu `max_hp` und `ac`, bei Unterklassen die Klasse (`parent`, englisch):
+
+```json
+{
+  "format": "wyrmdesk-bibliothek",
+  "name": "Mein Sumpf",
+  "entries": {
+    "monsters": [{
+      "name": "Moorlauerer", "max_hp": 45, "ac": 13, "initiative_bonus": 1, "challenge_rating": "2",
+      "creature_type": "monstrosity",
+      "stat_block": {
+        "size": "Medium", "speed": "30 ft., swim 30 ft.",
+        "abilities": {"str": 16, "dex": 12, "con": 16, "int": 3, "wis": 12, "cha": 6},
+        "special_abilities": [{"name": "Amphibisch", "desc": "Atmet Luft und Wasser."}],
+        "actions": [{"name": "Biss", "desc": "+5 auf den Treffer, 7 (1W8 + 3) Stichschaden."}]
+      }
+    }],
+    "items": [{"name": "Schilflampe", "item_type": "Wondrous item", "rarity": "rare", "requires_attunement": true,
+               "desc": "Sie leuchtet unter Wasser."}],
+    "feats": [{"name": "Sumpfläufer", "desc": "Du ignorierst schwieriges Gelände im Moor."}]
+  }
+}
+```
+
+Bereiche: `monsters`, `items`, `spells`, `classes`, `subclasses`, `races`, `backgrounds`, `feats`. Wie die übrigen
+Felder heissen, zeigt am einfachsten ein Export. Beschädigte Einträge lässt der Import weg und nennt sie.
 
 ## Deutsche Übersetzung der Bibliothek (DeepL)
 
@@ -338,6 +372,28 @@ Auf jedem Charakterblatt der Charaktererstellung gibt es oben:
 Im Kampagnenbuch unter ⚙ Einrichtung → Charaktererstellung nimmt „⬆ Charaktere importieren“ die Datei,
 das Feld darunter den Teilen-Link. Den Link ruft die Seite des Kampagnenbuchs selbst ab (der Browser,
 nicht der Server), er funktioniert also auch in der nativen App, solange der Rechner ins Internet kommt.
+
+## Charaktere laufend mit der Charaktererstellung abgleichen
+
+Spieler bearbeiten ihre Charaktere auch zwischen den Sessions in der Charaktererstellung, das Kampagnenbuch
+gleicht automatisch ab: beim Öffnen der Gruppenliste oder eines Charakters, kurz nach einer Änderung, bei
+Beginn und Ende einer Session und beim Start. Haben beide Seiten dasselbe Feld geändert, entscheidet der DM.
+
+Portrait und grosses Bild gehen mit, bis 10 MB (grössere bleiben im Kampagnenbuch). Wird ein Charakter auf einer
+Seite gelöscht, bleibt er auf der anderen, und die Gruppenliste fragt, was geschehen soll. „Vom Abgleich lösen“
+am Charakterblatt nimmt einen einzelnen Charakter aus. Wird eine Session auf „gespielt“
+gesetzt, bekommt der Stand aller abgeglichenen Charaktere einen Namen im Verlauf (Schnappschuss). Der Verlauf liegt
+nur in der Datenbank der Charaktererstellung: Ihre Sicherung gehört dazu. Hat sich die Bibliothek seit dem letzten Hochladen der
+Charakterinhalte geändert, steht dort ebenfalls ein Hinweis; hochgeladen wird weiterhin von Hand.
+
+Einrichten: in der Verwaltung der Charaktererstellung bei der Kampagne „Abgleich-Schlüssel erzeugen“ und die
+drei angezeigten Werte (Adresse, Kampagnen-Token, Schlüssel) im Kampagnenbuch unter ⚙ Einrichtung →
+Charakter-Abgleich eintragen. Die Verbindung baut immer der Server des Kampagnenbuchs auf (höchstens 3 s Wartezeit); eine Firewall
+muss also nur den Weg vom Kampagnenbuch zur Charaktererstellung erlauben, nie umgekehrt. Der Schlüssel liegt im Klartext in `dmtool.db`, weil er für jeden Abgleich gebraucht wird - und
+damit auch in jeder Sicherung dieser Datei. Beim Zurückziehen eines Schlüssels (in der Charaktererstellung)
+alte Sicherungen des Kampagnenbuchs entsprechend behandeln. Läuft die Charaktererstellung unter HTTPS mit
+einer eigenen CA (selbstsigniertes Zertifikat im Homelab), deren Datei über `SYNC_CA_BUNDLE` angeben; ohne
+die Variable gilt die übliche Zertifikatsprüfung des Systems.
 
 ### Offener Modus (für alle, ohne Spielleitung)
 

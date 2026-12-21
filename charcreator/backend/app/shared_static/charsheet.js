@@ -128,6 +128,16 @@ const SKILLS = [
 ].sort((a, b) => a[1].localeCompare(b[1], UI_LOCALE));
 
 // Stored in German; shown in the UI language.
+// Kinds of a relationship on the "Beschreibung" register (stored German, shown with t()).
+const RELATION_KINDS = [tk("Verbündeter"), tk("Freund"), tk("Familie"), tk("Mentor"), tk("Rivale"), tk("Feind"), tk("Sonstiges")];
+// Short facts about the looks: [key, label, placeholder].
+const LOOK_FIELDS = [
+  ["age", t("Alter"), t("z.B. 47 Jahre")], ["height", tc("Körper", "Grösse"), t("z.B. 1,35 m")], ["weight", t("Gewicht"), t("z.B. 80 kg")],
+  ["eyes", t("Augen"), t("z.B. grau")], ["hair", t("Haare"), t("z.B. roter Bart")], ["skin", t("Haut"), t("z.B. wettergegerbt")],
+];
+// Free-text fields of that register, each stored as is in the stat_block.
+const DESCRIBE_TEXTS = ["appearance", "backstory", "motivation", ...LOOK_FIELDS.map(([k]) => k)];
+
 const ALIGNMENTS = [
   tk("Rechtschaffen gut"), tk("Neutral gut"), tk("Chaotisch gut"),
   tk("Rechtschaffen neutral"), tk("Neutral"), tk("Chaotisch neutral"),
@@ -210,7 +220,6 @@ const CLASSES = {
     skills: [2, ["acrobatics", "animal", "athletics", "history", "insight", "intimidation", "perception", "survival"]],
     profs: t("Alle Rüstungen, Schilde; einfache Waffen, Kriegswaffen"),
     resources: (l) => [
-      [tk("Kampfstil"), t("gewählter Stil")],
       [tk("Durchatmen"), t("1W10 + {n} TP, 1× pro kurzer Rast", { n: l })],
       l >= 2 && [tk("Tatendrang"), t("{n}× pro kurzer Rast", { n: l >= 17 ? 2 : 1 })],
       l >= 5 && [tk("Extra-Angriff"), t("{n} Angriffe pro Aktion", { n: byLevel(l, [[5, 2], [11, 3], [20, 4]]) })],
@@ -254,7 +263,6 @@ const CLASSES = {
     resources: (l) => [
       [tk("Bevorzugter Feind"), t("{n} Feindtyp(en)", { n: byLevel(l, [[1, 1], [6, 2], [14, 3]]) })],
       [tk("Erfahrener Erkunder"), t("{n} bevorzugte(s) Gelände", { n: byLevel(l, [[1, 1], [6, 2], [10, 3]]) })],
-      l >= 2 && [tk("Kampfstil"), t("gewählter Stil")],
       l >= 5 && [tk("Extra-Angriff"), t("2 Angriffe pro Aktion")],
     ],
   },
@@ -761,7 +769,7 @@ function libFeaturesHtml(d, x) {
       const chips = items
         .map((f) => {
           const lvl = key === "features" && f.levels && f.levels.length ? ` <span class="pc-ab">(${t("St. {n}", { n: f.levels[0] })})</span>` : "";
-          return `<span class="pc-chip"><span class="cs-info-link" ${infoAttr(`opt:${o.id}:${key}:${f.i}`)}>${escapeHtml(localized(f.name, f.name_de))}</span>${lvl}</span>`;
+          return `<span class="pc-chip"><span class="cs-info-link" ${infoAttr(`opt:${o.id}:${key}:${f.i}`)}>${escapeHtml(featureName(f))}</span>${lvl}</span>`;
         })
         .join("");
       return `<div class="pc-spell-level"><div class="pc-spell-level-label">${title}: ${escapeHtml(optName(o))}</div><div class="pc-chips">${chips}</div></div>`;
@@ -804,6 +812,30 @@ const featSourceLabel = (s) => {
 // The stored name is the library one as picked ("Magie-Eingeweihter"); shown in the UI language.
 const featLabel = (f) => `${(f.id && optName(optionById(f.id))) || f.name}${f.detail ? ` (${f.detail})` : ""}`;
 
+// Ability Score Improvement levels, if the library has no class entry saying otherwise (SRD 5.1).
+const ASI_LEVELS = { fighter: [4, 6, 8, 12, 14, 16, 19], rogue: [4, 8, 10, 12, 16, 19] };
+const ASI_DEFAULT = [4, 8, 12, 16, 19];
+
+function asiLevels(d) {
+  const o = classOption(d);
+  const f = o && ((o.data || {}).features || []).find((f) => /ability score improvement/i.test(f.name || ""));
+  return f && f.levels && f.levels.length ? f.levels : ASI_LEVELS[d.class_key] || ASI_DEFAULT;
+}
+
+// Why a character has no feats yet, and when the next one can come: by the 2014 rules only instead
+// of an ability score improvement, by the 2024 rules also from the background.
+function noFeatsHintHtml(d) {
+  const lvl = Math.min(20, Math.max(1, parseInt(d.level, 10) || 1));
+  const next = asiLevels(d).find((l) => l > lvl);
+  const rules2024 = classIs2024(d) || !!(d.background_ref && d.background_ref.is_2024);
+  return `<div class="pc-hint">${[
+    t("Noch keine Talente."),
+    rules2024 ? t("Nach den Regeln 2024 gibt der Hintergrund ein Herkunftstalent.")
+      : t("Nach den Regeln 2014 gibt es Talente nur statt einer Attributserhöhung, der Hintergrund gibt keines."),
+    next && t("Nächste Gelegenheit: Stufe {n}.", { n: next }),
+  ].filter(Boolean).join(" ")}</div>`;
+}
+
 // The chosen feats: chips to read, rows with ✕ while editing.
 function featListHtml(d, editable) {
   const feats = d.feats || [];
@@ -816,11 +848,11 @@ function featListHtml(d, editable) {
   if (!editable) {
     return feats.length
       ? `<div class="pc-chips">${feats.map((f) => `<span class="pc-chip">${name(f)}${f.source ? ` <span class="pc-ab">(${esc(featSourceLabel(f.source))})</span>` : ""}</span>`).join("")}</div>`
-      : "";
+      : noFeatsHintHtml(d);
   }
   const rows = feats.map((f, i) => `<div class="pc-feat-row">${name(f)}${f.source ? ` <span class="pc-ab">(${esc(featSourceLabel(f.source))})</span>` : ""}
       <button type="button" class="ghost pc-btn" data-feat-remove="${i}" title="${t("Entfernen")}">✕</button></div>`).join("");
-  return `${rows || `<div class="pc-hint">${t("Noch keine Talente.")}</div>`}${bgHint}`;
+  return `${rows || noFeatsHintHtml(d)}${bgHint}`;
 }
 
 // Editing: a dropdown of the library's feats, grouped by kind, and where the feat comes from.
@@ -844,6 +876,250 @@ function featPickerHtml() {
       <button type="button" class="ghost pc-btn" data-feat-add>${t("+ Talent")}</button>
     </div>`;
 }
+
+// ---------- fighting styles ----------
+// The class's rules decide: a 2014 class (the sheet's own classes are SRD 5.1) chooses from
+// FIGHTING_STYLES and keeps them in sb.fighting_styles [{style, source}]; a 2024 class takes a feat of
+// the kind "Fighting Style" (sb.feats), paladin and ranger may take their alternative instead.
+
+const classIs2024 = (d) => !!(classOption(d) || {}).is_2024;
+const isFightingStyleFeat = (f) => ((optionById(f.id) || {}).data || {}).feat_type === "Fighting Style";
+
+// The levels on which the class and subclass give a fighting style, up to lvl: [{level, src}]. From the
+// library's features ("Fighting Style", "Additional Fighting Style"), else the classes' own table.
+function fightingStyleGrants(d, lvl, subRef = d.subclass_ref) {
+  const out = [];
+  const co = classOption(d);
+  const own = co && ((co.data || {}).features || []).filter((f) => /^fighting style\b/i.test(f.name || "") && (f.levels || []).length);
+  if (own && own.length) for (const f of own) out.push({ level: f.levels[0], src: localized(f.name, f.name_de) });
+  else for (const l of FIGHTING_STYLE_LEVELS[d.class_key] || []) out.push({ level: l, src: t("Kampfstil") });
+  const so = subRef && subRef.id && optionById(subRef.id);
+  const extra = so && ((so.data || {}).features || []).filter((f) => /^additional fighting style\b/i.test(f.name || "") && (f.levels || []).length);
+  if (extra && extra.length) for (const f of extra) out.push({ level: f.levels[0], src: localized(f.name, f.name_de) });
+  else if (subRef && /^champion$/i.test(subRef.name_en || subRef.name || "")) out.push({ level: subRef.is_2024 ? 7 : 10, src: t("Zusätzlicher Kampfstil") });
+  return out.filter((g) => g.level <= lvl).sort((a, b) => a.level - b.level);
+}
+
+// What the character has chosen: 2014 styles and 2024 alternatives, plus fighting style feats.
+function fightingStylesChosen(d) {
+  const styles = (d.fighting_styles || []).filter((s) => FIGHTING_STYLES[s.style]);
+  const feats = (d.feats || []).filter(isFightingStyleFeat);
+  return { styles, feats, count: styles.length + feats.length };
+}
+
+// Styles still to choose on the sheet's level (or lvl, for the level-up): grants minus chosen.
+const fightingStylesMissing = (d, lvl = pcDerived(d).lvl, subRef = d.subclass_ref) =>
+  Math.max(0, fightingStyleGrants(d, lvl, subRef).length - fightingStylesChosen(d).count);
+
+// The styles a character can pick from FIGHTING_STYLES (without the chosen): 2014 the class's list
+// (unknown classes: all six), 2024 only the class's alternative.
+function fightingStyleChoices(d) {
+  const have = new Set((d.fighting_styles || []).map((s) => s.style));
+  const keys = classIs2024(d)
+    ? Object.keys(FIGHTING_STYLES).filter((k) => FIGHTING_STYLES[k][3] && FIGHTING_STYLES[k][3] === (classInfo(d.class_key, d.class_ref) || {}).en)
+    : FIGHTING_STYLE_LISTS[d.class_key] || FIGHTING_STYLE_LISTS.fighter;
+  return keys.filter((k) => !have.has(k));
+}
+
+// 2024: the library's fighting style feats (same rules first), without those the character has.
+function fightingStyleFeatChoices(d) {
+  const have = new Set((d.feats || []).map((f) => f.id));
+  const all = charOptions("feats").filter((o) => (o.data || {}).feat_type === "Fighting Style" && !have.has(o.id));
+  const same = all.filter((o) => !!o.is_2024 === classIs2024(d));
+  return same.length ? same : all;
+}
+
+const fightingStyleName = (key) => (FIGHTING_STYLES[key] ? FIGHTING_STYLES[key][0] : key);
+
+// " (Zusätzlicher Kampfstil)" behind "Kampfstil" in a sentence, nothing when the feature has that name.
+const fightingStyleSrc = (g) => (!g || /^(kampfstil|fighting style)$/i.test(g.src) ? "" : ` (${escapeHtml(g.src)})`);
+
+// The "Kampfstil" line under the class features: the chosen names, or what is still open.
+function fightingStyleText(d, lvl) {
+  const { styles, feats } = fightingStylesChosen(d);
+  const names = [...styles.map((s) => fightingStyleName(s.style)), ...feats.map(featLabel)];
+  const missing = fightingStylesMissing(d, lvl);
+  if (!names.length) return t("noch nicht gewählt");
+  return names.join(", ") + (missing ? ` (${t("noch {n} offen", { n: missing })})` : "");
+}
+
+// The choice in the creation wizard and the level-up: one box per style (2014 list, 2024 alternative)
+// and per fighting style feat (2024), with what it does. d: the character without this choice;
+// picked: { styles: [keys], feats: [library ids as strings] }; need: how many to choose.
+// The page handles [data-pick-style] and [data-pick-style-feat]. Empty when there is nothing to offer.
+function fightingStylePickHtml(d, picked, need) {
+  const esc = (v) => escapeHtml(String(v ?? ""));
+  const chosen = picked.styles.length + picked.feats.length;
+  const row = (attr, val, on, title, text) => `<label class="wz-check"><input type="checkbox" ${attr}="${esc(val)}" ${on ? "checked" : ""} ${!on && chosen >= need ? "disabled" : ""} />
+      <span>${title}<br><span class="pc-hint">${text}</span></span></label>`;
+  const short = (o) => {
+    const s = String(localized(o.desc, o.desc_de) || "").replace(/[*_#>|]/g, "").replace(/\s+/g, " ").trim();
+    return esc(s.length > 220 ? `${s.slice(0, 220).replace(/\s\S*$/, "")} …` : s);
+  };
+  const feats = classIs2024(d) ? fightingStyleFeatChoices(d) : [];
+  return [
+    ...feats.map((o) => row("data-pick-style-feat", o.id, picked.feats.includes(String(o.id)),
+      `${iconSvg(fightingStyleIcon(o.name_en || o.name), "lu-icon")}<b class="cs-info-link" ${infoAttr(`opt:${o.id}`)}>${esc(optName(o))}</b> <span class="pc-ab">(${t("Talent")})</span>`, short(o))),
+    ...fightingStyleChoices(d).map((k) => {
+      const [name, en, text] = FIGHTING_STYLES[k];
+      return row("data-pick-style", k, picked.styles.includes(k),
+        `${iconSvg(fightingStyleIcon(k), "lu-icon")}<b class="cs-info-link" ${infoAttr(`style:${k}`)}>${esc(name)}</b>${UI_DE ? ` <span class="pc-ab">(${en})</span>` : ""}`, esc(text));
+    }),
+  ].join("");
+}
+
+// The picks as stored: styles for sb.fighting_styles, feats for sb.feats (source "Stufe n").
+function fightingStylePicked(picked, level) {
+  return {
+    styles: picked.styles.map((k) => ({ style: k, source: `Stufe ${level}` })),
+    feats: picked.feats.map((id) => optionById(Number(id))).filter(Boolean).map((o) => ({ ...optionRef(o), source: `Stufe ${level}` })),
+  };
+}
+
+// The chosen styles: chips with their explanation, rows with ✕ and a dropdown while editing.
+function fightingStyleListHtml(d, editable) {
+  const esc = (v) => escapeHtml(String(v ?? ""));
+  const x = pcDerived(d);
+  const grants = fightingStyleGrants(d, x.lvl);
+  const { styles, feats } = fightingStylesChosen(d);
+  if (!grants.length && !styles.length) return "";
+  const name = (s) => `<span class="cs-info-link" ${infoAttr(`style:${s.style}`)}>${esc(fightingStyleName(s.style))}</span>`;
+  const source = (s) => (s.source ? ` <span class="pc-ab">(${esc(featSourceLabel(s.source))})</span>` : "");
+  const missing = fightingStylesMissing(d, x.lvl);
+  const is2024 = classIs2024(d);
+  const open = missing
+    ? `<div class="pc-hint pc-warn">${is2024
+      ? t("Noch {n} offen: ein Kampfstil-Talent unter „Talente“ wählen.", { n: missing })
+      : editable ? t("Noch {n} offen.", { n: missing }) : t("Noch {n} offen: unter „Bearbeiten“ oder beim Stufenaufstieg wählen.", { n: missing })}</div>`
+    : "";
+  if (!editable) {
+    const chips = [...styles.map((s) => `<span class="pc-chip">${name(s)}${source(s)}</span>`),
+      ...feats.map((f) => `<span class="pc-chip"><span class="cs-info-link" ${infoAttr(`opt:${f.id}`)}>${esc(featLabel(f))}</span></span>`)];
+    return `<div class="cs-panel-title pc-sub">${t("Kampfstil")}</div>${chips.length ? `<div class="pc-chips">${chips.join("")}</div>` : ""}${open}`;
+  }
+  const rows = styles.map((s, i) => `<div class="pc-feat-row">${name(s)}${source(s)}
+      <button type="button" class="ghost pc-btn" data-style-remove="${i}" title="${t("Entfernen")}">✕</button></div>`).join("");
+  // Only while one is open: more than the rules give is for the DM to allow (then via "Merkmale").
+  const choices = missing ? fightingStyleChoices(d) : [];
+  const picker = choices.length
+    ? `<div class="pc-feat-pick"><select data-style-pick><option value="">${t("-- Kampfstil --")}</option>${choices
+        .map((k) => `<option value="${k}">${esc(fightingStyleName(k))}</option>`).join("")}</select>
+        <button type="button" class="ghost pc-btn" data-style-add>${t("+ Kampfstil")}</button></div>`
+    : "";
+  return `<div class="cs-panel-title pc-sub">${t("Kampfstil")}</div>${rows}${open}${picker}`;
+}
+
+// ---------- icons ----------
+// Symbols of /shared/levelup-icons.svg (game-icons.net, CC BY 3.0), for the level-up and the creation
+// wizard in both tools. tools/creation-icons.py builds the sprite from the names between the two marks
+// below, so a new icon only needs its name here (and a run of the script). Keys: English names in lower
+// case; both rules editions of an entry share an icon. Look them up on https://game-icons.net.
+// icons:start
+const CLASS_ICONS = {
+  barbarian: "battle-axe", bard: "lyre", cleric: "holy-symbol", druid: "oak-leaf", fighter: "crossed-swords",
+  monk: "fist", paladin: "templar-shield", ranger: "high-shot", rogue: "cloak-dagger", sorcerer: "fire-ray",
+  warlock: "warlock-eye", wizard: "wizard-staff", marshal: "knight-banner", mechanist: "gear-hammer",
+};
+// The colour of each class: wizard tiles, the frame and medal of the portrait and the accent of the sheet.
+const CLASS_COLORS = {
+  barbarian: "#9b2c22", bard: "#7a3f8c", cleric: "#a07a12", druid: "#3f6b22", fighter: "#55606b", monk: "#9a6a1c",
+  paladin: "#6f7f8c", ranger: "#2f5d3a", rogue: "#3a3530", sorcerer: "#b8521a", warlock: "#4b2a6b", wizard: "#2b4f86",
+  marshal: "#7a1f1f", mechanist: "#8a5a2b",
+};
+const SUBCLASS_ICONS = {
+  // Fighter
+  "champion": "laurel-crown", "battle master": "chess-knight", "arcane archer": "frozen-arrow", "cavalier": "mounted-knight",
+  "eldritch knight": "rune-sword", "psi warrior": "brain", "purple dragon knight": "dragon-shield", "banneret": "dragon-shield",
+  "rune knight": "rune-stone", "samurai": "samurai-helmet", "gunslinger": "revolver", "echo knight": "shadow-follower",
+  // Barbarian
+  "path of the berserker": "enrage", "path of the totem warrior": "totem-head", "path of the ancestral guardian": "ghost-ally",
+  "path of the battlerager": "spiked-armor", "path of the beast": "claw-slashes", "path of the storm herald": "lightning-arc",
+  "path of the zealot": "burning-passion", "path of wild magic": "magic-swirl", "path of the wild heart": "wolf-howl",
+  "path of the world tree": "tree-roots",
+  // Bard
+  "college of lore": "book-cover", "college of creation": "sparkles", "college of eloquence": "talk", "college of glamour": "butterfly",
+  "college of swords": "sword-spin", "college of valor": "trumpet-flag", "college of whispers": "hooded-figure",
+  "college of dance": "spinning-ribbons",
+  // Cleric
+  "life domain": "health-normal", "arcana domain": "magic-palm", "death domain": "death-skull", "forge domain": "anvil-impact",
+  "grave domain": "tombstone", "knowledge domain": "book-aura", "light domain": "sunbeams", "nature domain": "leaf-swirl",
+  "order domain": "scales", "peace domain": "dove", "tempest domain": "lightning-helix", "trickery domain": "jester-hat",
+  "twilight domain": "night-sky", "war domain": "crossed-axes",
+  // Druid
+  "circle of the land": "forest", "circle of dreams": "dream-catcher", "circle of spores": "mushroom-gills",
+  "circle of stars": "star-formation", "circle of the stars": "star-formation", "circle of the moon": "moon",
+  "circle of the shepherd": "sheep", "circle of wildfire": "flame", "circle of the sea": "wave-crest",
+  // Monk
+  "way of the open hand": "open-palm", "warrior of the open hand": "open-palm", "way of mercy": "plague-doctor-profile",
+  "warrior of mercy": "plague-doctor-profile", "way of shadow": "ninja-mask", "warrior of shadow": "ninja-mask",
+  "way of the ascendant dragon": "dragon-breath", "way of the astral self": "aura", "way of the drunken master": "beer-stein",
+  "way of the four elements": "triple-yin", "warrior of the elements": "triple-yin", "way of the kensei": "katana",
+  "way of the long death": "grim-reaper", "way of the sun soul": "sun-radiations", "way of the cobalt soul": "book-pile",
+  // Paladin
+  "oath of devotion": "holy-grail", "oath of conquest": "crowned-skull", "oath of glory": "laurels", "oath of redemption": "healing",
+  "oath of the ancients": "oak", "oath of the crown": "queen-crown", "oath of the watchers": "watchtower",
+  "oath of vengeance": "bloody-sword", "oathbreaker": "cracked-shield", "oath of the open sea": "anchor",
+  // Ranger
+  "hunter": "target-arrows", "beast master": "wolf-head", "drakewarden": "wyvern", "fey wanderer": "butterfly-flower",
+  "gloom stalker": "night-vision", "horizon walker": "portal", "monster slayer": "stake-hammer", "swarmkeeper": "bee",
+  // Rogue
+  "thief": "lock-picking", "arcane trickster": "magic-hat", "assassin": "dripping-knife", "inquisitive": "magnifying-glass",
+  "mastermind": "puppet", "phantom": "ghost", "scout": "binoculars", "soulknife": "spectre", "swashbuckler": "pirate-hat",
+  // Sorcerer
+  "draconic bloodline": "dragon-spiral", "draconic sorcery": "dragon-spiral", "wild magic": "unstable-orb",
+  "wild magic sorcery": "unstable-orb", "aberrant mind": "brain-tentacle", "aberrant sorcery": "brain-tentacle",
+  "clockwork soul": "gears", "clockwork sorcery": "gears", "divine soul": "angel-wings", "shadow magic": "shadow-grasp",
+  "storm sorcery": "lightning-storm",
+  // Warlock
+  "the fiend": "horned-skull", "fiend patron": "horned-skull", "the archfey": "fairy", "archfey patron": "fairy",
+  "the celestial": "angel-outfit", "celestial patron": "angel-outfit", "the fathomless": "kraken-tentacle", "the genie": "magic-lamp",
+  "the great old one": "tentacles-skull", "great old one patron": "tentacles-skull", "the hexblade": "cursed-star",
+  "the undying": "hourglass",
+  // Wizard
+  "school of evocation": "fire-spell-cast", "evoker": "fire-spell-cast", "school of abjuration": "magic-shield", "abjurer": "magic-shield",
+  "school of conjuration": "magic-portal", "school of divination": "crystal-ball", "diviner": "crystal-ball",
+  "school of enchantment": "charm", "school of illusion": "drama-masks", "illusionist": "drama-masks",
+  "school of necromancy": "raise-skeleton", "school of transmutation": "potion-ball", "bladesinging": "spiral-hilt",
+  "order of scribes": "scroll-quill", "war magic": "spell-book",
+  // Marshal, Mechanist (Open5e)
+  "gambling general": "rolling-dices", "swift strategist": "sprint", "talented tactician": "chess-king", "metallurgist": "anvil",
+};
+const FIGHTING_STYLE_ICONS = {
+  archery: "archery-target", defense: "checked-shield", dueling: "fencer", great: "broadsword", protection: "shield-reflect",
+  twoweapon: "crossed-sabres", blessed: "holy-symbol", druidic: "oak-leaf",
+};
+// Kinds of feats (feat_type of the library), and the ability score improvement.
+const FEAT_TYPE_ICONS = { Origin: "sprout", General: "star-formation", "Fighting Style": "swords-emblem", "Epic Boon": "star-swirl", asi: "muscle-up" };
+// Steps of the level-up and the creation wizard (their key).
+const STEP_ICONS = {
+  overview: "upgrade", subclass: "stairs-goal", subgrants: "scroll-unfurled", style: "swords-emblem", asi: "muscle-up",
+  hp: "heart-plus", spells: "spell-book", finish: "check-mark", race: "vitruvian-man", class: "crossed-swords",
+  background: "scroll-unfurled", feats: "star-formation", abilities: "muscle-up", skills: "skills", languages: "talk",
+  equipment: "knapsack", sheet: "scroll-quill", personality: "drama-masks",
+};
+// The four personality fields (creation wizard, personality.js).
+const PERSONALITY_ICONS = { personality: "talk", ideals: "lighthouse", bonds: "linked-rings", flaws: "cracked-mask" };
+// icons:end
+
+// <svg> of a symbol; cls: the CSS class (wz-tile-icon in a medal, lu-icon inline).
+const iconSvg = (id, cls = "wz-tile-icon") => (id ? `<svg class="${cls}" aria-hidden="true"><use href="/shared/levelup-icons.svg#${id}"/></svg>` : "");
+// The icon of a subclass: its own, else its class's.
+const subclassIcon = (o, cls) => SUBCLASS_ICONS[String((o && (o.name_en || o.name)) || "").trim().toLowerCase()]
+  || CLASS_ICONS[(cls && cls.en) || String((o && o.parent) || "").toLowerCase()] || "crossed-swords";
+// The icon of a fighting style, by key or by the English name of a 2024 feat ("Great Weapon Fighting").
+const fightingStyleIcon = (k) => FIGHTING_STYLE_ICONS[k]
+  || FIGHTING_STYLE_ICONS[Object.keys(FIGHTING_STYLES).find((s) => FIGHTING_STYLES[s][1].toLowerCase() === String(k || "").trim().toLowerCase())]
+  || FEAT_TYPE_ICONS["Fighting Style"];
+// The look of a class on the sheet: attributes for .pc-sheet (data-class, --cs-class) and the medal under
+// the portrait. Classes without a colour of their own (library classes) keep the ink colour and get no medal.
+const classLook = (cls) => {
+  const en = cls && cls.en;
+  const color = CLASS_COLORS[en];
+  return color
+    ? { attrs: ` data-class="${escapeHtml(en)}" style="--cs-class: ${color}"`, medal: `<span class="pc-medal" title="${escapeHtml(cls.label || "")}">${iconSvg(CLASS_ICONS[en], "pc-medal-icon")}</span>` }
+    : { attrs: "", medal: "" };
+};
+const ICON_CREDIT = '<p class="wz-tile-hint">Icons: <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, CC BY 3.0</p>';
 
 // Full entries, fetched once per page for the explanations.
 const fullOptions = new Map();
@@ -905,6 +1181,11 @@ function benefitLinksHtml(f) {
   return null;
 }
 
+// A feature's name in the UI language; a background's "Feat" comes with "Feat" as its German name too.
+function featureName(f) {
+  return /^feats?$/i.test(String(f.name || "").trim()) && /^(feats?)?$/i.test(String(f.name_de || "").trim()) ? t("Talent") : localized(f.name, f.name_de);
+}
+
 // Which data[] list holds this entry's levelled features, by option kind.
 function optionFeatureKey(o) {
   if (o.kind === "races") return "traits";
@@ -915,7 +1196,10 @@ function optionFeatureKey(o) {
 // Full facts + description for a library entry, including every feature/trait/benefit (with
 // its own text) sorted by the level it's gained at - not just a name, used both for the sheet's
 // info popup and inline in the creation wizard (see creation.js).
-function optionInfoHtml(o) {
+// opts.byLevel: the features grouped by the level they come on, each level folded (its names in the line);
+// opts.foldDesc: a long description folded too; opts.expand: what a benefit links to (the feat, the
+// skills, the tool) written out below it instead of only as links (creation wizard).
+function optionInfoHtml(o, opts = {}) {
   const data = o.data || {};
   const key = optionFeatureKey(o);
   const facts = [
@@ -929,18 +1213,55 @@ function optionInfoHtml(o) {
   ].filter(Boolean);
   const items = (data[key] || []).filter((f) => !SKIP_TRAITS.test(f.name || ""));
   const sorted = [...items].sort((a, b) => (a.levels?.[0] || 0) - (b.levels?.[0] || 0));
-  const featureList = sorted.length
+  const featureItem = (f) => `<li class="pc-info-item"><b>${escapeHtml(featureName(f))}</b>
+      ${benefitLinksHtml(f) || deTextHtml(f.desc, f.desc_de, optionTextHtml)}</li>`;
+  const expanded = (html) => {
+    if (!opts.expand || !html) return "";
+    const box = document.createElement("div");
+    box.innerHTML = html;
+    return [...box.querySelectorAll("[data-info]")].map((el) => {
+      const info = el.dataset.info;
+      let content = null;
+      if (info.startsWith("opt:")) {
+        const sub = optionById(Number(info.split(":")[1]));
+        if (sub) content = [optName(sub), optionInfoHtml(sub)];
+      } else content = sheetInfoContent(el);
+      return content ? `<div class="pc-info-sub"><div class="pc-info-sub-title">${escapeHtml(content[0])}</div>${content[1]}</div>` : "";
+    }).join("");
+  };
+  const byLevel = () => {
+    const levels = new Map();
+    for (const f of sorted) {
+      const lv = (f.levels && f.levels[0]) || 0;
+      if (!levels.has(lv)) levels.set(lv, []);
+      levels.get(lv).push(f);
+    }
+    return [...levels].map(([lv, list]) => `<details class="pc-info-level">
+        <summary><b>${lv ? t("Stufe {n}", { n: lv }) : t("Allgemein")}</b> <span class="pc-hint">${list.map((f) => escapeHtml(featureName(f))).join(" · ")}</span></summary>
+        <ul class="pc-info-list">${list.map(featureItem).join("")}</ul>
+      </details>`).join("");
+  };
+  const featureList = sorted.length && opts.byLevel
+    ? `<div class="pc-info-levels"><p class="pc-info-levels-head"><b>${t("Klassenmerkmale nach Stufe")}</b></p>${byLevel()}</div>`
+    : sorted.length
     ? `<ul class="pc-info-list">${sorted
         .map(
-          (f) => `<li class="pc-info-item">
-            <b>${escapeHtml(localized(f.name, f.name_de))}${f.levels && f.levels.length ? ` <span class="pc-hint">(${t("Stufe {n}", { n: f.levels.join(", ") })})</span>` : ""}</b>
-            ${benefitLinksHtml(f) || deTextHtml(f.desc, f.desc_de, optionTextHtml)}
-          </li>`
+          (f) => {
+            const links = benefitLinksHtml(f);
+            return `<li class="pc-info-item">
+            <b>${escapeHtml(featureName(f))}${f.levels && f.levels.length ? ` <span class="pc-hint">(${t("Stufe {n}", { n: f.levels.join(", ") })})</span>` : ""}</b>
+            ${(opts.expand && expanded(links)) || links || deTextHtml(f.desc, f.desc_de, optionTextHtml)}
+          </li>`;
+          }
         )
         .join("")}</ul>`
     : "";
   const source = o.notes ? `<p class="pc-hint">${escapeHtml(o.notes)}</p>` : "";
-  return `${facts.length ? `<p>${facts.join("<br>")}</p>` : ""}${deTextHtml(o.desc, o.desc_de, optionTextHtml)}${featureList}${source}`;
+  let desc = deTextHtml(o.desc, o.desc_de, optionTextHtml);
+  if (opts.foldDesc && desc && String(o.desc_de || o.desc || "").length > 600) {
+    desc = `<details class="pc-info-desc"><summary>${t("Beschreibung")}</summary>${desc}</details>`;
+  }
+  return `${facts.length ? `<p>${facts.join("<br>")}</p>` : ""}${desc}${featureList}${source}`;
 }
 
 // "opt:<id>" explains a whole entry, "opt:<id>:<list>:<index>" one of its features.
@@ -952,7 +1273,7 @@ async function openOptionInfo(info) {
     const f = ((o.data || {})[key] || [])[Number(index)];
     if (!f) return;
     const lvl = f.levels && f.levels.length ? `<p class="pc-hint">${t("{name}, ab Stufe {n}", { name: escapeHtml(optName(o)), n: f.levels.join(", ") })}</p>` : `<p class="pc-hint">${escapeHtml(optName(o))}</p>`;
-    return showSheetPopup(localized(f.name, f.name_de), lvl + deTextHtml(f.desc, f.desc_de, optionTextHtml));
+    return showSheetPopup(featureName(f), lvl + deTextHtml(f.desc, f.desc_de, optionTextHtml));
   }
   showSheetPopup(optionLabel(o), optionInfoHtml(o));
 }
@@ -1005,6 +1326,8 @@ function pcData(entity) {
     background: sb.background,
     background_ref,
     feats,
+    // Fighting styles chosen as a class feature (2014 rules, see fightingStyleGrants).
+    fighting_styles: Array.isArray(sb.fighting_styles) ? sb.fighting_styles : [],
     alignment: sb.alignment,
     xp: sb.xp,
     inspiration: !!sb.inspiration,
@@ -1027,6 +1350,9 @@ function pcData(entity) {
     ideals: sb.ideals,
     bonds: sb.bonds,
     flaws: sb.flaws,
+    ...Object.fromEntries(DESCRIBE_TEXTS.map((k) => [k, sb[k]])),
+    factions: Array.isArray(sb.factions) ? sb.factions : [],
+    relationships: Array.isArray(sb.relationships) ? sb.relationships : [],
     features: sb.features,
     spells: sb.spells,
     // Equipped in the inventory (see pcEquipment): armor and shield copies, weapons, worn items.
@@ -1073,6 +1399,7 @@ function pcDerived(d) {
     ? `${cls.label}: ${t("{n} aus {list}", { n: cls.skills[0], list: cls.skills[1].map((k) => SKILLS.find((s) => s[0] === k)[1]).join(", ") })}`
     : `${cls.label}: ${t("{n} beliebige", { n: cls.skills[0] })}`;
   x.resources = cls.resources(lvl, m, prof).filter(Boolean);
+  if (fightingStyleGrants(d, lvl).length || d.fighting_styles.length) x.resources.unshift([tk("Kampfstil"), fightingStyleText(d, lvl)]);
 
   const sp = cls.spell;
   if (sp && !(sp.type === "half" && lvl < 2)) {
@@ -1843,8 +2170,9 @@ const libItem = (id) => (id === null || id === undefined ? null : state.items.fi
 function itemArmorFull(it) {
   if (!it) return null;
   const own = itemArmor(it);
-  // A copied "+1 Kettenpanzer" without the bonus filled in still counts the +1 of its name.
-  if (own) return own.bonus ? own : { ...own, bonus: magicBonus(it) };
+  // A copied "+1 Kettenpanzer" without the bonus filled in still counts the +1 of its name; not the
+  // description, where the SRD's plain shield says "AC: 0 +2".
+  if (own) return own.bonus ? own : { ...own, bonus: magicBonus({ name: it.name }) };
   const type = it.item_type || "";
   const m = /^armor\s*\(([^)]+)\)/i.exec(type);
   const isShield = /^shield/i.test(type) || (m && /shield/i.test(m[1]));
@@ -2063,6 +2391,7 @@ const PC_SHEET_TABS = [
   ["gear", t("Ausrüstung"), t("Ausrüstung")],
   ["features", t("Merkmale &amp; Fähigkeiten"), t("Merkmale")],
   ["spells", t("Zauberwirken"), t("Zauber")],
+  ["describe", t("Beschreibung"), t("Beschr.")],
 ];
 
 // Switches the registers of a sheet made with opts.tabs without redrawing it; onChange(key) lets the
@@ -2244,9 +2573,10 @@ function pcSheetHtml(entity, editable, opts = {}) {
   // opts.portraitFallback: picture shown while there is no portrait (the class's, Charaktererstellung).
   const portraitSlot = pcPortraitSlotHtml(opts.portrait, portraitEdit, opts.portraitFallback);
 
+  const look = classLook(cls);
   const header = `
       <div class="cs-header ${portraitSlot ? "with-portrait" : ""}">
-        ${portraitSlot}
+        ${portraitSlot ? `<div class="pc-portrait-frame">${portraitSlot}${look.medal}</div>` : ""}
         <div class="cs-name">
           ${input("name", "cs-name-val", { placeholder: t("Name") })}
           <div class="cs-small-label">${t("Charaktername")}</div>
@@ -2375,6 +2705,42 @@ function pcSheetHtml(entity, editable, opts = {}) {
             ${inventoryHtml(d, live)}
           </div>`;
 
+  // "Beschreibung": looks, personality, story, factions and relationships. Lists get two empty rows while
+  // editing (more after saving), reading shows only filled ones.
+  const listRows = (kind, list, cols) => {
+    const rows = editable ? [...list, {}, {}] : list.filter((r) => r && r.name);
+    if (!rows.length) return `<div class="cs-area">–</div>`;
+    const cell = (i, [key, , ph, opts]) => !editable ? (opts ? esc(t(rows[i][key] || "")) : esc(rows[i][key]))
+      : opts ? `<select data-${kind}="${i}" data-${kind}-key="${key}"><option value="">–</option>${opts.map((o) => `<option value="${esc(o)}" ${rows[i][key] === o ? "selected" : ""}>${esc(t(o))}</option>`).join("")}</select>`
+      : `<input data-${kind}="${i}" data-${kind}-key="${key}" value="${esc(rows[i][key])}" placeholder="${esc(ph)}" />`;
+    return `<table class="pc-attacks pc-describe-list"><thead><tr>${cols.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map((r, i) => `<tr>${cols.map((c) => `<td>${cell(i, c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  };
+  // opts.image: the large picture; opts.imageEdit: it can be changed here; opts.imageBeamer: "show on the beamer".
+  const imageEdit = editable && !!opts.imageEdit;
+  const imagePanel = opts.image || imageEdit
+    ? `<div class="cs-panel pc-image-panel">${pcImageSlotHtml(opts.image, imageEdit, !editable && !!opts.imageBeamer)}</div>` : "";
+  const describeEmpty = !opts.image && ![...DESCRIBE_TEXTS, "personality", "ideals", "bonds", "flaws"].some((k) => d[k]) && !d.factions.length && !d.relationships.length;
+  const looksPanel = `
+          <div class="cs-panel">
+            <div class="cs-panel-title">${t("Aussehen")}</div>
+            <div class="pc-looks">${LOOK_FIELDS.map(([key, label, ph]) => info(input(key, "cs-info-val", { placeholder: ph }), label)).join("")}</div>
+            ${area("appearance", t("Gestalt, Kleidung, Narben, Auftreten …"), 3)}
+          </div>`;
+  const storyPanels = `
+          <div class="cs-panel">
+            <div class="cs-panel-title">${t("Hintergrundgeschichte")}</div>
+            ${area("backstory", t("Woher kommt der Charakter, was hat ihn geprägt?"), 8)}
+            <div class="cs-panel-title pc-sub">${t("Motivation &amp; Ziele")}</div>
+            ${area("motivation", t("Was treibt ihn an, was will er erreichen?"), 3)}
+          </div>
+          <div class="cs-panel">
+            <div class="cs-panel-title">${t("Fraktionen &amp; Organisationen")}</div>
+            ${listRows("faction", d.factions, [["name", t("Name"), t("z.B. Harfner")], ["rank", t("Rang"), t("z.B. Mitglied")], ["note", t("Notiz"), ""]])}
+            <div class="cs-panel-title pc-sub">${t("Beziehungen")}</div>
+            ${listRows("relation", d.relationships, [["name", t("Name"), t("z.B. Meisterin Ilsa")], ["kind", t("Art"), "", RELATION_KINDS], ["note", t("Notiz"), ""]])}
+          </div>`;
+
   const featurePanels = `
           <div class="cs-panel">
             <div class="cs-panel-title">${t("Persönlichkeitsmerkmale")}</div>
@@ -2387,14 +2753,17 @@ function pcSheetHtml(entity, editable, opts = {}) {
             ${area("flaws", t("Schwächen, Laster, Ängste"), 2)}
           </div>`;
 
-  const classPanels = `
+  const classResPanel = `
           <div class="cs-panel">
             <div class="cs-panel-title">${t("Klassenmerkmale")} <span class="pc-legend">${t("automatisch")}</span></div>
             <div class="pc-slots pc-trackers" data-derived="trackers">${pcTrackersHtml(d, x, live)}</div>
             <div data-derived="resources">${pcResourcesHtml(x)}</div>
-          </div>
+          </div>`;
+  const featListPanel = `
           <div class="cs-panel">
             <div class="cs-panel-title">${t("Merkmale &amp; Fähigkeiten")}</div>
+            ${editable ? `<input type="hidden" data-style-list value="${esc(JSON.stringify(d.fighting_styles))}" />` : ""}
+            <div data-derived="style-list">${fightingStyleListHtml(d, editable)}</div>
             <div class="cs-panel-title pc-sub">${t("Talente")}</div>
             ${editable ? `<input type="hidden" data-feat-list value="${esc(JSON.stringify(d.feats))}" />` : ""}
             <div data-derived="feat-list">${featListHtml(d, editable)}</div>
@@ -2402,6 +2771,7 @@ function pcSheetHtml(entity, editable, opts = {}) {
             <div data-derived="lib-features">${libFeaturesHtml(d, x)}</div>
             ${area("features", t("Volksmerkmale, Hintergrundmerkmal, Talente, Unterklassen-Fähigkeiten …"), 5)}
           </div>`;
+  const classPanels = classResPanel + featListPanel;
 
   const isCaster = !!(x.spell || d.spell_list.length);
   const spellsPanel = `
@@ -2421,7 +2791,7 @@ function pcSheetHtml(entity, editable, opts = {}) {
 
   const notes = `
       <div class="cs-notes">
-        ${editable ? `<input class="cs-notes-val" data-field="notes" value="${esc(d.notes)}" placeholder="${t("Hintergrundgeschichte, Verbündete, Sonstiges …")}" />` : `<div class="cs-notes-val">${show(d.notes)}</div>`}
+        ${editable ? `<input class="cs-notes-val" data-field="notes" value="${esc(d.notes)}" placeholder="${t("Was sonst noch wichtig ist …")}" />` : `<div class="cs-notes-val">${show(d.notes)}</div>`}
         <div class="cs-small-label">${t("Notizen")}</div>
       </div>`;
 
@@ -2433,7 +2803,7 @@ function pcSheetHtml(entity, editable, opts = {}) {
     const active = tabs.some(([key]) => key === opts.tabs) ? opts.tabs : tabs[0][0];
     const pane = (key, html) => `<div class="pc-tab-pane" data-sheet-pane="${key}" ${key === active ? "" : "hidden"}>${html}</div>`;
     return `
-    <div class="char-sheet pc-sheet pc-tabbed ${editable ? "editing" : ""}">
+    <div class="char-sheet pc-sheet pc-tabbed ${editable ? "editing" : ""}"${look.attrs}>
       ${header}
       <div class="pc-tabs" role="tablist">${tabs
         .map(([key, label, short]) => `<button type="button" role="tab" class="pc-tab ${key === active ? "active" : ""}" aria-selected="${key === active}" data-sheet-tab="${key}" title="${label}"><span class="pc-tab-long">${label}</span><span class="pc-tab-short">${short}</span></button>`)
@@ -2454,15 +2824,20 @@ function pcSheetHtml(entity, editable, opts = {}) {
       </div>`)}
       ${pane("features", `
       <div class="pc-grid pc-grid-2">
-        <div class="pc-col">${featurePanels}</div>
-        <div class="pc-col">${classPanels}</div>
+        <div class="pc-col">${classResPanel}</div>
+        <div class="pc-col">${featListPanel}</div>
       </div>`)}
       ${pane("spells", `${spellsPanel}<p class="pc-hint pc-tab-empty">${t("Dieser Charakter wirkt (noch) keine Zauber. Wähle eine zauberkundige Klasse oder füge Zauber hinzu.")}</p>`)}
+      ${pane("describe", `
+      <div class="pc-grid pc-grid-2">
+        <div class="pc-col">${imagePanel}${looksPanel}${featurePanels}</div>
+        <div class="pc-col">${storyPanels}</div>
+      </div>`)}
     </div>`;
   }
 
   return `
-    <div class="char-sheet pc-sheet ${editable ? "editing" : ""}">
+    <div class="char-sheet pc-sheet ${editable ? "editing" : ""}"${look.attrs}>
       ${header}
 
       <div class="pc-grid">
@@ -2472,11 +2847,18 @@ function pcSheetHtml(entity, editable, opts = {}) {
         <div class="pc-col pc-col-b">${combat}${attacksPanel}${equipPanel}${inventoryPanel}
         </div>
 
-        <div class="pc-col pc-col-c">${featurePanels}${classPanels}
+        <div class="pc-col pc-col-c">${classPanels}
         </div>
       </div>
       ${spellsPanel}
       ${notes}
+      ${!editable && describeEmpty ? "" : `<div class="pc-describe">
+        <h2 class="pc-describe-title">${t("Beschreibung")}${d.name ? `: ${esc(d.name)}` : ""}</h2>
+        <div class="pc-grid pc-grid-2">
+          <div class="pc-col">${imagePanel}${looksPanel}${featurePanels}</div>
+          <div class="pc-col">${storyPanels}</div>
+        </div>
+      </div>`}
     </div>`;
 }
 
@@ -2526,6 +2908,57 @@ function pcPortraitSlotHtml(portrait, editable, fallback) {
   </div>`;
 }
 
+// The large picture of the "Beschreibung" register (stat_block-independent column image_path, beside the
+// portrait). edit: upload/replace/remove ([data-image-input] change, [data-image-remove] click); beamer: a
+// button [data-image-beamer] the Kampagnenbuch handles. The page swaps just .pc-image-wrap afterwards.
+function pcImageSlotHtml(image, edit, beamer) {
+  const esc = (v) => escapeHtml(String(v ?? ""));
+  const file = '<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-image-input hidden />';
+  if (!image) {
+    return `<div class="pc-image-wrap">${edit ? `<label class="pc-image-add"><span class="pc-portrait-icon">🖼</span>
+      <span>${t("Grosses Bild hinzufügen")}</span><span class="pc-hint">${t("Ganzer Körper, eine Szene, ein Wappen … getrennt vom Portrait oben links.")}</span>${file}</label>` : ""}</div>`;
+  }
+  return `<div class="pc-image-wrap">
+    <img class="pc-image" src="${esc(image)}" alt="" />
+    ${edit || beamer ? `<div class="pc-image-tools">
+      ${edit ? `<label class="ghost pc-btn">📷 ${t("Anderes Bild")}${file}</label>
+        <button type="button" class="ghost pc-btn" data-image-remove>✕ ${t("Bild entfernen")}</button>` : ""}
+      ${beamer ? `<button type="button" class="pc-btn" data-image-beamer="${esc(image)}">${t("📽 Auf Beamer zeigen")}</button>` : ""}
+    </div>` : ""}
+  </div>`;
+}
+
+// A picture made smaller in the browser before its upload: longest side at most max pixels, WebP (JPEG
+// where the browser can't write WebP). Small enough files of a still format stay as they are.
+async function shrinkImage(file, max = 1600) {
+  if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return file;
+  let bmp;
+  try {
+    bmp = await createImageBitmap(file);
+  } catch {
+    return file;
+  }
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  if (scale === 1 && file.size <= 1024 * 1024 && file.type !== "image/gif") return file;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  if (bmp.close) bmp.close();
+  const blob = (type) => new Promise((r) => canvas.toBlob(r, type, 0.85));
+  let out = await blob("image/webp");
+  if (!out || out.type !== "image/webp") out = await blob("image/jpeg");
+  if (!out) return file;
+  return new File([out], `${file.name.replace(/\.[^.]*$/, "") || "bild"}.${out.type === "image/webp" ? "webp" : "jpg"}`, { type: out.type });
+}
+
+// The error of a picture upload as a sentence for the page.
+function pictureError(e, file) {
+  return e && e.status === 400 ? t("Dieses Bildformat geht nicht (PNG, JPG, WebP oder GIF).")
+    : e && e.status === 413 ? t("Das Bild ist zu gross (höchstens 3 MB).")
+    : file ? t("Bild nicht hochgeladen. Verbindung prüfen.") : t("Bild nicht entfernt. Verbindung prüfen.");
+}
+
 function readPcSheet(container) {
   const q = (sel) => container.querySelector(sel);
   const text = (key) => (q(`[data-field="${key}"]`)?.value ?? "").trim();
@@ -2546,6 +2979,16 @@ function readPcSheet(container) {
     attacks[i] = attacks[i] || {};
     attacks[i][el.dataset.attackKey] = el.value.trim();
   }
+  // Factions and relationships: rows without a name are dropped.
+  const rowsOf = (kind) => {
+    const rows = [];
+    for (const el of container.querySelectorAll(`[data-${kind}]`)) {
+      const i = Number(el.getAttribute(`data-${kind}`));
+      rows[i] = rows[i] || {};
+      rows[i][el.getAttribute(`data-${kind}-key`)] = el.value.trim();
+    }
+    return rows.filter((r) => r && r.name).map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v)));
+  };
   const coins = {};
   for (const el of container.querySelectorAll("[data-coin]")) {
     const v = parseInt(el.value, 10);
@@ -2575,6 +3018,7 @@ function readPcSheet(container) {
     background,
     background_ref: backgroundRef,
     feats,
+    fighting_styles: JSON.parse(q("[data-style-list]")?.value || "[]"),
     race,
     race_ref: raceRef,
     alignment: text("alignment") || null,
@@ -2594,6 +3038,9 @@ function readPcSheet(container) {
     ideals: text("ideals") || null,
     bonds: text("bonds") || null,
     flaws: text("flaws") || null,
+    ...Object.fromEntries(DESCRIBE_TEXTS.map((k) => [k, text(k) || null])),
+    factions: rowsOf("faction"),
+    relationships: rowsOf("relation"),
     features: text("features") || null,
     spells: text("spells") || null,
     // What the inventory has equipped, carried over unchanged (the editor doesn't equip anything).
@@ -2664,6 +3111,7 @@ function refreshPcDerived(container) {
   if (langs) langs.placeholder = languagePlaceholder(d);
   set("lib-features", libFeaturesHtml(d, x));
   set("feat-list", featListHtml(d, true));
+  set("style-list", fightingStyleListHtml(d, true));
   // Rebuilt only when its choices change, so a picked but not yet added spell stays selected.
   const picker = container.querySelector("[data-spell-picker]");
   const pickerKey = `${d.class_key}|${x.maxSpellLevel}|${d.spell_list.map((s) => s.id).join(",")}|${spellLibrary().length}`;
@@ -2724,6 +3172,14 @@ function bindPcSheet(container) {
       const hit = backgroundFeat(readPcData(container));
       if (!hit) return;
       setList("data-feat-list", [...listOf("data-feat-list"), { ...optionRef(hit.option), source: "Hintergrund", detail: hit.detail }]);
+    } else if (btn.hasAttribute("data-style-add")) {
+      const key = container.querySelector("[data-style-pick]").value;
+      if (!FIGHTING_STYLES[key]) return;
+      const dd = readPcData(container);
+      const grant = fightingStyleGrants(dd, pcDerived(dd).lvl)[fightingStylesChosen(dd).count];
+      setList("data-style-list", [...listOf("data-style-list"), { style: key, source: grant ? `Stufe ${grant.level}` : null }]);
+    } else if (btn.dataset.styleRemove !== undefined) {
+      setList("data-style-list", listOf("data-style-list").filter((_, i) => i !== Number(btn.dataset.styleRemove)));
     } else if (btn.dataset.featRemove !== undefined) {
       setList("data-feat-list", listOf("data-feat-list").filter((_, i) => i !== Number(btn.dataset.featRemove)));
     } else if (btn.dataset.spellRemove !== undefined) {
@@ -2850,6 +3306,10 @@ function sheetInfoContent(el) {
   if (kind === "term" && TERM_INFO[key]) return [TERM_INFO[key][0], para(TERM_INFO[key][1])];
   if (kind === "feat" && FEAT_INFO[key]) {
     return [FEAT_INFO[key][0], para(FEAT_INFO[key][1]) + para(t("Herkunftstalent: Der Hintergrund gibt es auf Stufe 1."), "pc-hint")];
+  }
+  if (kind === "style" && FIGHTING_STYLES[key]) {
+    const [name, en, text] = FIGHTING_STYLES[key];
+    return [UI_DE ? `${name} (${en})` : en, para(text) + para(t("Ein Kampfstil gilt dauerhaft. Jeden Stil kann man nur einmal wählen."), "pc-hint")];
   }
   if (kind === "tool") {
     const tool = TOOL_INFO[key];
@@ -3295,12 +3755,12 @@ function spellSheetHtml(sp) {
     <div class="char-sheet spell-sheet">
       ${sheetHeader(
         sp.name,
-        t("Zauber"),
+        tc("Eins", "Zauber"),
         sheetInfo(sp.school && `${spellSchoolIcon(sp.school).icon} ${sp.school}`, t("Schule")) + sheetInfo(level, t("Grad"))
       )}
       <div class="cs-combat">
         ${sheetBox(sp.casting_time, t("Zauberdauer"))}
-        ${sheetBox(sp.range, t("Reichweite"))}
+        ${sheetBox(sp.range, tc("Zauber", "Reichweite"))}
         ${sheetBox(sp.components, t("Komponenten"))}
         ${sheetBox(sp.duration, t("Wirkungsdauer"))}
       </div>
@@ -3346,7 +3806,7 @@ function printPcSheet(entity, opts = {}, spells = []) {
 function spellPrintHtml(sp) {
   const level = sp.level_int === 0 ? t("Zaubertrick") : sp.level_int != null ? t("Grad {n}", { n: sp.level_int }) : "";
   const facts = [
-    [t("Zauberdauer"), sp.casting_time], [t("Reichweite"), sp.range], [t("Komponenten"), sp.components],
+    [t("Zauberdauer"), sp.casting_time], [tc("Zauber", "Reichweite"), sp.range], [t("Komponenten"), sp.components],
     [t("Wirkungsdauer"), sp.duration],
   ].filter(([, v]) => v).map(([l, v]) => `<span><b>${l}:</b> ${escapeHtml(v)}</span>`);
   if (sp.concentration) facts.push(`<span>${t("Konzentration")}</span>`);

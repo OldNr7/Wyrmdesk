@@ -9,11 +9,16 @@
 @font-face { font-family: "Alegreya Sans"; src: url("fonts/alegreya-sans-latin-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Alegreya Sans"; src: url("fonts/alegreya-sans-latin-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Alegreya Sans"; src: url("fonts/alegreya-sans-latin-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+/* Symbols for riddles (runes, alchemy, zodiac and planets, moon phases): cut down from Noto Sans Runic, Symbols and
+   Symbols 2, listed in every font stack below. Thanks to unicode-range a page only loads them once it shows one. */
+@font-face { font-family: "Wyrmdesk Symbols"; src: url("fonts/noto-sans-runic.woff2") format("woff2"); unicode-range: U+16A0-16F8; font-display: swap; }
+@font-face { font-family: "Wyrmdesk Symbols"; src: url("fonts/noto-sans-symbols.woff2") format("woff2"); unicode-range: U+1F700-1F773, U+2648-2653, U+26CE, U+263D-2647; font-display: swap; }
+@font-face { font-family: "Wyrmdesk Symbols"; src: url("fonts/noto-sans-symbols2.woff2") format("woff2"); unicode-range: U+2609, U+25CB, U+25CF, U+25D0-25D3, U+25D6-25D7; font-display: swap; }
 
 :root {
-  --font-head: "Cinzel", "Trajan Pro", Georgia, serif;
-  --font-serif: "Alegreya", Georgia, serif;
-  --font-sans: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  --font-head: "Cinzel", "Wyrmdesk Symbols", "Trajan Pro", Georgia, serif;
+  --font-serif: "Alegreya", "Wyrmdesk Symbols", Georgia, serif;
+  --font-sans: "Alegreya Sans", "Wyrmdesk Symbols", "Segoe UI", system-ui, sans-serif;
 
   /* Farben von wyrmdesk.ch */
   --night-950: #0d0a08;

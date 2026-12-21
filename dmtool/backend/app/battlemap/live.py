@@ -124,8 +124,11 @@ def weather_payload(scene: dict) -> dict | None:
     w = scene["weather"]
     if not w or w.get("baked") or not any((w.get(k) or 0) > 0 for k in ("fog", "rain", "snow")):
         return None
+    out = {k: w[k] for k in WEATHER_KEYS if k in w}
+    # The wind comes from a compass direction; on the map that is turned by where north is (scene.north).
+    out["windFrom"] = (out.get("windFrom", 315) + (scene.get("north") or 0)) % 360
     return {
-        **{k: w[k] for k in WEATHER_KEYS if k in w},
+        **out,
         "shelter": [a["points"] for a in scene["areas"] if "outdoor" in a and not a["outdoor"]],
     }
 
@@ -171,7 +174,8 @@ def player_payload(conn) -> dict:
         scene = {
             "id": scene["id"], "map_url": scene["map_url"], "map_w": scene["map_w"], "map_h": scene["map_h"],
             "grid_size": scene["grid_size"], "grid_ox": scene["grid_ox"], "grid_oy": scene["grid_oy"],
-            "show_grid": scene["show_grid"], "fog_enabled": scene["fog_enabled"], "fog_ops": scene["fog_ops"],
+            "show_grid": scene["show_grid"], "compass": scene["compass"], "north": scene["north"],
+            "fog_enabled": scene["fog_enabled"], "fog_ops": scene["fog_ops"],
             "fog_base_url": scene["fog_base_url"],
             "view_x": scene["view_x"], "view_y": scene["view_y"], "view_zoom": scene["view_zoom"],
             "tokens": tokens, "sight": sight,
@@ -185,13 +189,15 @@ def player_payload(conn) -> dict:
     return {
         "blackout": settings["blackout"], "calibrate": settings["calibrate"], "ppi": settings["ppi"],
         "rotation": settings["rotation"], "keystone": settings["keystone"], "scene": scene,
-        "fog_color": settings["fog_color"],
+        "fog_color": settings["fog_color"], "compass_corner": settings["compass_corner"],
         "image_url": image_url,
         # The custom image replaces the battlemap and its tracker strip, not just the map.
         "tracker_strip_url": tracker.TRACKER_DISPLAY_URL if settings["tracker_strip"] and not image_url else None,
         "tracker_strip_px": settings["tracker_strip_px"],
         "title": settings["title_screen"],
         "handout_url": HANDOUT_URL if HANDOUT_URL and settings["handout_overlay"] else None,
+        "lookup": settings["lookup"],
+        "lookup_scale": settings["lookup_scale"],
     }
 
 

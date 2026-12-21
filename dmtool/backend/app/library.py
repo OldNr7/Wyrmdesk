@@ -4,16 +4,16 @@ The paths are the ones the tracker used, so its frontend code came along unchang
 battlemap read these through the API; whenever a character or monster changes, the tracker is told
 (tracker.sync_character / sync_monster) so the combatants already in its encounters follow.
 """
+import hashlib
 import json
 from typing import Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-from starlette.concurrency import run_in_threadpool
 
-from . import char_options, content_translate, i18n, monster_import, open5e, tracker, translate, wyrmdesk_content
-from .characters import CharacterFields, character_row, get_character, new_version, save_character, set_character_hp
+from . import i18n, open5e, tracker, translate
+from .characters import CharacterFields, character_row, get_character, new_version, outside_sheet_changed, save_character, set_character_hp
 from .db import IMAGE_EXTS, UPLOAD_DIR, get_conn, row_to_dict
 
 router = APIRouter()
@@ -33,7 +33,7 @@ class CustomMonsterIn(BaseModel):
     stat_block: Optional[dict] = None
     creature_type: Optional[str] = None
     # None = leave unchanged on update; create falls back to the DB defaults
-    # ('custom' / verified). Only the .odt import flow sets these explicitly.
+    # ('custom' / verified).
     source: Optional[str] = None
     verified: Optional[bool] = None
 
@@ -77,9 +77,9 @@ def create_character_row(conn, campaign_id: int, body: CharacterFields, entry_id
     stat_block = json.dumps(body.stat_block) if body.stat_block is not None else None
     cur = conn.execute(
         "INSERT INTO characters (campaign_id, entry_id, name, max_hp, ac, initiative_bonus, notes, stat_block, "
-        "updated_at, current_hp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "updated_at, current_hp, sync_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (campaign_id, entry_id, body.name, body.max_hp, body.ac, body.initiative_bonus, body.notes, stat_block,
-         new_version(), body.max_hp),
+         new_version(), body.max_hp, body.sync_uid or str(uuid4())),
     )
     return get_character(conn, cur.lastrowid)
 
@@ -87,10 +87,28 @@ def create_character_row(conn, campaign_id: int, body: CharacterFields, entry_id
 def set_character_avatar(conn, char_id: int, avatar_path: str | None) -> dict:
     """Portrait of the character and of its notes entry, which are the same person."""
     conn.execute("UPDATE characters SET avatar_path = ? WHERE id = ?", (avatar_path, char_id))
+    outside_sheet_changed(conn, char_id)
     char = get_character(conn, char_id)
     if char["entry_id"] is not None:
         conn.execute("UPDATE entries SET image = ? WHERE id = ?", (avatar_path, char["entry_id"]))
     return char
+
+
+def set_character_image(conn, char_id: int, image_path: str | None) -> dict:
+    """The large picture of the "Beschreibung" register."""
+    conn.execute("UPDATE characters SET image_path = ? WHERE id = ?", (image_path, char_id))
+    outside_sheet_changed(conn, char_id)
+    return get_character(conn, char_id)
+
+
+# Pictures of a character (portrait, large picture): the browser makes them smaller before the upload
+# (shrinkImage in charsheet.js), this is the hard limit.
+PICTURE_MAX = 3 * 1024 * 1024
+
+
+def check_picture_size(data: bytes) -> None:
+    if len(data) > PICTURE_MAX:
+        raise HTTPException(413, i18n.t("Das Bild ist zu gross (höchstens 3 MB)."))
 
 
 def save_image(data: bytes, filename: str, allow_svg: bool = False) -> str:
@@ -167,6 +185,22 @@ def delete_character_avatar(char_id: int):
     return char
 
 
+@router.post("/api/characters/{char_id}/image")
+async def upload_character_image(char_id: int, filename: str, request: Request):
+    data = await request.body()
+    check_picture_size(data)
+    with get_conn() as conn:
+        get_character(conn, char_id)
+        return set_character_image(conn, char_id, save_image(data, filename))
+
+
+@router.delete("/api/characters/{char_id}/image")
+def delete_character_image(char_id: int):
+    with get_conn() as conn:
+        get_character(conn, char_id)
+        return set_character_image(conn, char_id, None)
+
+
 class HpSet(BaseModel):
     current_hp: int
     temp_hp: int = 0
@@ -193,11 +227,14 @@ def set_hp(char_id: int, body: HpSet):
     return char
 
 
-def refuse_duplicate(conn, table: str, name: str) -> None:
-    """A single Open5e import of a name the library already has: refused, as the import of a whole
-    category skips it (by name, case ignored)."""
-    if conn.execute(f"SELECT 1 FROM {table} WHERE lower(name) = lower(?)", ((name or "").strip(),)).fetchone():
-        raise HTTPException(409, f"{name} ist schon in der Bibliothek.")
+def content_fingerprint(conn) -> str:
+    """The state of what the content pack for the Charaktererstellung is made of (main.content_pack). The
+    pack carries it, so the sync can tell that the one loaded there is no longer current."""
+    digest = hashlib.sha256()
+    for table in ("char_options", "custom_items", "custom_spells"):
+        for row in conn.execute(f"SELECT * FROM {table} ORDER BY id"):
+            digest.update(repr([(k, row[k]) for k in sorted(row.keys()) if k not in ("avatar_path", "created_at")]).encode())
+    return digest.hexdigest()
 
 
 # ---------- custom monsters (bestiary) ----------
@@ -303,52 +340,6 @@ def verify_custom_monster(monster_id: int):
         )
 
 
-@router.post("/api/monsters/custom/import-open5e/{slug}")
-async def import_open5e_monster(slug: str):
-    monster = await open5e.get_monster_full(slug)
-    if monster is None:
-        raise HTTPException(404, "monster not found on open5e")
-    with get_conn() as conn:
-        refuse_duplicate(conn, "custom_monsters", monster["name"])
-        monster_id = _insert_open5e_monster(conn, monster)
-        return _custom_monster_row(
-            conn.execute("SELECT * FROM custom_monsters WHERE id = ?", (monster_id,)).fetchone()
-        )
-
-
-def _insert_open5e_monster(conn, monster: dict, note: str | None = None) -> int:
-    return conn.execute(
-        "INSERT INTO custom_monsters (name, max_hp, ac, initiative_bonus, challenge_rating, notes, "
-        "stat_block, creature_type, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'import')",
-        (
-            monster["name"],
-            monster["hp"],
-            monster["ac"],
-            monster["initiative_bonus"],
-            monster["challenge_rating"],
-            note or open5e.import_note(monster),
-            json.dumps(monster["stat_block"]),
-            monster["type"],
-        ),
-    ).lastrowid
-
-
-@router.post("/api/monsters/custom/parse-doc")
-async def parse_monster_doc(filename: str, request: Request):
-    """Parses stat blocks out of an uploaded .odt/.docx chapter and returns
-    them for review — nothing is written to the bestiary here. The heuristics
-    behind this are best-effort (publishers format stat blocks differently),
-    so the DM confirms/corrects each candidate before it's saved as verified."""
-    body = await request.body()
-    try:
-        monsters = monster_import.parse_monster_document(body, filename)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc))
-    for m in monsters:
-        m["notes"] = f"Importiert aus {filename} – noch nicht verifiziert"
-    return monsters
-
-
 @router.post("/api/monsters/custom/{monster_id}/avatar")
 async def upload_custom_monster_avatar(monster_id: int, filename: str, request: Request):
     data = await request.body()
@@ -371,11 +362,6 @@ def delete_custom_monster_avatar(monster_id: int):
 
 
 # ---------- open5e proxy ----------
-
-@router.get("/api/monsters/open5e/search")
-async def search_open5e(q: str):
-    return await open5e.search_monsters(q)
-
 
 @router.get("/api/monsters/open5e/{slug}")
 async def get_open5e(slug: str):
@@ -479,70 +465,6 @@ def delete_custom_item_avatar(item_id: int):
         return _get_item(conn, item_id)
 
 
-@router.post("/api/items/custom/import-open5e/{slug}")
-async def import_open5e_item(slug: str):
-    item = await open5e.get_item_full(slug)
-    if item is None:
-        raise HTTPException(404, "item not found on open5e")
-    with get_conn() as conn:
-        refuse_duplicate(conn, "custom_items", item["name"])
-        return _get_item(conn, _insert_open5e_item(conn, item))
-
-
-def _insert_open5e_item(conn, item: dict, note: str | None = None) -> int:
-    return conn.execute(
-        "INSERT INTO custom_items (name, item_type, rarity, requires_attunement, desc, source, notes) "
-        "VALUES (?, ?, ?, ?, ?, 'import', ?)",
-        (
-            item["name"],
-            item["item_type"],
-            item["rarity"],
-            int(item["requires_attunement"]),
-            item["desc"],
-            note or open5e.import_note(item),
-        ),
-    ).lastrowid
-
-
-def _insert_equipment(conn, item: dict, note: str | None = None) -> int:
-    """A mundane armor or weapon of the SRD (open5e.get_srd_equipment)."""
-    return conn.execute(
-        "INSERT INTO custom_items (name, item_type, rarity, requires_attunement, desc, stat_block, "
-        "source, notes) VALUES (?, ?, NULL, 0, ?, ?, 'import', ?)",
-        (item["name"], item["item_type"], item["desc"], json.dumps(item["stat_block"]), note or item["notes"]),
-    ).lastrowid
-
-
-@router.post("/api/items/custom/import-srd-equipment")
-async def import_srd_equipment():
-    """Imports every mundane armor and weapon of the SRD. Items whose name is already
-    in the library are skipped, so the button can be pressed again safely."""
-    items = await open5e.get_srd_equipment()
-    added = []
-    with get_conn() as conn:
-        existing = {r["name"].lower() for r in conn.execute("SELECT name FROM custom_items")}
-        for item in items:
-            if item["name"].lower() in existing:
-                continue
-            _insert_equipment(conn, item)
-            existing.add(item["name"].lower())
-            added.append(item["name"])
-    return {"added": added, "skipped": len(items) - len(added)}
-
-
-@router.get("/api/items/open5e/search")
-async def search_open5e_items(q: str):
-    return await open5e.search_items(q)
-
-
-@router.get("/api/items/open5e/{slug}")
-async def get_open5e_item(slug: str):
-    item = await open5e.get_item_full(slug)
-    if item is None:
-        raise HTTPException(404, "item not found on open5e")
-    return item
-
-
 # ---------- spells ----------
 
 @router.get("/api/spells/custom")
@@ -620,41 +542,6 @@ def delete_custom_spell(spell_id: int):
     return {"ok": True}
 
 
-@router.post("/api/spells/custom/import-open5e/{slug}")
-async def import_open5e_spell(slug: str):
-    spell = await open5e.get_spell_full(slug)
-    if spell is None:
-        raise HTTPException(404, "spell not found on open5e")
-    with get_conn() as conn:
-        refuse_duplicate(conn, "custom_spells", spell["name"])
-        spell_id = _insert_open5e_spell(conn, spell)
-        return row_to_dict(conn.execute("SELECT * FROM custom_spells WHERE id = ?", (spell_id,)).fetchone())
-
-
-def _insert_open5e_spell(conn, spell: dict, note: str | None = None) -> int:
-    return conn.execute(
-        "INSERT INTO custom_spells (name, school, level_int, dnd_class, casting_time, range, "
-        "components, material, duration, concentration, ritual, higher_level, desc, source, notes) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?)",
-        (
-            spell["name"],
-            spell["school"],
-            spell["level_int"],
-            spell["dnd_class"],
-            spell["casting_time"],
-            spell["range"],
-            spell["components"],
-            spell["material"],
-            spell["duration"],
-            int(spell["concentration"]),
-            int(spell["ritual"]),
-            spell["higher_level"],
-            spell["desc"],
-            note or open5e.import_note(spell),
-        ),
-    ).lastrowid
-
-
 async def fill_monster_sizes() -> int:
     """The bestiary kept no size before (stat_block.size, "Medium"). Monsters without one get it
     from Open5e by name, once: whoever is not found there (a book's own creature) is marked with
@@ -678,150 +565,3 @@ async def fill_monster_sizes() -> int:
                 values.append(json.dumps({**json.loads(m["stat_block_en"]), "size": size}))
             conn.execute(sql + " WHERE id = ?", (*values, m["id"]))
     return found
-
-
-# ---------- bulk import of a whole Open5e category ----------
-
-BULK_TARGETS = {
-    "monsters": ("custom_monsters", _insert_open5e_monster),
-    "items": ("custom_items", _insert_open5e_item),
-    "spells": ("custom_spells", _insert_open5e_spell),
-}
-
-
-def _bulk_kind(kind: str) -> str:
-    if kind not in BULK_TARGETS:
-        raise HTTPException(404, "unknown category")
-    return kind
-
-
-@router.get("/api/{kind}/open5e-all/count")
-async def count_open5e_all(kind: str, srd: bool = True, source: str = "open5e"):
-    if source == "wyrmdesk":
-        if kind not in char_options.KINDS:
-            _bulk_kind(kind)
-        return {"count": len(await wyrmdesk_content.fetch_kind(kind))}
-    if kind in char_options.KINDS:
-        return {"count": len(await char_options.fetch_kind(kind, srd))}
-    return {"count": await open5e.count_all(_bulk_kind(kind), srd)}
-
-
-@router.post("/api/{kind}/custom/import-open5e-all")
-async def import_open5e_all(kind: str, srd: bool = True, source: str = "open5e"):
-    """Imports a whole category. Names already in the library are skipped, so it can be
-    run again (or after single imports) without creating duplicates; across Open5e
-    sources the first entry of a name wins. source "wyrmdesk": from the Wyrmdesk-Inhalte
-    (wyrmdesk_content.py), the SRD with German texts."""
-    if source == "wyrmdesk":
-        return await _import_wyrmdesk(kind)
-    if kind in char_options.KINDS:
-        return await _import_all_options(kind, srd)
-    table, insert = BULK_TARGETS[_bulk_kind(kind)]
-    entries = await open5e.fetch_all(kind, srd)
-
-    def store() -> int:  # hundreds of rows: in a worker thread, the beamer keeps running meanwhile
-        added = 0
-        with get_conn() as conn:
-            existing = {r["name"].lower() for r in conn.execute(f"SELECT name FROM {table}")}
-            for entry in sorted(entries, key=lambda e: (e["name"] or "").lower()):
-                name = (entry["name"] or "").strip()
-                if not name or name.lower() in existing:
-                    continue
-                insert(conn, entry)
-                existing.add(name.lower())
-                added += 1
-        return added
-
-    added = await run_in_threadpool(store)
-    return {"added": added, "skipped": len(entries) - added}
-
-
-async def _import_all_options(kind: str, srd: bool) -> dict:
-    """Like the other categories, but 2014 and 2024 versions of the same name are both kept."""
-    entries = await char_options.fetch_kind(kind, srd)
-
-    def store() -> int:
-        added = 0
-        with get_conn() as conn:
-            existing = char_options.existing_keys(conn, kind)
-            for entry in sorted(entries, key=lambda e: (e["name"] or "").lower()):
-                keys = char_options.entry_keys(entry)
-                if not keys or keys & existing:
-                    continue
-                char_options.insert_open5e(conn, entry)
-                existing |= keys
-                added += 1
-        return added
-
-    added = await run_in_threadpool(store)
-    return {"added": added, "skipped": len(entries) - added}
-
-
-async def _import_wyrmdesk(kind: str) -> dict:
-    """Like the Open5e import (same entries, same duplicate rules), plus the German lines of the
-    export into the translation memory: spells, items and character options then show German
-    texts right away; imported monsters get their German stat block (the English one kept, as
-    content_translate.py does) with a German UI."""
-    if kind not in char_options.KINDS:
-        _bulk_kind(kind)
-    entries = await wyrmdesk_content.fetch_kind(kind)
-    pairs, fixed = await wyrmdesk_content.translations()
-
-    def store() -> tuple[int, int]:
-        with get_conn() as conn:
-            return insert_wyrmdesk(conn, kind, entries, pairs, fixed)
-
-    added, german = await run_in_threadpool(store)
-    return {"added": added, "skipped": len(entries) - added, "german": german}
-
-
-def insert_wyrmdesk(conn, kind: str, entries: list[dict], pairs, fixed) -> tuple[int, int]:
-    """The Wyrmdesk import's work on the database (also used by tools/srd_export.py for the
-    Charaktererstellung's content pack): the German lines into the translation memory, then the entries
-    not there yet. Returns (added, monsters given their German stat block)."""
-    added, monsters = 0, []
-    translate.store_lines(conn, pairs, fixed)
-    if kind in char_options.KINDS:
-        existing = char_options.existing_keys(conn, kind)
-    else:
-        table = BULK_TARGETS[kind][0]
-        existing = {r["name"].lower() for r in conn.execute(f"SELECT name FROM {table}")}
-    for entry in sorted(entries, key=lambda e: (e["name"] or "").lower()):
-        note = wyrmdesk_content.import_note(entry)
-        if kind in char_options.KINDS:
-            keys = char_options.entry_keys(entry)
-            if not keys or keys & existing:
-                continue
-            char_options.insert_open5e(conn, entry, note)
-            existing |= keys
-        else:
-            name = (entry["name"] or "").strip()
-            if not name or name.lower() in existing:
-                continue
-            if entry.get("equipment"):
-                _insert_equipment(conn, entry, wyrmdesk_content.import_note({"source_name": "SRD-Ausrüstung"}))
-            else:
-                new_id = BULK_TARGETS[kind][1](conn, entry, note)
-                if kind == "monsters":
-                    monsters.append(new_id)
-            existing.add(name.lower())
-        added += 1
-    german = content_translate.germanize_monsters(conn, monsters) if monsters and i18n.lang() == "de" else 0
-    return added, german
-
-
-@router.get("/api/spells/open5e/search")
-async def search_open5e_spells(q: str):
-    return await open5e.search_spells(q)
-
-
-@router.get("/api/spells/open5e/{slug}")
-async def get_open5e_spell(slug: str):
-    spell = await open5e.get_spell_full(slug)
-    if spell is None:
-        raise HTTPException(404, "spell not found on open5e")
-    return spell
-
-
-
-

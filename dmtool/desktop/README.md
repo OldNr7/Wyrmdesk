@@ -57,6 +57,19 @@ Systems führt zu Abstürzen. `wyrmdesk.spec` filtert sie unter Linux heraus, `l
 Pfade rückgängig, die PyInstallers GTK-Hooks setzen. Mitgepackt bleibt `libgirepository-1.0`, das
 die mitgebrachte PyGObject-Anbindung braucht und neuere Distributionen nicht mehr installieren.
 
+**Linux-Pakete testen**, braucht nur Docker, einige Minuten pro Distribution:
+```sh
+sh test-linux-packages.sh                 # Debian 12 und 13, Ubuntu 26.04, Debian sid
+sh test-linux-packages.sh debian:13       # nur eine
+```
+Installiert das `.deb` und entpackt das AppImage in je einem Container mit virtuellem Bildschirm, mit
+GTK 4 neben GTK 3 wie auf den meisten Desktops. Geprüft wird, was nur in der fertigen App auffällt: Start,
+beide Fenster, alle Seiten, die Daten der Vorversion (`backend/tests/upgrade/`, geschrieben von
+`tools/upgrade-data.py`), und Downloads mit echten Mausklicks: genau ein Speichern-Dialog, Datei da,
+Abbrechen, App läuft danach weiter. Dazu der Ton auf dem Beamer, aufgenommen von einer virtuellen Soundkarte:
+Musik, ein zweites Stück und ein Effekt, alles ohne Klick. Läuft auch nach jedem Bau auf dem Gitea-Runner. Fehlt eine
+Distribution, die ein Nutzer meldet, kommt sie in die Liste in `test-linux-packages.sh`.
+
 **Windows (Installer mit Inno Setup)**: Schritt für Schritt in [WINDOWS.md](WINDOWS.md), kurz:
 venv mit `requirements-build.txt`, Inno Setup 6, dann `build-windows.bat` →
 `Wyrmdesk-Setup-<version>.exe` (Installation pro Benutzer, ohne Adminrechte; Daten bleiben beim
@@ -86,6 +99,23 @@ beim Laden ab (keine Kampagne wählbar, Encounter-Anlage schlägt mit `campaign_
 `pywebview` bricht jeden Download stillschweigend ab (`settings["ALLOW_DOWNLOADS"]` ist
 standardmäßig `False`), etwa „Sicherung herunterladen“. `launcher.py` erlaubt Downloads; sie
 öffnen einen „Speichern unter“-Dialog.
+
+Unter Linux meldet `pywebview` seinen Download-Handler pro Fenster an, beide Fenster teilen sich aber
+einen WebKit-Kontext: Der Dialog kam zweimal, und neuere WebKitGTK-Versionen stürzten danach ab (0.8.0).
+`_linux_downloads()` in `launcher.py` ersetzt den Handler. Darin `Gtk` erst nach
+`webview.platforms.gtk` importieren, sonst lädt es auf Systemen mit GTK 4 dieses, und die App startet nicht.
+
+### Bekannter Stolperstein: kein Ton auf dem Beamer (Linux)
+
+WebKitGTK gibt Ton nur frei, wenn die Seite mit einer Richtlinie geladen wird, die das erlaubt
+(`WebsitePolicies`); die Einstellung `media_playback_requires_user_gesture` reicht nicht. Sonst gibt ein Klick nur
+das eine wartende Stück frei, und alles danach bleibt stumm. `_autoplay()` in `launcher.py` setzt die Richtlinie.
+
+Das Soundsystem merkt sich zudem die letzte Lautstärke pro Programm, auch über einen Neustart: Nach ausgeblendeter
+Musik begann jeder Effekt mit 0 %. Darum spielt nichts mit exakt 100 % (`battlemap/shared_static/sound.js`).
+
+PyInstaller stellt ausserdem die mitgepackten Bibliotheken in `LD_LIBRARY_PATH` voran. Programme des Systems, die
+die App startet (WebKits Seitenprozess samt GStreamer, der Browser), dürfen das nicht erben; `launcher.py` räumt es weg.
 
 ### Icon in Titel- und Taskleiste (Linux, Wayland)
 

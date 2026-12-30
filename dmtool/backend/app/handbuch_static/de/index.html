@@ -50,6 +50,7 @@
             <li><a href="#karte-tokens">Tokens</a></li>
             <li><a href="#karte-tracker">Kampf auf der Karte</a></li>
             <li><a href="#karte-beamer">Beamer</a></li>
+            <li><a href="#karte-audio">Audio</a></li>
             <li><a href="#karte-nachschlagen">Regeln, Story, Quests und Rätsel nachschlagen</a></li>
           </ol>
         </li>
@@ -216,6 +217,7 @@ docker compose up -d --build</code></pre>
 
         <h3 id="kb-eintraege">NPCs, Orte, Quests, Fraktionen, Gegenstände</h3>
         <p>Jeder Eintrag hat ein Bild, eine Kurzbeschreibung, einen Text und <b>Geheimnisse (nur DM)</b>. Je nach Art kommen passende Felder dazu: ein NPC hat Rolle, Haltung, Status und Aufenthaltsort, ein Ort eine Art (Dorf, Taverne, Ruine …) und liegt in einem anderen Ort, eine Quest hat einen Auftraggeber und einen Status.</p>
+        <p><b>Bilder:</b> Ein Klick auf ein Bild zeigt es in voller Grösse, ein weiterer Klick oder Esc schliesst es. Das gilt bei Einträgen, im Bestiarium, bei den Gegenständen und im Charakterblatt. Ein anderes Bild lädst du über den kleinen Knopf 📷 unten rechts am Bild hoch. Ist noch keins da, lädt ein Klick auf den leeren Platz eins hoch.</p>
         <figure>
           <a href="img/kb-npc.webp"><img src="img/kb-npc.webp" alt="NPC-Seite mit Rolle, Haltung, Aufenthaltsort und Verweisen" loading="lazy" /></a>
           <figcaption>Ein NPC mit Rolle, Haltung und Aufenthaltsort.</figcaption>
@@ -302,7 +304,7 @@ docker compose up -d --build</code></pre>
         <p>Auf der Spielerseite ist das Blatt in Register geteilt, die beim Scrollen stehen bleiben (auf dem Handy mit kurzen Namen in einer Zeile):</p>
         <ul>
           <li><b>Stats</b>: Attribute, Fertigkeiten, RK, Trefferpunkte und Angriffe. Der Kasten <b>Im Kampf</b> fasst zusammen, was ein Zug braucht: Zauber-SG, Zauberplätze, Konzentration und Klassenmerkmale mit Ladungen.</li>
-          <li><b>Ausrüstung</b>: Rüstung, Munition, Tagesrationen, Münzen und Inventar. Die <b>Traglast</b> rechnet das Gewicht gegen Stärke × 7,5 kg und warnt bei Überladung. Fehlt bei einem Gegenstand das Gewicht, ist das Feld markiert und lässt sich direkt eintragen. Eine lange Rast fragt, ob eine Ration verbraucht wird.</li>
+          <li><b>Ausrüstung</b>: Rüstung, Munition, Tagesrationen, Münzen und Inventar. Die <b>Traglast</b> rechnet das Gewicht gegen Stärke × 7,5 kg und warnt bei Überladung. Das Gewicht kommt aus der Gegenstandsliste, auch bei frei eingetippten Namen wie „Fackel“ oder „Hanfseil“. Die Wyrmdesk-Inhalte bringen dafür die ganze Ausrüstung des SRD mit Gewicht und Preis mit. Fehlt bei einem Gegenstand das Gewicht, ist das Feld markiert und lässt sich direkt eintragen. Eine lange Rast fragt, ob eine Ration verbraucht wird.</li>
           <li><b>Merkmale &amp; Fähigkeiten</b>: Klassenmerkmale, Kampfstil und Talente.</li>
           <li><b>Zauberwirken</b> (nur bei Zauberkundigen): Zauberplätze und Zauber.</li>
           <li><b>Beschreibung</b>: Aussehen, Persönlichkeit, Hintergrundgeschichte, Motivation, Fraktionen und Beziehungen, dazu ein grosses Bild getrennt vom Porträt (ganze Figur, Szene, Wappen). Im Kampagnenbuch bringt es <b>📽 Auf Beamer zeigen</b> auf den Beamer. Beim Drucken eine eigene Seite.</li>
@@ -410,7 +412,7 @@ docker compose up -d --build</code></pre>
         <p>Darunter liegen die <b>Zauberbereiche</b>: Kegel, Kreis, Würfel und Linie, auf Wunsch direkt aus einem Zauber (z. B. Fireball). Nach dem Setzen ist wieder die <b>Auswahl</b> aktiv, der neue Bereich bleibt markiert zum Verschieben, Drehen oder Ändern der Grösse; für einen weiteren Bereich das Werkzeug erneut wählen.</p>
         <figure>
           <a href="img/map-tracker.webp"><img src="img/map-tracker.webp" alt="Tracker in der Battlemap mit aufgeklapptem Kämpfer, Trefferpunkten und Zuständen" loading="lazy" /></a>
-          <figcaption>Kämpfer mit TP und Zuständen direkt in der Karte.</figcaption>
+          <figcaption>Kämpfer mit TP und Zuständen direkt in der Karte, darüber die Kampfmusik (siehe <a href="#karte-audio">Audio</a>).</figcaption>
         </figure>
 
         <h3 id="karte-beamer">Beamer</h3>
@@ -429,6 +431,41 @@ docker compose up -d --build</code></pre>
           <li><b>Blackout</b> (Taste <kbd>B</kbd>) schaltet den Beamer schwarz.</li>
           <li><b>Bild statt Battlemap</b>: ein eigenes Bild, z. B. für Pausen.</li>
         </ul>
+        <h3 id="karte-audio">Audio</h3>
+        <p>Musik, Geräusche und Effekte spielt der Beamer ab, also dort, wo die Lautsprecher am Tisch hängen. Der Bereich <b>🔊 Audio</b> links in der Karte ist das Soundboard dazu. Was läuft, läuft weiter, egal ob du die Szene wechselst, ein Handout zeigst, den Beamer schwarz schaltest oder die Beamer-Seite neu lädt: Sie steigt an der Stelle wieder ein, an der das Stück gerade ist.</p>
+        <figure>
+          <a href="img/map-audio.webp"><img src="img/map-audio.webp" alt="Bereich Audio in der Karte mit Lautstärken, Stimmung der Szene, Wetter-Klängen und der Liste der Sounds, zwei davon laufen gerade" loading="lazy" /></a>
+          <figcaption>Das Soundboard: oben die Lautstärken, darunter die Stimmung der offenen Szene und die Wetter-Klänge, unten die Sounds. Was gerade auf dem Beamer läuft, ist grün.</figcaption>
+        </figure>
+        <ul>
+          <li><b>Importieren:</b> Unten im Bereich wählst du, als was die Dateien kommen, und lädst sie mit <b>+ Sounds importieren</b> hoch (MP3, OGG, Opus, WAV, FLAC, M4A, auch mehrere auf einmal). Die Sounds gelten für alle Kampagnen. MP3-Dateien verlieren dabei Titel, Künstler und Cover; der Ton bleibt gleich, und die Linux-App spielt sie so ohne Absturz.</li>
+          <li><b>Drei Arten:</b> <b>🎵 Musik</b> läuft immer nur ein Stück, ein neues blendet das alte aus. <b>🌲 Atmosphäre</b> läuft in Schleife und lässt sich mischen, z. B. Wald, Regen und Wind zugleich. <b>💥 Effekte</b> spielen einmal, auch mehrere übereinander.</li>
+          <li><b>▶</b> startet, <b>■</b> stoppt (sanft ausgeblendet), <b>■ Alles stoppen</b> beendet alles. Die drei Regler oben stellen die Lautstärke jeder Art ein. Unter <b>✎</b> an einem Sound änderst du Name, Art, Schleife und seine eigene Lautstärke, findest seine Stream-Deck-Adressen oder löschst ihn.</li>
+          <li><b>Stream Deck:</b> Jeder Sound hat Adressen zum Starten, Stoppen und Umschalten (<b>✎</b> am Sound, Klick kopiert). Dazu kommen in der Einrichtung „Audio: alles stoppen“ und „lauter / leiser“ pro Art. So läuft der Sound weiter, auch wenn du am Stream Deck den Ordner wechselst.</li>
+          <li><b>Stimmung einer Szene:</b> Im Kasten <b>Stimmung</b> gibst du der offenen Szene Musik und eine oder mehrere Atmosphären. Mit <b>Startet, wenn die Szene auf den Beamer kommt</b> beginnt sie von selbst, sobald du die Szene zeigst; sonst mit <b>▶ Stimmung abspielen</b> oder am Stream Deck („Audio: Stimmung der Szene auf dem Beamer“). Ihre Atmosphäre löst die laufende ab; hat die Szene keine eigene Musik, läuft die bisherige weiter. Eine Szene ohne Stimmung lässt den Ton, wie er ist, auch beim Wechsel in ein anderes Stockwerk.</li>
+          <li><b>Stimmung eines Orts:</b> Im Nachschlage-Fenster unter <b>📜 Story</b> hat jeder Ort und jedes Kapitel unten den Kasten <b>🔊 Stimmung auf dem Beamer</b> mit Musik und Atmosphäre, <b>▶ Stimmung abspielen</b> und seiner Stream-Deck-Adresse (Klick kopiert). Ein Ort ohne eigene Stimmung nimmt die des Orts, in dem er liegt: Der Keller klingt wie das Gasthaus, solange er nichts Eigenes hat.</li>
+          <li><b>Kampfmusik:</b> Im Bereich <b>Tracker</b> wählst du unter <b>Kampfmusik</b> Musik (und auf Wunsch Atmosphäre) für den Encounter in der Anzeige. Sie startet mit <b>▶ Encounter starten</b>; was vorher lief, wird beiseitegelegt. Verlässt der Encounter die Anzeige (Anzeige leeren oder ein anderer Encounter), kommt es an derselben Stelle zurück. Ohne eigene Atmosphäre läuft die bisherige unter dem Kampf weiter. Eine Stimmung, die du während des Kampfs startest, ersetzt nur, was der Kampf nicht übernommen hat; der Rest wartet bis danach. <b>▶ Kampfmusik jetzt</b> und <b>■ Kampfmusik beenden</b> gibt es auch ohne Encounter-Start, ebenso am Stream Deck.</li>
+          <li><b>Räume:</b> Unter <b>Bereiche</b> hat jeder Bereich eine kleine Auswahl 🔇/🔊. Der gewählte Sound spielt, sobald du den Bereich aufdeckst (Knopf oder Stream Deck), aber nur, wenn seine Szene gerade auf dem Beamer ist: ein Effekt einmal (knarrende Tür), Atmosphäre in Schleife (Wasserfall), Musik löst die laufende ab.</li>
+          <li><b>Monster am Zug:</b> Klappst du im Bereich <b>Tracker</b> ein Monster auf, wählst du unter 🔊 einen Sound für seinen Zug. Er gilt für alle Monster dieses Namens, egal mit welcher Nummer, und spielt nicht, solange das Monster für die Spieler verborgen ist.</li>
+          <li><b>Unter Effekten:</b> Damit ein Effekt durchkommt, werden Musik und Atmosphäre auf Wunsch leiser, solange er spielt (etwas leiser, halb so laut oder leise), und danach wieder lauter.</li>
+          <li><b>🎧 Vorhören:</b> spielt einen Sound nur in deinem Fenster, etwa auf dem Kopfhörer, nicht auf dem Beamer. Ein zweiter Klick hält ihn an.</li>
+          <li><b>Wetter-Klänge:</b> Unter <b>Wetter-Klänge</b> wählst du je einen Sound für Regen und für Wind. Sie laufen von selbst, solange die Szene auf dem Beamer dieses Wetter hat (eingestellt unter Sicht → Wetter oder aus Wyrmforge), und werden mit stärkerem Regen oder Wind lauter. Ein Donner spielt mit jedem ⚡ Blitz. <b>■ Alles stoppen</b> bringt auch das Wetter zum Schweigen, bis sich das Wetter oder die Szene ändert.</li>
+          <li><b>Im Browser</b> spielt der Beamer erst, nachdem jemand einmal auf seine Seite geklickt hat (der Klick für Vollbild reicht); bis dahin steht oben „🔊 Klicken für Ton“. Die Beamer-Fenster der App spielen ohne Klick.</li>
+          <li><b>Mehrere Beamer-Fenster</b> spielen alle mit. Ein Fenster, das stumm bleiben soll, öffnest du mit <code>?audio=0</code> hinter der Adresse, z. B. <code>http://localhost:8441/beamer/?audio=0</code>.</li>
+        </ul>
+        <figure>
+          <a href="img/map-place-mood.webp"><img src="img/map-place-mood.webp" alt="Nachschlage-Fenster mit dem Gasthaus und dem Kasten Stimmung auf dem Beamer: Musik, Kaminfeuer, Stimmung abspielen und Stream-Deck-Adresse" loading="lazy" /></a>
+          <figcaption>Die Stimmung eines Orts, unten auf seiner Seite im Nachschlage-Fenster.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/map-fight-music.webp"><img src="img/map-fight-music.webp" alt="Bereich Tracker mit dem Kasten Kampfmusik und einem aufgeklappten Monster, das einen Sound für seinen Zug hat" loading="lazy" /></a>
+          <figcaption>Kampfmusik für den Encounter und ein Sound, der spielt, wenn Grisk am Zug ist.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/map-areas.webp"><img src="img/map-areas.webp" alt="Bereichsliste mit einer Sound-Auswahl pro Bereich, der Wachraum hat eine knarrende Tür" loading="lazy" /></a>
+          <figcaption>Bereiche mit Sound: Beim Aufdecken des Wachraums knarrt die Tür.</figcaption>
+        </figure>
+        <p>Die Sounds gehören zur Datensicherung, aber nicht in Vorlagen und Kampagnendateien: Gekaufte Musik soll nicht mit einer geteilten Vorlage weiterwandern. Die Stimmungen von Szenen, Orten und Encountern und die Sounds der Räume reisen als Namen der Sounds mit; eine Kampagne aus der Vorlage nimmt die gleichnamigen Sounds der eigenen Bibliothek.</p>
         <h3 id="karte-nachschlagen">Regeln, Story, Quests und Rätsel nachschlagen</h3>
         <p><b>🔎 Nachschlagen</b> oben (Taste <kbd>L</kbd>) öffnet über der Karte ein Fenster. Der Reiter <b>📖 Regeln</b> sucht über Bestiarium, Gegenstände, Zauber, Klassen, Unterklassen, Völker, Hintergründe und Talente, auch über einzelne Fähigkeiten wie <i>Extra Attack</i> oder <i>Land's Stride</i>. So musst du während des Spiels nicht ins Kampagnenbuch wechseln. Ein Klick auf einen Treffer zeigt ihn ganz: Monster, Gegenstände und Zauber mit ihrem Blatt wie im Kampagnenbuch, eine Fähigkeit nur mit ihrem eigenen Text statt der ganzen Klasse. <b>⬅ Zurück zur Suche</b> führt zur Trefferliste zurück. Das Fenster verschiebst du an der Titelleiste, es merkt sich seinen Platz pro Browser; <kbd>Esc</kbd> oder ✕ schliesst es.</p>
         <p><b>📽 Beamer</b> zeigt die offene Karte den Spielern auf dem Beamer, gedreht wie Tracker und Handouts. Sie bleibt dort, bis du das Fenster schliesst, zur Suche zurückgehst oder den Knopf noch einmal drückst. Die Schrift richtet sich nach der <b>Kalibrierung</b> des Beamers, damit sie am Tisch gross genug ist. Eine lange Karte wird so weit verkleinert, dass sie ganz aufs Bild passt, denn am Beamer kann niemand scrollen. Solange die Karte auf dem Beamer steht, stellst du mit <b>A−</b> und <b>A+</b> die Schrift kleiner oder grösser; die Einstellung bleibt für alle Karten.</p>
@@ -474,6 +511,7 @@ docker compose up -d --build</code></pre>
           <figcaption>Die Charaktere einer Kampagne.</figcaption>
         </figure>
         <p>Ein Assistent führt durch alle Schritte: <b>Volk, Klasse, Kampfstil, Hintergrund, Talente, Attribute, Fertigkeiten, Sprachen, Zauber, Ausrüstung, Persönlichkeit</b>. Was Volk, Klasse und Hintergrund vorgeben, ist schon eingetragen. Unten steht jeweils, was noch fehlt. <b>Weiter</b> geht erst, wenn der Schritt vollständig ist. Die Schritte hängen als Runen an einer Kette: Über dem aktuellen stehen die erledigten mit deiner Wahl (antippen springt zurück), darunter verblasst die kommenden.</p>
+        <p>Bei der <b>Ausrüstung</b> steht unter einem Paket wie der Verliesforscherausrüstung, was darin ist (nach den Regeln 2024, wenn die Klasse sie nutzt). Ins Inventar kommt das Paket ausgepackt: Rucksack, Brecheisen, 10× Fackel und so weiter, jedes Stück mit seinem Gewicht. Dafür braucht die Gegenstandsliste die Ausrüstung aus den Wyrmdesk-Inhalten.</p>
         <figure>
           <a href="img/cc-wizard-species.webp"><img src="img/cc-wizard-species.webp" alt="Assistent, Schritt Volk, mit Auswahl der Varianten des Elfen" loading="lazy" /></a>
           <figcaption>Schritt 1: das Volk und seine Variante.</figcaption>
@@ -542,6 +580,7 @@ docker compose up -d --build</code></pre>
         <h3>Vorlagen</h3>
         <p><b>⚙ Einrichtung → Vorlagen → Kampagne als Vorlage sichern…</b> legt einen Schnappschuss der Kampagne an, mit Einträgen, Sessions, Encountern und Karten. Daraus startest du dieselbe Kampagne beliebig oft mit einer neuen Gruppe, auf Wunsch mit zurückgesetztem Spielstand.</p>
         <p><b>⇩ Als Datei</b> bei einer Vorlage speichert sie als ZIP-Datei, mit allen Bildern, Karten und Dokumenten darin. Standardmässig ohne Spielercharaktere (und damit ohne die Namen der Spielerinnen und Spieler) und mit zurückgesetztem Spielstand, so lässt sie sich weitergeben. <b>⇧ Vorlage aus Datei…</b> liest so eine Datei in einem anderen Kampagnenbuch wieder ein, etwa eine Kampagne von <a href="https://www.wyrmdesk.ch/de/kampagnen">wyrmdesk.ch</a>; daraus startest du sie wie jede andere Vorlage. Gib nur eigene oder frei verwendbare Inhalte weiter, keine Texte und Bilder aus gekauften Büchern oder von D&amp;D Beyond.</p>
+        <p><b>In Kampagne übernehmen…</b> bei einer Vorlage holt ihre Einträge (NPCs, Orte, Quests, Gegenstände, Handouts, Rätsel) in eine Kampagne, die schon läuft, etwa eine einzelne Quest aus einer Datei. Vorher zeigt Wyrmdesk, was neu dazukommt und was es schon gibt. Einträge mit gleichem Namen werden nicht doppelt angelegt, Links und „Liegt in“ zeigen auf die vorhandenen. Mit <b>Vorhandene Einträge aktualisieren</b> übernehmen sie Texte und Felder aus der Vorlage, so spielst du eine überarbeitete Quest erneut ein. Status, was die Spieler kennen, und deine Spielnotizen bleiben. Sessions, Charaktere, Encounter und Karten der Vorlage kommen dabei nicht mit.</p>
         <div class="note warn">Kampagnenbuch, Combat Tracker und Battlemap haben keine Anmeldung. Wer die Adresse kennt, kann alles sehen und ändern. Sie gehören deshalb nur ins eigene Netz oder hinter einen geschützten Zugang.</div>
       </section>
 

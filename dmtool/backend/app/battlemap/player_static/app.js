@@ -1,3 +1,4 @@
+import { AudioOutput } from "./audio.js";
 import { embers } from "./embers.js";
 import { FogMask, SightDim, SoftEdge, TiledMap, connectSocket, drawGrid, drawTemplate, drawToken, keystoneMatrix, loadImage } from "./shared/scene.js";
 import { Lighting, animated } from "./shared/light.js";
@@ -28,14 +29,39 @@ let state = null;
 let view = null;
 let dirty = true;
 
+// Sound (audio.js): every beamer plays it, unless its address says ?audio=0 (a second window, a preview).
+const audioHint = document.getElementById("audio-hint");
+const sound = new AudioOutput({
+  muted: new URLSearchParams(location.search).get("audio") === "0",
+  onBlocked: (blocked) => { audioHint.hidden = !blocked; },
+});
+
+// The server's page fingerprint from the first connection. When a later connection (after an update and
+// restart of the server) brings another one, this page is old code: reload it, sound and view follow the state.
+let pageBuild = null;
+
 const socket = connectSocket(
   (msg) => {
+    if (msg.type === "build") {
+      if (pageBuild && msg.build !== pageBuild) location.reload();
+      pageBuild = msg.build;
+      return;
+    }
     if (msg.type === "flash") {
       flashAt = performance.now();
       return;
     }
+    if (msg.type === "audio") {
+      sound.apply(msg.audio);
+      return;
+    }
+    if (msg.type === "audio-effect") {
+      sound.effect(msg.effect, msg.now);
+      return;
+    }
     if (msg.type !== "state") return;
     state = msg.state;
+    sound.apply(state.audio);
     if (state.scene) {
       fog.update(state.scene);
       if (state.scene.sight.length) sightDim.update(state.scene, state.scene.sight);
@@ -504,6 +530,8 @@ setInterval(() => {
 
 // ---------- fullscreen and cursor ----------
 
+// The browser plays sound only after a click on the page; the click for fullscreen is enough.
+document.body.addEventListener("click", () => sound.unlock());
 document.body.addEventListener("click", (ev) => {
   if (ev.target.classList.contains("handle")) return;
   if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});

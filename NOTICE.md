@@ -21,6 +21,11 @@ Kampagnenbuch fetches them on request from the [Open5e](https://open5e.com) API;
 source (`document`), and its license is the one of that source (for the SRD: CC BY 4.0 as above; for
 third-party publications, the license their publisher gives on Open5e).
 
+The mundane gear of the SRD (adventuring gear, equipment packs with their contents, tools, mounts and
+vehicles, with weight and cost) in the Wyrmdesk content comes from the [5e-bits](https://github.com/5e-bits)
+API ([dnd5eapi.co](https://www.dnd5eapi.co)), SRD 5.1 and 5.2 under CC BY 4.0 as above; `tools/srd_export.py`
+fetches it. The German names of that gear (`tools/srd_gear_de.py`) are our own.
+
 The D&D Beyond imports only read pages the user opens in their own browser while signed in; nothing
 from D&D Beyond is included here. See the section on imports in the [README](README.md).
 

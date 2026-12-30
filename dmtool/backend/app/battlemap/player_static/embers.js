@@ -1,9 +1,10 @@
 // Embers slowly rising, as on wyrmdesk.ch (charcreator/backend/app/player_static/embers.js), here for
-// the beamer's title screen: runs only while it is shown, off with "reduce motion".
+// the beamer's title screen: runs only while it is shown. Not tied to "reduce motion" as there: that is a
+// setting of the DM's computer (Windows reports it when its animation effects are off, often just for speed),
+// the beamer is for the table, and torches and weather on the map don't follow it either.
 // onFrame(now) runs with every picture drawn, for other slow movements to go along at the same rate.
 export function embers(canvas, onFrame = () => {}) {
   const ctx = canvas.getContext && canvas.getContext("2d");
-  const still = !ctx || matchMedia("(prefers-reduced-motion: reduce)").matches;
   let w = 0, h = 0, sparks = [], running = false;
 
   function spark(anywhere) {
@@ -60,7 +61,7 @@ export function embers(canvas, onFrame = () => {}) {
 
   return {
     start() {
-      if (still) return;
+      if (!ctx) return;
       if (canvas.clientWidth !== w || canvas.clientHeight !== h) resize();
       if (!running) { running = true; last = 0; requestAnimationFrame(frame); }
     },

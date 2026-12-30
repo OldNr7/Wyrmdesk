@@ -404,7 +404,8 @@ async def _glossary_id(client: httpx.AsyncClient, conn) -> str | None:
                   "entries": tsv, "entries_format": "tsv"},
         )
         _raise_for(resp)
-    except (HTTPException, InputRejected, httpx.HTTPError):
+    except (HTTPException, InputRejected, QuotaExceeded, httpx.HTTPError):
+        # Used up characters (456) too: the translation that follows says so properly.
         return None
     gid = resp.json().get("glossary_id")
     if stored and stored.get("id"):

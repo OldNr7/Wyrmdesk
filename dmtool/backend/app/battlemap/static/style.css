@@ -659,3 +659,36 @@ header button.toggle.on { background: var(--warn); border-color: var(--warn); co
 .note-actions { display: flex; justify-content: space-between; gap: 6px; margin-top: 6px; }
 .note-actions button { font-size: 12px; padding: 2px 8px; color: #5e1a14; border-color: rgb(184 137 46 / 0.4); background: transparent; }
 .note-actions button:hover { background: rgb(184 137 46 / 0.15); }
+
+/* Audio panel (sound on the beamer). */
+.audio-level span { width: 84px; flex-shrink: 0; }
+.audio-level input[type="range"] { flex: 1; min-width: 0; width: auto; }
+.audio-kind { margin: 10px 0 2px; }
+.audio-list li .audio-play { width: 26px; flex-shrink: 0; }
+.audio-list li.playing { color: var(--good); }
+.audio-list li.playing .audio-play { outline: 1px solid var(--good); }
+.audio-list li.flash { animation: audio-flash 0.8s ease-out; }
+@keyframes audio-flash { from { background: var(--gold); } to { background: transparent; } }
+.audio-list li.audio-edit { display: block; cursor: default; background: var(--panel-alt); margin-bottom: 6px; }
+.audio-list li.audio-edit:hover { background: var(--panel-alt); }
+.audio-edit .row input[type="text"], .audio-edit .row input[type="range"] { flex: 1; min-width: 0; width: auto; }
+.audio-edit .a-delete { margin-top: 8px; }
+.audio-box { margin: 10px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.audio-box h3 { margin: 0 0 6px; font-size: 0.95em; }
+.audio-box summary { cursor: pointer; }
+.audio-box .row select { flex: 1; min-width: 0; width: auto; }
+#audio-weather .row span { width: 64px; flex-shrink: 0; }
+.audio-chips li { padding: 2px 6px; }
+.audio-chips li button { margin-left: auto; padding: 0 6px; }
+.lookup-mood { margin-top: 14px; }
+.lookup-mood h4 { margin: 0 0 6px; }
+.lookup-mood code { display: block; margin-top: 6px; cursor: copy; word-break: break-all; }
+#fight-audio { margin-top: 8px; }
+
+.audio-level select { flex: 1; min-width: 0; width: auto; }
+.audio-list li .audio-preview { padding: 0 4px; opacity: 0.6; }
+.audio-list li .audio-preview.on { opacity: 1; outline: 1px solid var(--gold); }
+#area-list .name { min-width: 64px; }
+#area-list .area-sound { width: 46px; flex-shrink: 0; padding: 0 2px; font-size: 12px; opacity: 0.55; }
+#area-list .area-sound.set { width: auto; flex: 0 1 96px; min-width: 52px; opacity: 1; }
+.c-sound select { flex: 1; min-width: 0; }

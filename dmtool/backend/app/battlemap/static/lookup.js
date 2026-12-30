@@ -488,6 +488,10 @@
       if (openPage !== page) return; // meanwhile something else was opened
       body.innerHTML = page.kind === "quest" ? await questHtml(entry)
         : page.kind === "riddle" ? await riddleHtml(entry) : await storyHtml(entry);
+      // Places and chapters: their sound on the beamer (app.js, placeMoodBox).
+      if (page.kind === "story" && entry.audio && window.placeMoodBox) {
+        body.querySelector(".lookup-story")?.appendChild(window.placeMoodBox(entry));
+      }
       body.scrollTop = keepScroll ? scroll : 0;
     } catch (err) {
       body.innerHTML = `<p class="muted">${escapeHtml(err.message)}</p>`;

@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS encounters (
     current_turn_index INTEGER NOT NULL DEFAULT 0,
     current_combatant_id INTEGER,
     status TEXT NOT NULL DEFAULT 'active',
+    -- Fight music on the beamer (battlemap/audio.py): {music: audio_files.id or null, ambience: [ids]}, starts
+    -- with "Encounter starten" and gives way to what played before once the encounter leaves the display.
+    audio TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

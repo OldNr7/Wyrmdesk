@@ -50,6 +50,7 @@
             <li><a href="#map-tokens">Tokens</a></li>
             <li><a href="#map-combat">Combat on the map</a></li>
             <li><a href="#map-beamer">Beamer</a></li>
+            <li><a href="#map-audio">Audio</a></li>
             <li><a href="#map-lookup">Looking up rules, story, quests and riddles</a></li>
           </ol>
         </li>
@@ -217,6 +218,7 @@ docker compose up -d --build</code></pre>
 
         <h3 id="cb-entries">NPCs, places, quests, factions, items</h3>
         <p>Every entry has a picture, a short description, a text and <b>Secrets (DM only)</b>. Depending on its kind it has matching fields: an NPC has a role, attitude, status and whereabouts, a place has a kind (village, tavern, ruin …) and lies in another place, a quest has a quest giver and a status.</p>
+        <p><b>Pictures:</b> A click on a picture shows it in full size, another click or Esc closes it. This holds for entries, the bestiary, the items and the character sheet. You upload another picture with the small 📷 button in its bottom right corner. Where there is none yet, a click on the empty slot uploads one.</p>
         <figure>
           <a href="img/kb-npc.webp"><img src="img/kb-npc.webp" alt="NPC page with role, attitude, whereabouts and links" loading="lazy" /></a>
           <figcaption>An NPC with role, attitude and whereabouts.</figcaption>
@@ -303,7 +305,7 @@ docker compose up -d --build</code></pre>
         <p>On the player page the sheet is split into tabs, which stay in place while you scroll (on a phone in one row with short names):</p>
         <ul>
           <li><b>Stats</b>: abilities, skills, AC, hit points and attacks. The <b>In combat</b> box sums up what a turn needs: spell DC, spell slots, concentration and class features with charges.</li>
-          <li><b>Equipment</b>: armour, ammunition, rations, coins and inventory. <b>Carried weight</b> sets the weight against Strength × 15 lb and warns when overloaded. Where an item has no weight, the field is marked and can be filled in directly. A long rest asks whether a ration is used up.</li>
+          <li><b>Equipment</b>: armour, ammunition, rations, coins and inventory. <b>Carried weight</b> sets the weight against Strength × 15 lb and warns when overloaded. The weight comes from the item list, also for names typed freely like "Torch". The Wyrmdesk content brings all the SRD gear with weight and cost for this. Where an item has no weight, the field is marked and can be filled in directly. A long rest asks whether a ration is used up.</li>
           <li><b>Features &amp; traits</b>: class features, fighting style and feats.</li>
           <li><b>Spellcasting</b> (spellcasters only): spell slots and spells.</li>
           <li><b>Description</b>: appearance, personality, backstory, motivation, factions and relationships, plus a large picture separate from the portrait (full figure, scene, coat of arms). In the campaign book <b>📽 Show on beamer</b> puts it on the beamer. A page of its own when printed.</li>
@@ -411,7 +413,7 @@ docker compose up -d --build</code></pre>
         <p>Below are the <b>spell areas</b>: cone, circle, cube and line, optionally straight from a spell (e.g. Fireball). Once an area is placed, <b>Select</b> is active again and the new area stays selected to move, turn or resize it; pick the tool again for another area.</p>
         <figure>
           <a href="img/map-tracker.webp"><img src="img/map-tracker.webp" alt="Tracker in the battlemap with an open combatant, hit points and conditions" loading="lazy" /></a>
-          <figcaption>A combatant's HP and conditions right in the map.</figcaption>
+          <figcaption>A combatant's HP and conditions right in the map, fight music above (see <a href="#map-audio">Audio</a>).</figcaption>
         </figure>
 
         <h3 id="map-beamer">Beamer</h3>
@@ -430,6 +432,41 @@ docker compose up -d --build</code></pre>
           <li><b>Blackout</b> (key <kbd>B</kbd>) turns the beamer black.</li>
           <li><b>Image instead of battlemap</b>: a picture of your own, e.g. for breaks.</li>
         </ul>
+        <h3 id="map-audio">Audio</h3>
+        <p>Music, ambient sound and effects play on the beamer, where the speakers at the table are. The <b>🔊 Audio</b> area on the left of the map is the soundboard for it. What plays keeps playing whether you change the scene, show a handout, black out the beamer or the beamer page reloads: it joins the piece where it has got to.</p>
+        <figure>
+          <a href="img/map-audio.webp"><img src="img/map-audio.webp" alt="Audio area in the map with volumes, the scene's mood, weather sounds and the list of sounds, two of them playing" loading="lazy" /></a>
+          <figcaption>The soundboard: volumes at the top, then the mood of the open scene and the weather sounds, the sounds below. What plays on the beamer right now is green.</figcaption>
+        </figure>
+        <ul>
+          <li><b>Import:</b> At the bottom of the area choose what the files are and upload them with <b>+ Import sounds</b> (MP3, OGG, Opus, WAV, FLAC, M4A, several at once). The sounds are shared by all campaigns. MP3 files lose their title, artist and cover on the way; the sound stays the same, and the Linux app plays them without crashing.</li>
+          <li><b>Three kinds:</b> <b>🎵 Music</b> plays one piece at a time, a new one fades out the old. <b>🌲 Ambience</b> loops and mixes, e.g. forest, rain and wind together. <b>💥 Effects</b> play once, several may overlap.</li>
+          <li><b>▶</b> starts, <b>■</b> stops (with a gentle fade), <b>■ Stop everything</b> ends it all. The three sliders at the top set the volume of each kind. <b>✎</b> at a sound changes its name, kind, loop and own volume, shows its Stream Deck addresses or deletes it.</li>
+          <li><b>Stream Deck:</b> Every sound has addresses to start, stop and toggle it (<b>✎</b> at the sound, a click copies). The setup adds “Audio: stop everything” and “louder / quieter” per kind. The sound goes on even when you switch folders on the Stream Deck.</li>
+          <li><b>A scene's mood:</b> In the <b>Mood</b> box you give the open scene music and one or more ambiences. With <b>Starts when the scene comes up on the beamer</b> it begins by itself as soon as you show the scene; otherwise with <b>▶ Play mood</b> or on the Stream Deck (“Audio: mood of the scene on the beamer”). Its ambience replaces what is playing; if the scene has no music of its own, the current music goes on. A scene without a mood leaves the sound as it is, also when moving to another floor.</li>
+          <li><b>A place's mood:</b> In the look-up window under <b>📜 Story</b>, every place and chapter has the box <b>🔊 Mood on the beamer</b> at the bottom, with music and ambience, <b>▶ Play mood</b> and its Stream Deck address (a click copies). A place without a mood of its own takes that of the place it lies in: the cellar sounds like the inn as long as it has nothing of its own.</li>
+          <li><b>Fight music:</b> In the <b>Tracker</b> area, under <b>Fight music</b>, choose music (and ambience if you like) for the encounter on the display. It starts with <b>▶ Start encounter</b>; what played before is put aside. Once the encounter leaves the display (display cleared or another encounter), it comes back at the same point. Without ambience of its own, the current ambience goes on under the fight. A mood you start during the fight only replaces what the fight did not take over; the rest waits until afterwards. <b>▶ Fight music now</b> and <b>■ End fight music</b> work without starting the encounter, on the Stream Deck too.</li>
+          <li><b>Rooms:</b> Under <b>Areas</b>, every area has a small choice 🔇/🔊. The chosen sound plays as soon as you reveal the area (button or Stream Deck), but only while its scene is on the beamer: an effect once (a creaking door), ambience in a loop (a waterfall), music takes over from what plays.</li>
+          <li><b>A monster's turn:</b> Open a monster in the <b>Tracker</b> area and choose a sound for its turn under 🔊. It goes for every monster of that name, whatever its number, and stays silent while the monster is hidden from the players.</li>
+          <li><b>Under effects:</b> So an effect gets through, music and ambience can go down while it plays (a bit quieter, half as loud or quiet) and come back up afterwards.</li>
+          <li><b>🎧 Preview:</b> plays a sound in your window only, say on headphones, not on the beamer. A second click stops it.</li>
+          <li><b>Weather sounds:</b> Under <b>Weather sounds</b> choose one sound for rain and one for wind. They play by themselves while the scene on the beamer has that weather (set under Vision → Weather or from Wyrmforge) and get louder with heavier rain or stronger wind. A thunder sound plays with every ⚡ flash of lightning. <b>■ Stop everything</b> silences the weather too, until the weather or the scene changes.</li>
+          <li><b>In a browser</b> the beamer only plays after someone clicked its page once (the click for full screen will do); until then it shows “🔊 Click for sound” at the top. The app's beamer windows play without a click.</li>
+          <li><b>Several beamer windows</b> all play along. To keep one silent, open it with <code>?audio=0</code> after the address, e.g. <code>http://localhost:8441/beamer/?audio=0</code>.</li>
+        </ul>
+        <figure>
+          <a href="img/map-place-mood.webp"><img src="img/map-place-mood.webp" alt="Lookup window with the tavern and the box Mood on the beamer: music, fireplace, play mood and Stream Deck address" loading="lazy" /></a>
+          <figcaption>A place's mood, at the bottom of its page in the lookup window.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/map-fight-music.webp"><img src="img/map-fight-music.webp" alt="Tracker area with the fight music box and an open monster with a sound for its turn" loading="lazy" /></a>
+          <figcaption>Fight music for the encounter and a sound that plays on Grisk's turn.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/map-areas.webp"><img src="img/map-areas.webp" alt="Area list with a sound choice per area, the guard room has a creaking door" loading="lazy" /></a>
+          <figcaption>Areas with sound: revealing the guard room makes the door creak.</figcaption>
+        </figure>
+        <p>The sounds are part of the backup, but not of templates and campaign files: bought music shouldn't travel along with a shared template. The moods of scenes, places and encounters and the sounds of rooms travel as the names of their sounds; a campaign made from the template takes the sounds of the same name from its own library.</p>
         <h3 id="map-lookup">Looking up rules, story, quests and riddles</h3>
         <p><b>🔎 Look up</b> at the top (key <kbd>L</kbd>) opens a window over the map. Its <b>📖 Rules</b> tab searches the bestiary, items, spells, classes, subclasses, species, backgrounds and feats, including single features such as <i>Extra Attack</i> or <i>Land's Stride</i>. That way you don't have to switch to the campaign book during play. A click on a result shows it in full: monsters, items and spells with their sheet as in the campaign book, a feature with just its own text instead of the whole class. <b>⬅ Back to search</b> returns to the result list. Drag the window by its title bar; it remembers its place per browser. <kbd>Esc</kbd> or ✕ closes it.</p>
         <p><b>📽 Projector</b> shows the open card to the players on the beamer, rotated like the tracker and handouts. It stays there until you close the window, go back to the search or press the button again. The text size follows the beamer's <b>calibration</b>, so it is large enough at the table. A long card is shrunk until it fits on the picture, since nobody can scroll on the beamer. While the card is on the beamer, <b>A−</b> and <b>A+</b> make the text smaller or larger; the setting stays for all cards.</p>
@@ -475,6 +512,7 @@ docker compose up -d --build</code></pre>
           <figcaption>The characters of a campaign.</figcaption>
         </figure>
         <p>A wizard leads through every step: <b>species, class, fighting style, background, feats, abilities, skills, languages, spells, equipment, personality</b>. Whatever species, class and background grant is filled in already. The bottom line says what is still missing, and <b>Next</b> only works once the step is complete. The steps hang as runes on a chain: above the current one the finished steps with your choice (tap one to go back), below it the ones still to come, faded.</p>
+        <p>Under a pack such as the Dungeoneer's Pack the <b>equipment</b> step shows what it holds (by the 2024 rules if the class uses them). The pack goes into the inventory unpacked: backpack, crowbar, 10× torch and so on, each piece with its weight. This needs the gear of the Wyrmdesk content in the item list.</p>
         <figure>
           <a href="img/cc-wizard-species.webp"><img src="img/cc-wizard-species.webp" alt="Wizard, species step, choosing a variant of elf" loading="lazy" /></a>
           <figcaption>Step 1: the species and its variant.</figcaption>
@@ -543,6 +581,7 @@ docker compose up -d --build</code></pre>
         <h3>Templates</h3>
         <p><b>⚙ Setup → Templates → Save the campaign as a template…</b> takes a snapshot of the campaign, with entries, sessions, encounters and maps. From it you can start the same campaign as often as you like with a new group, optionally with the game state reset.</p>
         <p><b>⇩ As file</b> on a template saves it as a ZIP file, with all its pictures, maps and documents. By default without the player characters (and so without the players' names) and with the game state reset, ready to pass on. <b>⇧ Template from file…</b> brings such a file into another campaign book, for example a campaign from <a href="https://www.wyrmdesk.ch/en/campaigns">wyrmdesk.ch</a>; start it like any other template. Only pass on your own or freely usable content, no texts or pictures from bought books or from D&amp;D Beyond.</p>
+        <p><b>Add to campaign…</b> on a template brings its entries (NPCs, places, quests, items, handouts, riddles) into a campaign that is already running, for example a single quest from a file. First Wyrmdesk shows what is new and what already exists. Entries with the same name are not created twice; links and “Lies in” point to the existing ones. With <b>Update existing entries</b> they take the texts and fields from the template, so you can bring in a revised quest again. Status, what the players know and your play notes stay. Sessions, characters, encounters and maps of the template are not added.</p>
         <div class="note warn">Campaign book, combat tracker and battlemap have no login. Anyone who knows the address can see and change everything. Keep them on your own network or behind protected access.</div>
       </section>
 

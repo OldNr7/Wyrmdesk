@@ -27,6 +27,8 @@ def api_lookup_detail(kind: str, item_id: int, feature: Optional[str] = None):
 async def player_socket(ws: WebSocket):
     await ws.accept()
     live.player_sockets.add(ws)
+    # First, so a beamer left open through an update reloads before it handles anything else.
+    await ws.send_text(json.dumps({"type": "build", "build": live.PAGE_BUILD}))
     with get_conn() as conn:
         await ws.send_text(json.dumps({"type": "state", "state": live.player_payload(conn)}))
     try:

@@ -49,11 +49,14 @@ def _slash(prefix: str) -> Route:
 
 
 def _picture_mounts() -> list[Mount]:
-    """Pictures the parts store with absolute paths: tracker portraits, battlemap maps and tokens."""
+    """Files the parts store with absolute paths: tracker portraits, battlemap maps and tokens, sounds."""
     return [Mount("/avatars", app=StaticFiles(directory=str(combat_db.AVATAR_DIR))),
             Mount("/maps", app=StaticFiles(directory=str(map_db.MAP_DIR))),
             Mount("/tokens", app=StaticFiles(directory=str(map_db.TOKEN_DIR))),
-            Mount("/beamer-images", app=StaticFiles(directory=str(map_db.BEAMER_IMG_DIR)))]
+            Mount("/beamer-images", app=StaticFiles(directory=str(map_db.BEAMER_IMG_DIR))),
+            # Sounds for the beamer (battlemap/audio.py); StaticFiles answers range requests, so a beamer can
+            # join a piece in the middle.
+            Mount("/audio", app=StaticFiles(directory=str(map_db.AUDIO_DIR)))]
 
 
 def _mount_parts() -> None:

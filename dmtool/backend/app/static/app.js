@@ -1436,10 +1436,15 @@ $("#page").addEventListener("click", (e) => {
 // ---------- page building blocks ----------
 
 function pageHead({ kicker, title, titleEdit, image, onImage, imageIcon, facts, actions }) {
-  const portrait = image !== undefined
-    ? h("div", { class: "portrait", title: t("Bild ändern"), onclick: onImage },
-      image ? h("img", { src: image, alt: "" }) : h("span", { class: "portrait-empty" }, imageIcon, h("span", { class: "small" }, t("Bild"))))
-    : null;
+  // With a picture a click shows it in full size and the small button in the corner uploads another;
+  // without one the empty slot itself is the button to add one.
+  const portrait = image === undefined ? null : image
+    ? h("div", { class: "portrait", title: t("In voller Grösse zeigen"), "data-full-image": image },
+      h("img", { src: image, alt: "" }),
+      onImage ? h("button", { class: "portrait-upload", type: "button", title: t("Anderes Bild hochladen"),
+        onclick: (ev) => { ev.stopPropagation(); onImage(); } }, "📷") : null)
+    : h("div", { class: "portrait portrait-add", title: t("Bild hochladen"), onclick: onImage },
+      h("span", { class: "portrait-empty" }, imageIcon, h("span", { class: "small" }, t("Bild"))));
   return h("div", { class: "page-head" },
     portrait,
     h("div", { class: "head-main" },
@@ -2855,6 +2860,8 @@ async function renderTemplates() {
     h("div", { class: "row" },
       h("button", { class: "small-btn", onclick: () => { toggleSetup(false); openWorldModal({ create: true, templateId: tpl.id }); } },
         t("Neue Kampagne daraus…")),
+      h("button", { class: "small-btn", title: t("Die Einträge der Vorlage (NPCs, Orte, Quests …) in eine bestehende Kampagne übernehmen"),
+        onclick: () => openTemplateMerge(tpl) }, t("In Kampagne übernehmen…")),
       h("button", { class: "small-btn", title: t("Vorlage als Datei weitergeben (z. B. für wyrmdesk.ch oder einen anderen Rechner)"),
         onclick: () => openTemplateExport(tpl) }, t("⇩ Als Datei")),
       h("button", { class: "small-btn danger", title: t("Vorlage löschen"), onclick: async () => {
@@ -2899,6 +2906,56 @@ function openTemplateExport(tpl) {
     h("div", { class: "modal-actions" },
       h("button", { onclick: closeModal }, t("Abbrechen")),
       h("button", { class: "primary", onclick: download }, t("⇩ Herunterladen")))));
+}
+
+// A template's entries into a campaign that exists (templates.merge_into): a quest from a file, a part of
+// another campaign. Shows first what would happen (GET …/merge), then takes it over.
+function openTemplateMerge(tpl) {
+  if (!S.campaigns.length) return toast(t("Es gibt noch keine Kampagne."), true);
+  const select = h("select", {}, ...S.campaigns.map((c) => h("option", { value: c.id }, c.name || `Kampagne ${c.id}`)));
+  if (S.campaign) select.value = S.campaign.id;
+  const update = h("input", { type: "checkbox" });
+  const preview = h("div", { class: "merge-preview" });
+  const go = h("button", { class: "primary", disabled: true }, t("Übernehmen"));
+  const names = (items) => items.map((i) => `${TYPES[i.type]?.icon || "•"} ${i.name}`).join(", ");
+  const notMerged = (n) => [n.sessions && tn(n.sessions, "{n} Session", "{n} Sessions"), n.events && tn(n.events, "{n} Ereignis", "{n} Ereignisse"),
+    n.documents && tn(n.documents, "{n} Dokument", "{n} Dokumente"), n.characters && tn(n.characters, "{n} Charakter", "{n} Charaktere"),
+    n.encounters && tn(n.encounters, "{n} Encounter", "{n} Encounter"), n.scenes && tn(n.scenes, "{n} Karte", "{n} Karten")].filter(Boolean).join(" · ");
+  const load = async () => {
+    go.disabled = true;
+    const plan = await api("GET", `/api/templates/${tpl.id}/merge?campaign_id=${select.value}`);
+    preview.replaceChildren(...[
+      h("p", {}, h("b", {}, tn(plan.new.length, "{n} neuer Eintrag", "{n} neue Einträge")),
+        plan.new.length ? h("span", { class: "muted small" }, ` – ${names(plan.new)}`) : null),
+      plan.existing.length ? h("p", {}, h("b", {}, tn(plan.existing.length, "{n} Eintrag gibt es schon", "{n} Einträge gibt es schon")),
+        h("span", { class: "muted small" }, ` – ${names(plan.existing)}`)) : null,
+      plan.conflicts.length ? h("p", { class: "small" }, t("Gleicher Name, anderer Typ (bleibt unverändert): {names}", { names: names(plan.conflicts) })) : null,
+      Object.keys(plan.not_merged).length ? h("p", { class: "muted small" }, t("Nicht übernommen: {what}", { what: notMerged(plan.not_merged) })) : null,
+    ].filter(Boolean));
+    update.closest("label").hidden = !plan.existing.length;
+    go.disabled = !plan.new.length && !plan.existing.length;
+  };
+  go.addEventListener("click", async () => {
+    const cid = Number(select.value);
+    await flushSaves();
+    const res = await api("POST", `/api/templates/${tpl.id}/merge`, { campaign_id: cid, update_existing: update.checked });
+    closeModal();
+    toggleSetup(false);
+    if (S.campaign?.id === cid) await reloadIndex(cid);
+    toast(t("Übernommen: {created} neu, {updated} aktualisiert.", { created: res.created, updated: res.updated }));
+  });
+  select.addEventListener("change", load);
+  openModal(h("div", {},
+    h("h2", {}, t("„{name}“ in Kampagne übernehmen", { name: tpl.name })),
+    h("p", { class: "muted small" }, t("Übernommen werden die Einträge (NPCs, Orte, Quests, Gegenstände, Handouts, Rätsel …). Gleich heissende Einträge der Kampagne werden nicht doppelt angelegt, Links zeigen auf sie.")),
+    h("label", {}, t("Kampagne"), " ", select),
+    preview,
+    h("label", { class: "choice" }, update, h("span", {}, h("b", {}, t("Vorhandene Einträge aktualisieren")), h("br"),
+      h("span", { class: "muted small" }, t("Texte und Felder aus der Vorlage übernehmen. Status, was die Spieler kennen, und Spielnotizen bleiben.")))),
+    h("div", { class: "modal-actions" },
+      h("button", { onclick: closeModal }, t("Abbrechen")),
+      go)));
+  load();
 }
 
 async function importTemplateFile(e) {

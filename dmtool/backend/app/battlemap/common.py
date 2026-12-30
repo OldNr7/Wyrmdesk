@@ -7,7 +7,7 @@ from .. import i18n
 from ..combat.db import AVATAR_DIR
 from ..common import file_in
 from ..db import UPLOAD_DIR
-from .db import BEAMER_IMG_DIR, MAP_DIR, TOKEN_DIR
+from .db import AUDIO_DIR, BEAMER_IMG_DIR, MAP_DIR, TOKEN_DIR
 
 APP_DIR = Path(__file__).parent
 TRACKER_SHARED_DIR = APP_DIR.parent / "combat" / "shared_static"
@@ -20,7 +20,7 @@ def setup_common(app: FastAPI) -> None:
     async def no_cache(request: Request, call_next):
         # Code updates should show up without a manual reload; map images are immutable by name.
         response = await call_next(request)
-        if not request.url.path.startswith(("/maps/", "/tokens/", "/beamer-images/")):
+        if not request.url.path.startswith(("/maps/", "/tokens/", "/beamer-images/", "/audio/")):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
@@ -47,4 +47,5 @@ def setup_common(app: FastAPI) -> None:
     app.mount("/maps", StaticFiles(directory=str(MAP_DIR)), name="maps")
     app.mount("/tokens", StaticFiles(directory=str(TOKEN_DIR)), name="tokens")
     app.mount("/beamer-images", StaticFiles(directory=str(BEAMER_IMG_DIR)), name="beamer-images")
+    app.mount("/audio", StaticFiles(directory=str(AUDIO_DIR)), name="audio")
     app.mount("/shared", StaticFiles(directory=str(APP_DIR / "shared_static")), name="shared")

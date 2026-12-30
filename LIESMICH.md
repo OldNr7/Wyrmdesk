@@ -229,15 +229,27 @@ vorher nach: Besser zuerst Wyrmdesk aktualisieren.
 
 Ein Release:
 
-1. In `CHANGELOG.md` den Abschnitt „Unveröffentlicht“ zur neuen Nummer machen.
-2. Die Nummer in `VERSION` (Repo-Root) eintragen, dann `sh tools/check-shared.sh --copy` (kopiert sie
+1. Beide Testsammlungen grün (`python -m pytest` in `dmtool/backend` und `charcreator/backend`, darunter
+   `test_upgrade.py` mit den Datenbanken aller früheren Versionen), `python tools/check-i18n.py` ohne
+   Lücken, `sh tools/check-shared.sh` ohne Abweichung.
+2. Vor dem Tag die Pakete aus dem aktuellen Stand testen: Linux mit `sh dmtool/desktop/build-linux-packages.sh`
+   und `sh dmtool/desktop/test-linux-packages.sh` (beides braucht nur Docker), Windows nach
+   `dmtool/desktop/WINDOWS.md`. Was hier noch auffällt, kostet keine neue Nummer.
+3. In `CHANGELOG.md` den Abschnitt „Unveröffentlicht“ zur neuen Nummer machen. Er wird wörtlich der Text
+   der Release-Seite.
+4. Die Nummer in `VERSION` (Repo-Root) eintragen, dann `sh tools/check-shared.sh --copy` (kopiert sie
    in beide Services).
-3. Committen, Tag setzen und pushen: `git tag -a v0.1.1 -m "Wyrmdesk 0.1.1"`, `git push origin main v0.1.1`.
-4. Aus diesem Stand die Pakete bauen und testen: Linux mit `sh dmtool/desktop/build-linux-packages.sh`
-   (`.deb` und AppImage, braucht Docker; ein CI-Runner kann dasselbe Skript beim Push des Tags
-   ausführen), Windows nach `dmtool/desktop/WINDOWS.md` (Installer). Die drei Dateien aus
-   `dmtool/desktop/dist/packages/` an das Release zum Tag auf
-   [GitHub](https://github.com/OldNr7/Wyrmdesk/releases) anhängen; die Website verlinkt darauf.
+5. Committen, Tag setzen und pushen: `git tag -a v0.1.1 -m "Wyrmdesk 0.1.1"`, `git push origin main v0.1.1`.
+   Ein Runner baut daraus die Linux-Pakete und testet sie auf mehreren Distributionen
+   (`.gitea/workflows/linux-pakete.yml`), ein anderer den Windows-Installer.
+6. `python tools/release.py prepare`: prüft Version, Tag und Bauläufe, holt die drei Pakete, schreibt den
+   Text der Release-Seite, baut den Commit für GitHub (ein Commit pro Version, ohne die internen Dateien,
+   durchsucht nach privaten Angaben) und legt alles mit einer Checkliste für die restlichen Schritte in
+   `dmtool/desktop/dist/release-<version>/` ab. Danach `push` (öffentlich, fragt vorher) und, wenn die
+   Release-Seite auf [GitHub](https://github.com/OldNr7/Wyrmdesk/releases) und die Website stehen, `check`.
+   Einmal pro Rechner einrichten: siehe Kopf von `tools/release.py`.
+7. Die Datenbanken dieser Version für die Update-Tests festhalten (`tools/upgrade-data.py`, steht in der
+   Checkliste) und committen.
 
 ## Wyrmdesk-Inhalte (SRD mit deutschen Texten)
 

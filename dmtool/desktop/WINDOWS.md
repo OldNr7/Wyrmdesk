@@ -200,6 +200,7 @@ zieht über pywebview automatisch `pythonnet` nach.
 
 - Korrekturen committen (Deutsch, `Native App: …`), `dist\` und `build\` nie (stehen in `.gitignore`), pushen.
 - Den Abschnitt „Stand“ oben nachführen.
-- Den Installer nicht ins Repo: Er kommt beim Release ans Release auf GitHub, siehe `LIESMICH.md` →
-  „Versionen und Releases“. Den Tag `v<Version>` erst setzen, wenn Linux- und Windows-Pakete aus
-  demselben Commit gebaut und getestet sind.
+- Den Installer nicht ins Repo: Beim Release holt `tools/release.py prepare` den vom Runner gebauten,
+  siehe `LIESMICH.md` → „Versionen und Releases“. Den Tag `v<Version>` erst setzen, wenn die Pakete aus dem
+  aktuellen Stand getestet sind; nach dem Tag den Installer des Runners aus `dist\release-<Version>\`
+  noch einmal über die Vorversion installieren (Punkt 2 der Checkliste dort).

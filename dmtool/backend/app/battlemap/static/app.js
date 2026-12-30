@@ -1,6 +1,7 @@
 import { FogMask, SightDim, connectSocket, drawGrid, drawMap, drawTemplate, drawToken, feetToPx, loadImage, templatePath } from "./shared/scene.js";
 import { Lighting, animated } from "./shared/light.js";
 import { Weather } from "./shared/weather.js";
+import { MAX_VOLUME } from "./shared/sound.js";
 import { compassPlace, compassSize, drawCompass } from "./shared/compass.js";
 
 const $ = (id) => document.getElementById(id);
@@ -80,6 +81,7 @@ connectSocket((msg) => {
   if (msg.type === "settings") {
     settings = msg.settings;
     renderSettings();
+    renderAudioScene();
   } else if (msg.type === "scenes") {
     scenes = msg.scenes;
     renderSceneList();
@@ -96,7 +98,17 @@ connectSocket((msg) => {
   } else if (msg.type === "beamer-images") {
     beamerImages = msg.images;
     renderBeamerImages();
+  } else if (msg.type === "audio-files") {
+    audioFiles = msg.files;
+    renderAudio();
+    renderAreas();
+  } else if (msg.type === "audio") {
+    audioState = msg.audio;
+    renderAudio();
+  } else if (msg.type === "audio-effect") {
+    flashAudio(msg.effect.audio_id);
   } else if (msg.type === "tracker") {
+    if (msg.tracker.encounter_id !== trackerState.encounter_id || !fightMood) setTimeout(loadFightAudio);
     trackerState = msg.tracker;
     renderTracker();
     renderTokens();
@@ -160,6 +172,7 @@ function setScene(s, fit) {
   renderTokens();
   renderTemplateEditor();
   renderSettings();
+  renderAudioScene();
   dirty = true;
 }
 
@@ -1443,15 +1456,21 @@ function renderAreas() {
   $("area-empty").hidden = scene.areas.length > 0;
   scene.areas.forEach((a, i) => {
     const li = document.createElement("li");
-    li.innerHTML = `<span class="num">${i + 1}</span><span class="name"></span><button>${t("Aufdecken")}</button><button class="danger" title="${t("Bereich löschen")}">✕</button>`;
+    li.innerHTML = `<span class="num">${i + 1}</span><span class="name"></span><select class="area-sound" title="${t("Sound beim Aufdecken")}" aria-label="${t("Sound beim Aufdecken")}"></select><button>${t("Aufdecken")}</button><button class="danger" title="${t("Bereich löschen")}">✕</button>`;
     li.querySelector(".name").textContent = a.name;
+    const sound = li.querySelector(".area-sound");
+    audioOptions(sound, ["effect", "ambience", "music"], a.sound, "🔇");
+    for (const o of sound.options) if (o.value) o.text = `🔊 ${o.text}`;
+    sound.classList.toggle("set", !!a.sound);
+    sound.addEventListener("change", () =>
+      api("PATCH", `api/scenes/${scene.id}/areas/${a.id}`, { sound: sound.value ? Number(sound.value) : null }));
     const [reveal, del] = li.querySelectorAll("button");
     reveal.addEventListener("click", () => api("POST", `api/scenes/${scene.id}/areas/${a.id}/reveal`));
     del.addEventListener("click", () => {
       if (confirm(t("Bereich „{name}\" löschen? Bereits aufgedeckter Fog bleibt.", { name: a.name }))) api("DELETE", `api/scenes/${scene.id}/areas/${a.id}`);
     });
     li.addEventListener("click", (ev) => {
-      if (ev.target.tagName === "BUTTON") return;
+      if (ev.target.tagName === "BUTTON" || ev.target.tagName === "SELECT") return;
       const xs = a.points.map((p) => p[0]);
       const ys = a.points.map((p) => p[1]);
       cam.x = (Math.min(...xs) + Math.max(...xs)) / 2;
@@ -2115,7 +2134,19 @@ function combatantEditor(c) {
       <label><input type="checkbox" data-flag="is_hidden" /> ${t("Für Spieler verborgen")}</label>
       <label><input type="checkbox" data-flag="is_boss" /> ${t("Boss")}</label>
     </div>
+    ${c.kind === "monster" ? `<div class="c-row c-sound">
+      <span class="c-label" title="${t("Spielt auf dem Beamer, wenn ein Monster dieses Namens am Zug ist (nicht, solange es verborgen ist).")}">🔊</span>
+      <select aria-label="${t("Sound am Zug")}"></select>
+    </div>` : ""}
     <div class="c-conditions"></div>`;
+  if (c.kind === "monster") {
+    // For every monster of this name, whatever its number (audio.monster_key).
+    const key = monsterKey(c.name);
+    const sel = box.querySelector(".c-sound select");
+    audioOptions(sel, ["effect", "ambience", "music"], ((settings && settings.audio_monsters) || {})[key], t("— kein Sound am Zug —"));
+    sel.addEventListener("change", () =>
+      api("PATCH", "api/audio-monsters", { name: c.name, audio_id: sel.value ? Number(sel.value) : null }));
+  }
   box.querySelector(".c-temp").textContent = c.temp_hp || 0;
   box.querySelectorAll("[data-hp]").forEach((b) => b.addEventListener("click", () => patchCombatant(c.id, { hp_delta: Number(b.dataset.hp) })));
   box.querySelectorAll("[data-temp]").forEach((b) => b.addEventListener("click", () => patchCombatant(c.id, { temp_hp_delta: Number(b.dataset.temp) })));
@@ -2549,6 +2580,12 @@ function renderRemoteList() {
     [t("Tracker: vorheriger Zug"), "/turn/prev"],
     [t("Tracker-Anzeige an/aus"), "/tracker-strip"],
     [t("Kalibrieren an/aus"), "/calibrate"],
+    [t("Audio: alles stoppen"), "/audio/stop-all"],
+    [t("Audio: Stimmung der Szene auf dem Beamer"), "/audio/mood/scene"],
+    [t("Audio: Kampfmusik des Encounters in der Anzeige"), "/audio/combat/start"],
+    [t("Audio: Kampfmusik beenden, vorherige Stimmung zurück"), "/audio/combat/end"],
+    [t("Audio: Musik lauter / leiser (music, ambience, effect; up, down)"), "/audio/volume/music/up"],
+    [t("Audio: Sound 1 starten/stoppen (Nummer anpassen, steht unter 🔊 Audio am Sound)"), "/audio/toggle/1"],
   ];
   const ul = $("remote-list");
   for (const [label, path] of entries) {
@@ -2560,6 +2597,359 @@ function renderRemoteList() {
     ul.appendChild(li);
   }
 }
+
+// ---------- sound on the beamer (audio.py) ----------
+
+let audioFiles = [];
+let audioState = null;
+// The sound whose settings are open in the list.
+let audioOpen = null;
+let audioRenderLater = null;
+const AUDIO_KINDS = [["music", "🎵", "Musik"], ["ambience", "🌲", "Atmosphäre"], ["effect", "💥", "Effekte"]];
+
+function audioPlaying(id) {
+  return !!audioState && audioState.playing.some((p) => p.audio_id === id);
+}
+
+function audioRemoteUrl(path) {
+  return new URL(`api/remote/audio/${path}`, location.href).href;
+}
+
+function renderAudio() {
+  // Not while the DM types a sound's name (a Stream Deck press would wipe it); drawn once the field is left.
+  clearTimeout(audioRenderLater);
+  if (document.activeElement && document.activeElement.classList.contains("a-name")) {
+    audioRenderLater = setTimeout(renderAudio, 500);
+    return;
+  }
+  const levels = (audioState && audioState.levels) || (settings && settings.audio_levels) || {};
+  for (const input of document.querySelectorAll(".audio-level input")) {
+    // Not while the DM is moving it.
+    if (document.activeElement !== input && levels[input.dataset.kind] != null) {
+      input.value = Math.round(levels[input.dataset.kind] * 100);
+    }
+  }
+  $("btn-audio-stop-all").disabled = !audioState || !audioState.playing.length;
+  const duck = (audioState && audioState.duck) ?? (settings && settings.audio_duck) ?? 1;
+  if (document.activeElement !== $("audio-duck")) {
+    // The nearest of the choices (a value set elsewhere still shows sensibly).
+    const opts = [...$("audio-duck").options].map((o) => Number(o.value));
+    $("audio-duck").value = String(opts.reduce((a, b) => Math.abs(b - duck) < Math.abs(a - duck) ? b : a));
+  }
+  renderAudioScene();
+  const box = $("audio-lists");
+  box.innerHTML = "";
+  if (!audioFiles.length) {
+    box.innerHTML = `<div class="muted small">${t("Noch keine Sounds. Unten importieren.")}</div>`;
+    return;
+  }
+  for (const [kind, icon, label] of AUDIO_KINDS) {
+    const items = audioFiles.filter((f) => f.kind === kind);
+    if (!items.length) continue;
+    const head = document.createElement("div");
+    head.className = "audio-kind muted small";
+    head.textContent = `${icon} ${t(label)}`;
+    box.appendChild(head);
+    const ul = document.createElement("ul");
+    ul.className = "list audio-list";
+    for (const f of items) ul.append(...audioRows(f));
+    box.appendChild(ul);
+  }
+}
+
+function audioRows(f) {
+  const playing = audioPlaying(f.id);
+  const li = document.createElement("li");
+  li.dataset.audio = f.id;
+  li.classList.toggle("playing", playing);
+  li.innerHTML = `<button class="audio-play"></button><span class="name"></span>` +
+    (f.loop ? `<span class="muted small" title="${t("Schleife")}">⟳</span>` : "") +
+    `<button class="audio-preview" title="${t("Vorhören: nur hier, nicht auf dem Beamer")}">🎧</button>` +
+    `<button class="audio-more" title="${t("Einstellungen, Stream-Deck-Adresse, Löschen")}">✎</button>`;
+  const pre = li.querySelector(".audio-preview");
+  pre.classList.toggle("on", !!preview && preview.id === f.id);
+  pre.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    togglePreview(f);
+  });
+  const play = li.querySelector(".audio-play");
+  play.textContent = playing ? "■" : "▶";
+  play.title = playing ? t("Stoppen") : t("Auf dem Beamer abspielen");
+  play.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    api("POST", `api/audio/${f.id}/${playing ? "stop" : "play"}`);
+  });
+  li.querySelector(".name").textContent = f.name;
+  li.querySelector(".audio-more").addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    audioOpen = audioOpen === f.id ? null : f.id;
+    renderAudio();
+  });
+  if (audioOpen !== f.id) return [li];
+  li.classList.add("selected");
+  return [li, audioEditor(f)];
+}
+
+function audioEditor(f) {
+  const li = document.createElement("li");
+  li.className = "audio-edit";
+  li.innerHTML = `
+    <label class="row">${t("Name")} <input type="text" class="a-name" /></label>
+    <label class="row">${t("Art")} <select class="a-kind">
+      ${AUDIO_KINDS.map(([k, icon, label]) => `<option value="${k}">${icon} ${t(label)}</option>`).join("")}
+    </select></label>
+    <label class="row"><input type="checkbox" class="a-loop" /> ${t("In Schleife")}</label>
+    <label class="row">${t("Lautstärke")} <input type="range" class="a-volume" min="0" max="100" step="1" /></label>
+    <div class="muted small">${t("Stream Deck (klicken kopiert):")}</div>
+    <ul class="remote-list a-remote"></ul>
+    <button class="danger wide a-delete">${t("Sound löschen")}</button>`;
+  const name = li.querySelector(".a-name");
+  name.value = f.name;
+  name.addEventListener("change", () => name.value.trim() && api("PATCH", `api/audio/${f.id}`, { name: name.value.trim() }));
+  const kind = li.querySelector(".a-kind");
+  kind.value = f.kind;
+  kind.addEventListener("change", () => api("PATCH", `api/audio/${f.id}`, { kind: kind.value }));
+  const loop = li.querySelector(".a-loop");
+  loop.checked = f.loop;
+  loop.addEventListener("change", () => api("PATCH", `api/audio/${f.id}`, { loop: loop.checked }));
+  const volume = li.querySelector(".a-volume");
+  volume.value = Math.round(f.volume * 100);
+  volume.addEventListener("change", () => api("PATCH", `api/audio/${f.id}`, { volume: volume.value / 100 }));
+  const remote = li.querySelector(".a-remote");
+  for (const [label, path] of [[t("Starten/Stoppen"), `toggle/${f.id}`], [t("Starten"), `play/${f.id}`], [t("Stoppen"), `stop/${f.id}`]]) {
+    const item = document.createElement("li");
+    item.innerHTML = `<div></div><code title="${t("Klicken zum Kopieren")}"></code>`;
+    item.querySelector("div").textContent = label;
+    item.querySelector("code").textContent = audioRemoteUrl(path);
+    item.querySelector("code").addEventListener("click", () => navigator.clipboard && navigator.clipboard.writeText(audioRemoteUrl(path)));
+    remote.appendChild(item);
+  }
+  li.querySelector(".a-delete").addEventListener("click", async () => {
+    if (!confirm(t("Sound „{name}\" löschen?", { name: f.name }))) return;
+    audioOpen = null;
+    await api("DELETE", `api/audio/${f.id}`);
+  });
+  return li;
+}
+
+// The open scene's mood and the weather sounds: choices from the library.
+function audioOptions(select, kinds, chosen, empty) {
+  const files = audioFiles.filter((f) => kinds.includes(f.kind));
+  select.innerHTML = "";
+  select.append(new Option(empty, ""));
+  for (const f of files) select.append(new Option(f.name, f.id));
+  select.value = chosen == null ? "" : String(chosen);
+}
+
+function renderAudioScene() {
+  const has = !!scene;
+  $("audio-mood-none").hidden = has;
+  $("audio-mood-edit").hidden = !has;
+  $("audio-mood-scene").textContent = has ? `· ${scene.name}` : "";
+  // Not while the DM is choosing in it.
+  if (has && !(document.activeElement && document.activeElement.closest("#audio-mood"))) {
+    const mood = { music: null, ambience: [], auto: false, ...(scene.audio || {}) };
+    $("audio-mood-fields").replaceChildren(moodFields(mood, patchMood));
+    $("audio-mood-auto").checked = !!mood.auto;
+    $("btn-audio-mood").disabled = !mood.music && !mood.ambience.length;
+  }
+  renderFightAudio();
+  const chosen = (settings && settings.audio_weather) || {};
+  for (const select of document.querySelectorAll("#audio-weather select")) {
+    if (document.activeElement === select) continue;
+    const key = select.dataset.key;
+    audioOptions(select, key === "thunder" ? ["effect", "ambience"] : ["ambience"], chosen[key], t("— kein Klang —"));
+  }
+}
+
+function patchMood(fields) {
+  if (!scene) return;
+  // Right away here; the server's answer comes back with the scene.
+  scene.audio = { music: null, ambience: [], auto: false, ...(scene.audio || {}), ...fields };
+  document.activeElement && document.activeElement.blur();
+  renderAudioScene();
+  return api("PATCH", `api/scenes/${scene.id}/audio`, fields);
+}
+
+// As audio.monster_key: "Goblin 2" and "goblin" share a sound.
+const monsterKey = (name) => (name || "").trim().replace(/\s*#?\d+$/, "").trim().toLowerCase();
+
+// Vorhören: a sound in this window only (the DM's headphones), not on the beamer.
+let preview = null;  // {id, el}
+function togglePreview(f) {
+  const same = preview && preview.id === f.id;
+  if (preview) {
+    preview.el.pause();
+    preview.el.removeAttribute("src");
+    preview = null;
+  }
+  if (!same) {
+    const el = new Audio(f.url);
+    el.volume = Math.min(MAX_VOLUME, f.volume);
+    el.addEventListener("ended", () => { if (preview && preview.el === el) { preview = null; renderAudio(); } });
+    el.play().catch(() => {});
+    preview = { id: f.id, el };
+  }
+  renderAudio();
+}
+
+// Music and ambience of a mood (scene, fight, place): changes go to save(fields) at once.
+function moodFields(mood, save) {
+  const box = document.createElement("div");
+  box.className = "mood-fields";
+  const music = document.createElement("select");
+  music.setAttribute("aria-label", t("Musik"));
+  audioOptions(music, ["music"], mood.music, t("— keine Musik —"));
+  music.addEventListener("change", () => save({ music: music.value ? Number(music.value) : null }));
+  const row = document.createElement("label");
+  row.className = "row";
+  row.append("🎵 ", music);
+  const chips = document.createElement("ul");
+  chips.className = "list audio-chips";
+  for (const id of mood.ambience || []) {
+    const f = audioFiles.find((x) => x.id === id);
+    if (!f) continue;
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="name"></span><button title="${t("Aus der Stimmung nehmen")}">×</button>`;
+    li.querySelector(".name").textContent = `🌲 ${f.name}`;
+    li.querySelector("button").addEventListener("click", () => save({ ambience: mood.ambience.filter((x) => x !== id) }));
+    chips.appendChild(li);
+  }
+  const add = document.createElement("select");
+  add.setAttribute("aria-label", t("Atmosphäre hinzufügen"));
+  audioOptions(add, ["ambience"], null, t("+ Atmosphäre dazu …"));
+  for (const o of add.options) if ((mood.ambience || []).includes(Number(o.value))) o.disabled = true;
+  add.addEventListener("change", () => add.value && save({ ambience: [...(mood.ambience || []), Number(add.value)] }));
+  const row2 = document.createElement("label");
+  row2.className = "row";
+  row2.append("🌲 ", add);
+  box.append(row, chips, row2);
+  return box;
+}
+
+// The fight music of the encounter on the display (GET/PATCH api/tracker/audio).
+let fightMood = null;  // {encounter_id, audio}
+async function loadFightAudio() {
+  fightMood = trackerState.encounter_id != null ? await api("GET", "api/tracker/audio").catch(() => null) : null;
+  renderFightAudio();
+}
+
+function renderFightAudio() {
+  const box = $("fight-audio");
+  const id = trackerState.encounter_id;
+  box.hidden = id == null;
+  if (id == null) return;
+  if (!fightMood || fightMood.encounter_id !== id) return;
+  if (!(document.activeElement && document.activeElement.closest("#fight-audio"))) {
+    $("fight-audio-fields").replaceChildren(moodFields(fightMood.audio, async (fields) => {
+      fightMood.audio = { ...fightMood.audio, ...fields };
+      document.activeElement && document.activeElement.blur();
+      renderFightAudio();
+      fightMood = await api("PATCH", "api/tracker/audio", fields);
+      renderFightAudio();
+    }));
+  }
+  const on = audioState && audioState.combat === id;
+  const btn = $("btn-fight-music");
+  btn.textContent = on ? `■ ${t("Kampfmusik beenden")}` : `▶ ${t("Kampfmusik jetzt")}`;
+  btn.title = on ? t("Was vorher lief, kommt zurück.") : t("Ohne den Encounter zu starten.");
+  btn.disabled = !on && !fightMood.audio.music && !(fightMood.audio.ambience || []).length;
+}
+
+$("btn-fight-music").addEventListener("click", () =>
+  api("POST", audioState && audioState.combat === trackerState.encounter_id ? "api/tracker/audio/end" : "api/tracker/audio/start"));
+
+// A place's mood in the look-up window (lookup.js, Story): edit, play, Stream Deck address.
+window.placeMoodBox = (entry, onChanged) => {
+  const box = document.createElement("div");
+  box.className = "audio-box lookup-mood";
+  const draw = () => {
+    box.innerHTML = `<h4>🔊 ${t("Stimmung auf dem Beamer")}</h4>`;
+    box.appendChild(moodFields(entry.audio, async (fields) => {
+      entry.audio = { ...entry.audio, ...fields };
+      draw();
+      const r = await api("PATCH", `api/lookup-story/${entry.id}/audio`, fields);
+      Object.assign(entry, { audio: r.audio, audio_from: r.audio_from });
+      draw();
+      onChanged && onChanged();
+    }));
+    const own = entry.audio.music || (entry.audio.ambience || []).length;
+    if (!own && entry.audio_from) {
+      const note = document.createElement("div");
+      note.className = "muted small";
+      note.textContent = t("Ohne eigene: die von „{name}“.", { name: entry.audio_from.name });
+      box.appendChild(note);
+    }
+    const play = document.createElement("button");
+    play.className = "wide";
+    play.textContent = `▶ ${t("Stimmung abspielen")}`;
+    play.disabled = !own && !entry.audio_from;
+    play.addEventListener("click", () => api("POST", `api/lookup-story/${entry.id}/mood`));
+    const url = document.createElement("code");
+    url.className = "small";
+    url.title = t("Stream Deck, klicken kopiert");
+    url.textContent = audioRemoteUrl(`mood/place/${entry.id}`);
+    url.addEventListener("click", () => navigator.clipboard && navigator.clipboard.writeText(url.textContent));
+    box.append(play, url);
+  };
+  draw();
+  return box;
+};
+$("audio-mood-auto").addEventListener("change", () => patchMood({ auto: $("audio-mood-auto").checked }));
+$("btn-audio-mood").addEventListener("click", () => scene && api("POST", `api/scenes/${scene.id}/mood`));
+for (const select of document.querySelectorAll("#audio-weather select")) {
+  select.addEventListener("change", () => {
+    api("PATCH", "api/audio-weather", { [select.dataset.key]: select.value ? Number(select.value) : null });
+    select.blur();
+  });
+}
+
+// An effect has no "playing" state: its row lights up briefly instead.
+function flashAudio(id) {
+  const li = document.querySelector(`#audio-lists li[data-audio="${id}"]`);
+  if (!li) return;
+  li.classList.remove("flash");
+  void li.offsetWidth;
+  li.classList.add("flash");
+}
+
+$("btn-audio-stop-all").addEventListener("click", () => api("POST", "api/audio-stop-all"));
+$("audio-duck").addEventListener("change", () => api("PATCH", "api/audio-duck", { duck: Number($("audio-duck").value) }));
+
+let audioLevelTimer = null;
+for (const input of document.querySelectorAll(".audio-level input")) {
+  input.addEventListener("input", () => {
+    clearTimeout(audioLevelTimer);
+    audioLevelTimer = setTimeout(() => api("PATCH", "api/audio-levels", { [input.dataset.kind]: input.value / 100 }), 150);
+  });
+}
+
+// The length, as the browser reads it; the server can't (it never decodes sound). 0 if unknown.
+function audioDuration(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = new Audio();
+    const done = (d) => { URL.revokeObjectURL(url); resolve(Number.isFinite(d) && d > 0 ? d : 0); };
+    el.addEventListener("loadedmetadata", () => done(el.duration), { once: true });
+    el.addEventListener("error", () => done(0), { once: true });
+    setTimeout(() => done(0), 5000);
+    el.preload = "metadata";
+    el.src = url;
+  });
+}
+
+$("new-audio").addEventListener("change", async (ev) => {
+  const files = [...ev.target.files];
+  ev.target.value = "";
+  const kind = $("audio-import-kind").value;
+  for (const file of files) {
+    const name = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+    const duration = await audioDuration(file);
+    const params = new URLSearchParams({ filename: file.name, name, kind });
+    if (duration) params.set("duration", duration.toFixed(2));
+    await api("POST", `api/audio?${params}`, file, true);
+  }
+});
 
 // ---------- menus ----------
 

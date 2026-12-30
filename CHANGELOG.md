@@ -10,6 +10,65 @@ ist Wyrmdesk in Entwicklung, und von einer Version zur nächsten kann sich noch 
 
 Neue Einträge kommen laufend unter „Unveröffentlicht“; beim Release bekommt der Abschnitt seine Nummer.
 
+## 0.9.0 – Audio auf dem Beamer, Bilder in voller Grösse, ganze Ausrüstung
+
+Mit 0.9.0 bekommt der Spieltisch Ton: Musik, Atmosphäre und Effekte laufen über den Beamer. Dazu kommen Bilder in
+voller Grösse, Vorlagen für laufende Kampagnen und die ganze SRD-Ausrüstung mit Gewicht und Preis.
+
+### Audio auf dem Beamer
+
+- **Soundboard in der Battlemap:** Im neuen Bereich **🔊 Audio** eigene Dateien importieren (MP3, OGG, Opus, WAV, FLAC,
+  M4A) und auf dem Beamer abspielen. Musik blendet über, Atmosphäre lässt sich mischen (Wald und Regen zugleich),
+  Effekte spielen einmal. Jede Art hat ihren Lautstärkeregler.
+- **Läuft weiter:** Szenenwechsel, Handouts, Blackout oder ein Neuladen des Beamers unterbrechen den Ton nicht.
+- **Stimmung für Szenen und Orte:** Eine Szene, ein Ort oder ein Kapitel bekommt eigene Musik und Atmosphäre. Bei
+  Szenen startet sie auf Wunsch von selbst, sobald die Szene auf den Beamer kommt.
+- **Kampfmusik:** Startet mit **▶ Encounter starten**. Nach dem Kampf geht es dort weiter, wo die Musik vorher war.
+- **Wetter, Räume, Monster:** Regen und Wind klingen so stark, wie sie eingestellt sind, und zum Blitz kommt der Donner.
+  Ein Raum spielt seinen Sound beim Aufdecken, ein Monster zu Beginn seines Zugs.
+- **Leiser unter Effekten:** Musik und Atmosphäre gehen auf Wunsch zurück, solange ein Effekt spielt.
+- **Vorhören:** 🎧 spielt einen Sound nur beim Spielleiter, nicht auf dem Beamer.
+- **Stream Deck:** Eigene Adressen für jeden Sound, für Stimmungen, „Alles stoppen“ und lauter/leiser.
+- **Gut zu wissen:** In der App spielt der Beamer ohne Klick. Im Browser braucht er einmal einen Klick auf seine Seite.
+  Ein zweites Beamer-Fenster bleibt mit `?audio=0` hinter der Adresse stumm. Die Sounds gehören zur Datensicherung.
+
+### Bilder
+
+- **Klick zeigt das Bild gross:** Portraits, Orte, Gegenstände und Handouts öffnen sich in voller Grösse, auch in der
+  Charaktererstellung. Ein weiterer Klick oder Esc schliesst sie.
+- **Neues Bild über 📷:** Zum Austauschen dient jetzt der kleine Knopf unten rechts am Bild. Ein leerer Platz nimmt
+  weiterhin mit einem Klick ein Bild auf.
+
+### Vorlagen in laufende Kampagnen übernehmen
+
+- **In Kampagne übernehmen:** Eine Vorlage lässt sich jetzt auch in eine Kampagne holen, die schon läuft, mit ihren
+  NPCs, Orten, Quests, Gegenständen, Handouts und Rätseln. Ein Fenster zeigt vorher, was neu ist und was es schon gibt.
+- **Nichts geht verloren:** Gleich heissende Einträge werden nicht doppelt angelegt. Auf Wunsch übernehmen sie Texte und
+  Felder aus der Vorlage; Status, Wissen der Spieler und Spielnotizen bleiben.
+
+### Ganze SRD-Ausrüstung
+
+- **224 Gegenstände:** Die Wyrmdesk-Inhalte bringen neben Waffen und Rüstungen jetzt auch Abenteuerausrüstung, Pakete,
+  Werkzeuge, Instrumente, Reittiere und Fahrzeuge mit, jeweils mit Gewicht, Preis und deutschem Namen. Zum Nachholen in
+  der Bibliothek **⇩ Importieren → Wyrmdesk-Inhalte** wählen; Vorhandenes bleibt.
+- **Pakete werden ausgepackt:** In der Charaktererstellung landet der Inhalt eines Ausrüstungspakets einzeln im
+  Inventar, jedes Stück mit seinem Gewicht.
+- **Deutsche Namen und Gewichte:** Das Inventar zeigt die deutschen Namen („Rucksack“ statt „Backpack“) und nimmt das
+  Gewicht aus der Gegenstandsliste, auch für selbst eingetippte Namen.
+
+### Fehlerbehebungen
+
+- **Titelbild ohne Funken:** Waren in Windows die Animationseffekte ausgeschaltet, stand das Titelbild auf dem Beamer
+  still. Jetzt bewegt es sich immer.
+- **DeepL-Kontingent aufgebraucht:** „Übersetzen“ meldet das jetzt verständlich, statt mit einem Serverfehler abzubrechen.
+- **Linux:** Die App gibt ihre mitgelieferten Bibliotheken nicht mehr an andere Programme weiter, etwa an den Browser.
+
+### Beim Aktualisieren
+
+- Eine Beamer-Seite, die im Browser offen blieb, einmal von Hand neu laden. Ab dieser Version macht sie das nach einem
+  Update selbst.
+- Daten und Einstellungen bleiben beim Update erhalten. Eine Sicherung vorher schadet trotzdem nie.
+
 ## 0.8.0 – Charakter-Abgleich, Rätsel, neue Bibliothek
 
 Wer Kampagnenbuch und Charaktererstellung auf einem Server betreibt, aktualisiert am besten beide zusammen: Der

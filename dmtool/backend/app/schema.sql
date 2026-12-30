@@ -33,7 +33,10 @@ CREATE TABLE IF NOT EXISTS entries (
     focus INTEGER NOT NULL DEFAULT 0,
     dm_log TEXT NOT NULL DEFAULT '[]',
     -- Riddles: what happened at the table, e.g. {"hints": 2} hints given so far (riddles.py).
-    play TEXT NOT NULL DEFAULT '{}'
+    play TEXT NOT NULL DEFAULT '{}',
+    -- Places and chapters: their sound on the beamer, a mood like a scene's (battlemap/audio.py):
+    -- {music: audio_files.id or null, ambience: [ids]}. Places without one take that of the place they lie in.
+    audio TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_entries_campaign ON entries(campaign_id, type);
 

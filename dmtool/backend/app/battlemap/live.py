@@ -3,14 +3,17 @@
 Both FastAPI apps (DM and player display) run in the same process and event loop
 (see run.py), so one in-memory registry of sockets serves both.
 """
+import hashlib
 import json
 import os
 import re
 import sqlite3
+import time
+from pathlib import Path
 
 from fastapi import WebSocket
 
-from . import links, tracker, vision
+from . import audio, links, tracker, vision
 from .db import current_campaign, get_conn, get_settings, row_to_dict
 
 # The Kampagnenbuch's handout display, laid over the map by the beamer browser itself.
@@ -20,6 +23,26 @@ HANDOUT_URL = f"{DMTOOL_DISPLAY_URL}/?overlay=1" if DMTOOL_DISPLAY_URL else None
 
 dm_sockets: set[WebSocket] = set()
 player_sockets: set[WebSocket] = set()
+
+
+def _page_build() -> str:
+    """A fingerprint of the files the beamer page loads. It changes with an update, so a beamer that stayed
+    open through one reloads itself instead of running old code against the new server."""
+    app_dir = Path(__file__).parent
+    dirs = [app_dir / "player_static", app_dir / "shared_static", app_dir.parent / "combat" / "shared_static",
+            app_dir.parent / "shared_static", app_dir.parent / "lang"]
+    digest = hashlib.sha256()
+    for folder in dirs:
+        if not folder.is_dir():
+            continue
+        for f in sorted(folder.rglob("*")):
+            if f.is_file() and f.suffix in (".js", ".css", ".html", ".json"):
+                digest.update(str(f.relative_to(folder)).encode())
+                digest.update(f.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+PAGE_BUILD = _page_build()
 
 
 def scene_detail(conn, scene_id: int) -> dict | None:
@@ -35,6 +58,7 @@ def scene_detail(conn, scene_id: int) -> dict | None:
     scene["notes"] = json.loads(scene.get("notes") or "[]")
     for key, empty in (("lights", "[]"), ("lighting", "{}"), ("weather", "{}"), ("hidden_objects", "[]"), ("links", "[]"), ("casters", "[]")):
         scene[key] = json.loads(scene.get(key) or empty)
+    scene["audio"] = json.loads(scene.get("audio") or "{}")
     scene["grid_import"] = json.loads(scene["grid_import"]) if scene.get("grid_import") else None
     scene["map_url"] = f"/maps/{scene['map_file']}" if scene["map_file"] else None
     scene["fog_base_url"] = f"/maps/{scene['fog_base']}" if scene["fog_base"] else None
@@ -198,6 +222,8 @@ def player_payload(conn) -> dict:
         "handout_url": HANDOUT_URL if HANDOUT_URL and settings["handout_overlay"] else None,
         "lookup": settings["lookup"],
         "lookup_scale": settings["lookup_scale"],
+        # Sound goes on whatever the picture does (blackout, title screen, another scene), see audio.py.
+        "audio": audio.state(settings["audio_levels"], settings["audio_duck"]),
     }
 
 
@@ -233,6 +259,40 @@ async def notify(scene_id: int | None = None, settings: bool = False, scenes: bo
     await push_player()
 
 
+def audio_mix(conn) -> tuple[dict, float]:
+    """The levels of the three kinds and how far music and ambience go down under an effect."""
+    settings = get_settings(conn)
+    return settings["audio_levels"], settings["audio_duck"]
+
+
+async def push_audio(effect: dict | None = None, files: bool = False) -> None:
+    """What plays on the beamer (and the DM's soundboard); an effect is sent once, to be played right away.
+    files: the library changed too (DM views list it)."""
+    with get_conn() as conn:
+        state = audio.state(*audio_mix(conn))
+        library = audio.library(conn) if files else None
+    message = {"type": "audio", "audio": state}
+    await _send_all(player_sockets, message)
+    if library is not None:
+        await _send_all(dm_sockets, {"type": "audio-files", "files": library})
+    await _send_all(dm_sockets, message)
+    if effect is not None:
+        message = {"type": "audio-effect", "effect": effect, "now": time.time()}
+        await _send_all(player_sockets, message)
+        await _send_all(dm_sockets, message)
+
+
+def _turn_sound() -> dict | None:
+    current = next((c for c in tracker.state.get("combatants") or []
+                    if c["id"] == tracker.state.get("current_combatant_id")), None)
+    if current is None or current["kind"] != "monster" or current.get("is_hidden"):
+        return None
+    with get_conn() as conn:
+        audio_id = get_settings(conn)["audio_monsters"].get(audio.monster_key(current["name"]))
+        row = conn.execute("SELECT * FROM audio_files WHERE id = ?", (audio_id,)).fetchone() if audio_id else None
+    return audio.effect(audio.entry(row)) if row else None
+
+
 async def notify_tracker() -> None:
     # Another encounter shown: the party's tokens go with it (links.py).
     with get_conn() as conn:
@@ -242,3 +302,12 @@ async def notify_tracker() -> None:
     for scene in scenes:
         await _send_all(dm_sockets, {"type": "scene", "scene": scene})
     await push_player()
+    # A monster's turn: its sound, once (not for one still lurking, that would give it away).
+    if tracker.state.get("ok") and audio.turn(tracker.state.get("encounter_id"), tracker.state.get("current_combatant_id")):
+        effect = _turn_sound()
+        if effect is not None:
+            await push_audio(effect=effect)
+    # The fight with music left the display (cleared, or another encounter): what played before comes back.
+    if audio.combat_id() is not None and tracker.state.get("ok") and tracker.state.get("encounter_id") != audio.combat_id():
+        if audio.combat_end():
+            await push_audio()

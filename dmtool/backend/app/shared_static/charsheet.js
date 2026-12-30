@@ -1896,7 +1896,7 @@ function inventoryHtml(d, live) {
     .map((e, i) => {
       const it = libItem(e.item_id);
       const name = it
-        ? `<span class="cs-info-link" ${infoAttr(`item:${e.item_id}`)}>${escapeHtml(e.name)}</span>`
+        ? `<span class="cs-info-link" ${infoAttr(`item:${e.item_id}`)}>${escapeHtml(itemShownName(it))}</span>`
         : escapeHtml(e.name);
       // Armor, shields, weapons, rings and wondrous items get the "equipped" box; a versatile weapon
       // in hand also one for wielding it with both hands.
@@ -1924,7 +1924,7 @@ function inventoryHtml(d, live) {
   return `${rows || `<div class="pc-hint">${t("Noch nichts im Inventar.")}</div>`}
     <div class="pc-add-row">
       <input data-inv-name list="${listId}" placeholder="${t("Gegenstand suchen oder eintippen …")}" />
-      <datalist id="${listId}">${state.items.map((it) => `<option value="${escapeHtml(it.name)}">${escapeHtml(it.item_type || "")}</option>`).join("")}</datalist>
+      <datalist id="${listId}">${state.items.map((it) => `<option value="${escapeHtml(itemShownName(it))}">${escapeHtml(it.item_type || "")}</option>`).join("")}</datalist>
       <input type="number" min="1" data-inv-qty value="1" title="${t("Anzahl")}" />
       <input type="text" inputmode="decimal" class="pc-inv-weight" data-inv-weight-new placeholder="${weightUnit()}" title="${t("Gewicht pro Stück in {unit}, nur nötig, wenn es nicht aus der Gegenstandsliste kommt", { unit: weightUnit() })}" />
       <button type="button" class="ghost pc-btn" data-inv-add>${t("Hinzufügen")}</button>
@@ -1935,6 +1935,8 @@ function inventoryHtml(d, live) {
 const armorNameDe = (name) => ARMOR_DE[weaponKey(name)] || name;
 // The name an item of the list is shown with: German weapon and armor names where known.
 const plainItemName = (it) => (UI_DE ? (itemArmor(it) ? armorNameDe(it.name) : weaponNameDe(it.name)) : it.name);
+// The same, with the German name the gear of the Wyrmdesk-Inhalte brings along ("Rucksack").
+const itemShownName = (it) => (UI_DE && it.stat_block && it.stat_block.name_de) || plainItemName(it);
 
 // The plain weapons, armor and shields of the item list (own stats), by their shown name.
 const plainItems = (test) =>
@@ -1991,16 +1993,35 @@ function parseWeightLb(w) {
   return m[1] ? Number(m[1]) / Number(m[2]) : Number(m[0]);
 }
 
-// Weight of one piece of an inventory entry in pounds: the item list first, then the common gear of
-// the PHB by name; null when unknown.
+// Weight of one piece of an inventory entry in pounds: its item of the list, else an item of the list
+// by its English or German name (a free entry "Fackel"); null when unknown.
 function entryWeightLb(e) {
   if (e.weight != null) return parseWeightLb(e.weight);
   const it = libItem(e.item_id);
   const lib = it && it.stat_block ? parseWeightLb(it.stat_block.weight) : null;
   if (lib != null) return lib;
-  const name = String((it && it.name) || e.name || "").toLowerCase().trim();
-  const bare = name.replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
-  return GEAR_WEIGHTS[name] ?? GEAR_WEIGHTS[bare] ?? null;
+  const named = itemByName((it && it.name) || e.name);
+  return named && named.stat_block ? parseWeightLb(named.stat_block.weight) : null;
+}
+
+// An item of the list by its English or German name, also without what stands in brackets
+// ("Hanfseil" finds "Hanfseil (15 m)"); null when there is none.
+let itemNames = { list: null, map: null };
+const itemNameKey = (s) => String(s || "").toLowerCase().trim();
+const itemBareKey = (s) => itemNameKey(s).replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
+function itemByName(name) {
+  if (itemNames.list !== state.items) {
+    const map = new Map();
+    for (const it of state.items || []) {
+      for (const n of [it.name, it.stat_block && it.stat_block.name_de]) {
+        if (!n) continue;
+        if (!map.has(itemNameKey(n))) map.set(itemNameKey(n), it);
+        if (!map.has(itemBareKey(n))) map.set(itemBareKey(n), it);
+      }
+    }
+    itemNames = { list: state.items, map };
+  }
+  return itemNames.map.get(itemNameKey(name)) || itemNames.map.get(itemBareKey(name)) || null;
 }
 
 // The weight the item list or the gear table knows for an entry, without its own (entered) weight.
@@ -2928,6 +2949,41 @@ function pcImageSlotHtml(image, edit, beamer) {
   </div>`;
 }
 
+// A picture in full size over the page; a click anywhere or Escape closes it.
+function showImageFull(src) {
+  if (!src) return;
+  document.querySelector(".img-full")?.remove();
+  const box = document.createElement("div");
+  box.className = "img-full";
+  box.title = t("Schliessen");
+  const img = document.createElement("img");
+  img.src = src;
+  img.alt = "";
+  box.append(img);
+  const close = () => {
+    box.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = (ev) => {
+    if (ev.key === "Escape") {
+      ev.stopPropagation();
+      close();
+    }
+  };
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(box);
+}
+
+// Clicking a picture shows it in full size: anything with data-full-image (its value, or the img's own
+// src), and the portrait and large picture of a character sheet. Uploading has its own small button.
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest && ev.target.closest("[data-full-image], img.pc-portrait, img.pc-image");
+  if (!el) return;
+  ev.preventDefault();
+  showImageFull(el.dataset.fullImage || el.getAttribute("src") || (el.querySelector("img") || {}).src);
+});
+
 // A picture made smaller in the browser before its upload: longest side at most max pixels, WebP (JPEG
 // where the browser can't write WebP). Small enough files of a still format stay as they are.
 async function shrinkImage(file, max = 1600) {
@@ -3508,7 +3564,11 @@ function bindPcLive(root, entity, actions) {
       const weightEl = root.querySelector("[data-inv-weight-new]");
       const weight = readWeightInput(weightEl && weightEl.value);
       if (weight === undefined) return showSheetPopup(t("Geht nicht"), para(t("Das Gewicht ist keine Zahl.")));
-      const it = state.items.find((i) => i.name.toLowerCase() === name.toLowerCase());
+      // By its English name or the one it is shown with ("Rucksack", "Langschwert"), else without
+      // what stands in brackets ("Hanfseil" is "Hanfseil (15 m)").
+      const it = state.items.find((i) => i.name.toLowerCase() === name.toLowerCase())
+        || state.items.find((i) => itemShownName(i).toLowerCase() === name.toLowerCase())
+        || itemByName(name);
       const st = play();
       st.inventory = equipInventory(d);
       // The same item again only raises the count.

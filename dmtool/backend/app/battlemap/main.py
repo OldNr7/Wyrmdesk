@@ -14,10 +14,10 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .. import internal
-from . import kb, links, live, monster_spells, spells, tracker, vision
+from . import audio, kb, links, live, monster_spells, spells, tracker, vision
 from .common import APP_DIR, setup_common
 from .db import (
-    BEAMER_IMG_DIR, IMAGE_EXTS, MAP_DIR, TOKEN_DIR, current_campaign, get_conn, get_settings, row_to_dict,
+    AUDIO_DIR, BEAMER_IMG_DIR, IMAGE_EXTS, MAP_DIR, TOKEN_DIR, current_campaign, get_conn, get_settings, row_to_dict,
     set_setting,
 )
 from ..i18n import t as _t
@@ -75,6 +75,11 @@ class FogOp(BaseModel):
 class AreaIn(BaseModel):
     name: str
     points: list[list[float]]
+
+
+class AreaPatch(BaseModel):
+    # The sound when the area is revealed (audio_files.id), null: none.
+    sound: Optional[int] = None
 
 
 TEMPLATE_SHAPES = {"cone", "circle", "square", "line"}
@@ -182,6 +187,36 @@ class WeatherPatch(BaseModel):
 
 class BeamerImagePatch(BaseModel):
     name: str
+
+
+AUDIO_KIND = r"^(music|ambience|effect)$"
+
+
+class AudioPatch(BaseModel):
+    name: Optional[str] = Field(None, min_length=1)
+    kind: Optional[str] = Field(None, pattern=AUDIO_KIND)
+    volume: Optional[float] = Field(None, ge=0, le=1)
+    loop: Optional[bool] = None
+
+
+class AudioLevels(BaseModel):
+    music: Optional[float] = Field(None, ge=0, le=1)
+    ambience: Optional[float] = Field(None, ge=0, le=1)
+    effect: Optional[float] = Field(None, ge=0, le=1)
+
+
+class SceneAudio(BaseModel):
+    # Left out: stays; null: none.
+    music: Optional[int] = None
+    ambience: Optional[list[int]] = None
+    auto: Optional[bool] = None
+
+
+class AudioWeather(BaseModel):
+    # Left out: stays; null: none.
+    rain: Optional[int] = None
+    wind: Optional[int] = None
+    thunder: Optional[int] = None
 
 
 # ---------- helpers ----------
@@ -389,7 +424,14 @@ def api_lookup_story():
 def api_lookup_story_detail(entry_id: int):
     with get_conn() as conn:
         campaign_id = current_campaign(conn)
-    return kb.story_detail(campaign_id, entry_id)
+    entry = kb.story_detail(campaign_id, entry_id)
+    if entry.get("type") in MOOD_TYPES:
+        # Its sound on the beamer (place_mood): its own, and where it comes from if it takes one.
+        with get_conn() as conn:
+            entry["audio"], entry["audio_from"] = place_mood(conn, entry_id)
+    else:
+        entry.pop("audio", None)
+    return entry
 
 
 @app.get("/api/lookup")
@@ -448,6 +490,9 @@ async def delete_scene(scene_id: int):
         conn.execute("DELETE FROM scenes WHERE id = ?", (scene_id,))
         if get_settings(conn)["active_scene_id"] == scene_id:
             set_setting(conn, "active_scene_id", None)
+        sound = _scene_audio(conn)
+    if sound:
+        await live.push_audio()
     for name in (scene["map_file"], scene["fog_base"], *(h.get("image") for h in scene["hidden_objects"])):
         if name:
             (MAP_DIR / name).unlink(missing_ok=True)
@@ -814,6 +859,9 @@ async def go_link(scene_id: int, link_id: str):
         if follow:
             _follow_floor_view(conn, scene_id, target)
             set_setting(conn, "active_scene_id", target)
+        sound = _scene_audio(conn)
+    if sound:
+        await live.push_audio()
     if moved:
         await update_vision(scene_id)
         await update_vision(target)
@@ -856,13 +904,17 @@ async def patch_weather(scene_id: int, body: WeatherPatch):
         # Set by hand on the table: no longer the still picture of an export.
         weather.pop("baked", None)
         conn.execute("UPDATE scenes SET weather = ? WHERE id = ?", (json.dumps(weather), scene_id))
+        sound = _scene_audio(conn)
     await live.notify(scene_id=scene_id)
+    if sound:
+        await live.push_audio()
     return weather
 
 
 @app.post("/api/lightning")
 async def lightning():
     await live.flash()
+    await _thunder()
     return {"ok": True}
 
 
@@ -941,6 +993,33 @@ async def delete_area(scene_id: int, area_id: str):
     return {"ok": True}
 
 
+@app.patch("/api/scenes/{scene_id}/areas/{area_id}")
+async def patch_area(scene_id: int, area_id: str, body: AreaPatch):
+    with get_conn() as conn:
+        areas = _scene_or_404(conn, scene_id)["areas"]
+        area = next((a for a in areas if a["id"] == area_id), None)
+        if area is None:
+            raise HTTPException(404, "area not found")
+        if "sound" in body.model_fields_set:
+            if body.sound is not None and not _audio_items(conn, [body.sound]):
+                raise HTTPException(404, "audio not found")
+            area["sound"] = body.sound
+        conn.execute("UPDATE scenes SET areas = ? WHERE id = ?", (json.dumps(areas), scene_id))
+    await live.notify(scene_id=scene_id)
+    return area
+
+
+async def _area_sound(scene_id: int, area: dict) -> None:
+    """A revealed room's sound, on the beamer's scene only: an effect once, ambience or music as by ▶."""
+    with get_conn() as conn:
+        shown = _shown_scene(conn)
+        items = _audio_items(conn, [area.get("sound")])
+    if not items or shown is None or shown["id"] != scene_id:
+        return
+    item = next(iter(items.values()))
+    await live.push_audio(effect=audio.play(item))
+
+
 @app.post("/api/scenes/{scene_id}/areas/{area_id}/reveal")
 async def reveal_area(scene_id: int, area_id: str):
     with get_conn() as conn:
@@ -951,6 +1030,7 @@ async def reveal_area(scene_id: int, area_id: str):
         ops = scene["fog_ops"] + [{"mode": "reveal", "shape": "poly", "points": area["points"], "radius": 0}]
         _save_fog(conn, scene_id, ops)
     await live.notify(scene_id=scene_id)
+    await _area_sound(scene_id, area)
     return {"ok": True}
 
 
@@ -1225,6 +1305,471 @@ async def delete_beamer_image(image_id: int):
     return {"ok": True}
 
 
+# ---------- sound on the beamer (audio.py) ----------
+
+def _audio_item(conn, audio_id: int) -> dict:
+    row = conn.execute("SELECT * FROM audio_files WHERE id = ?", (audio_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, _t("Sound nicht gefunden."))
+    return audio.entry(row)
+
+
+@app.get("/api/audio")
+def list_audio():
+    with get_conn() as conn:
+        return {"files": audio.library(conn), "state": audio.state(*_audio_mix(conn))}
+
+
+@app.post("/api/audio")
+async def upload_audio(filename: str, request: Request, name: str = "", kind: str = "music",
+                       duration: Optional[float] = None):
+    """A sound file as the request body. Music and ambience loop unless changed, effects play once."""
+    ext = (filename or "").rsplit(".", 1)[-1].lower()
+    if ext not in audio.AUDIO_EXTS:
+        raise HTTPException(400, _t("Dieses Audioformat wird nicht unterstützt: {ext}", ext=ext))
+    if kind not in audio.KINDS:
+        raise HTTPException(422, "kind must be music, ambience or effect")
+    body = await request.body()
+    if not body:
+        raise HTTPException(400, _t("Die Datei ist leer."))
+    if duration is not None and not (0 < duration < 86400):
+        duration = None
+    name = name.strip() or filename.rsplit(".", 1)[0].replace("_", " ")
+    dest = AUDIO_DIR / f"{uuid4().hex[:12]}.{ext}"
+
+    def store() -> int:
+        dest.write_bytes(audio.strip_id3(body) if ext == "mp3" else body)
+        with get_conn() as conn:
+            order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 AS n FROM audio_files").fetchone()["n"]
+            return conn.execute(
+                "INSERT INTO audio_files (name, file, kind, loop, duration, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
+                (name, dest.name, kind, 0 if kind == "effect" else 1, duration, order)).lastrowid
+
+    audio_id = await run_in_threadpool(store)
+    await live.push_audio(files=True)
+    with get_conn() as conn:
+        return _audio_item(conn, audio_id)
+
+
+@app.patch("/api/audio/{audio_id}")
+async def patch_audio(audio_id: int, body: AudioPatch):
+    fields = body.model_dump(exclude_unset=True, exclude_none=True)
+    with get_conn() as conn:
+        before = _audio_item(conn, audio_id)
+        if fields:
+            sets = ", ".join(f"{k} = ?" for k in fields)
+            conn.execute(f"UPDATE audio_files SET {sets} WHERE id = ?", (*fields.values(), audio_id))
+        item = _audio_item(conn, audio_id)
+    # Another kind plays by other rules (one piece of music, effects only once): it starts again by hand.
+    if item["kind"] != before["kind"]:
+        audio.stop(audio_id)
+    else:
+        audio.changed(item)
+    await live.push_audio(files=True)
+    return item
+
+
+@app.delete("/api/audio/{audio_id}")
+async def delete_audio(audio_id: int):
+    with get_conn() as conn:
+        item = _audio_item(conn, audio_id)
+        conn.execute("DELETE FROM audio_files WHERE id = ?", (audio_id,))
+        _forget_audio(conn, audio_id)
+    audio.stop(audio_id)
+    (AUDIO_DIR / item["file"]).unlink(missing_ok=True)
+    await live.push_audio(files=True)
+    return {"ok": True}
+
+
+async def _audio_play(audio_id: int) -> dict:
+    with get_conn() as conn:
+        item = _audio_item(conn, audio_id)
+    effect = audio.play(item)
+    await live.push_audio(effect=effect)
+    return {"ok": True, "name": item["name"], "playing": True}
+
+
+async def _audio_stop(audio_id: int) -> dict:
+    with get_conn() as conn:
+        item = _audio_item(conn, audio_id)
+    audio.stop(audio_id)
+    await live.push_audio()
+    return {"ok": True, "name": item["name"], "playing": False}
+
+
+async def _audio_toggle(audio_id: int) -> dict:
+    """Stops what plays, starts what doesn't; an effect always plays (it isn't kept, so it never "plays")."""
+    return await (_audio_stop(audio_id) if audio.is_playing(audio_id) else _audio_play(audio_id))
+
+
+async def _audio_stop_all() -> dict:
+    audio.stop_all()
+    await live.push_audio()
+    return {"ok": True}
+
+
+@app.post("/api/audio/{audio_id}/play")
+async def audio_play(audio_id: int):
+    return await _audio_play(audio_id)
+
+
+@app.post("/api/audio/{audio_id}/stop")
+async def audio_stop(audio_id: int):
+    return await _audio_stop(audio_id)
+
+
+@app.post("/api/audio/{audio_id}/toggle")
+async def audio_toggle(audio_id: int):
+    return await _audio_toggle(audio_id)
+
+
+@app.post("/api/audio-stop-all")
+async def audio_stop_all():
+    return await _audio_stop_all()
+
+
+_audio_mix = live.audio_mix
+
+
+def _set_levels(conn, changes: dict) -> dict:
+    levels = {**get_settings(conn)["audio_levels"], **changes}
+    levels = {k: round(min(1.0, max(0.0, float(v))), 2) for k, v in levels.items() if k in audio.KINDS}
+    set_setting(conn, "audio_levels", levels)
+    return levels
+
+
+@app.patch("/api/audio-levels")
+async def patch_audio_levels(body: AudioLevels):
+    with get_conn() as conn:
+        levels = _set_levels(conn, body.model_dump(exclude_none=True))
+    await live.push_audio()
+    return levels
+
+
+# A scene's sound: its mood (scenes.audio) and its weather (settings.audio_weather), see audio.py.
+
+def _audio_items(conn, ids) -> dict[int, dict]:
+    """The files of these ids that still exist."""
+    ids = [i for i in ids if isinstance(i, int)]
+    if not ids:
+        return {}
+    rows = conn.execute(f"SELECT * FROM audio_files WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
+    return {r["id"]: audio.entry(r) for r in rows}
+
+
+def _mood_items(conn, mood: dict) -> tuple[dict | None, list[dict]]:
+    ambience = [i for i in (mood.get("ambience") or []) if isinstance(i, int)]
+    items = _audio_items(conn, [mood.get("music"), *ambience])
+    return items.get(mood.get("music")), [items[i] for i in ambience if i in items]
+
+
+def _shown_scene(conn) -> dict | None:
+    """The scene the beamer shows (not while it shows the title screen or a picture): id, weather, audio."""
+    settings = get_settings(conn)
+    if settings["title_screen"] or settings["active_beamer_image_id"] is not None:
+        return None
+    if settings["active_scene_id"] is None:
+        return None
+    row = conn.execute("SELECT id, weather, audio FROM scenes WHERE id = ?", (settings["active_scene_id"],)).fetchone()
+    if row is None:
+        return None
+    return {"id": row["id"], "weather": json.loads(row["weather"] or "{}"), "audio": json.loads(row["audio"] or "{}")}
+
+
+# Weather this strong (0..1) plays its sound this loud: rain you can hear from the first drops on.
+def _weather_gain(strength: float) -> float:
+    return round(0.35 + 0.65 * min(1.0, max(0.0, strength)), 2)
+
+
+def _scene_audio(conn) -> bool:
+    """The sound follows the scene on the beamer: its mood when it comes up (if set to start by itself), its
+    weather (rain, wind) all the time. Call after the scene on the beamer or its weather may have changed.
+    Returns whether what plays changed (then live.push_audio())."""
+    scene = _shown_scene(conn)
+    changed = False
+    if audio.shown(scene["id"] if scene else None) and scene["audio"].get("auto"):
+        music, ambience = _mood_items(conn, scene["audio"])
+        if music or ambience:
+            audio.mood(music, ambience)
+            changed = True
+    sounds: dict[int, tuple[dict, float]] = {}
+    w = scene["weather"] if scene else {}
+    # Wind only blows audibly with weather to see (fog, rain, snow); every scene has a little by default.
+    if any((w.get(k) or 0) > 0 for k in ("fog", "rain", "snow")):
+        chosen = get_settings(conn)["audio_weather"]
+        items = _audio_items(conn, [chosen.get("rain"), chosen.get("wind")])
+        for key, strength in (("rain", w.get("rain") or 0), ("wind", w.get("wind", 0.3) or 0)):
+            item = items.get(chosen.get(key))
+            if item and strength > 0:
+                sounds[item["id"]] = (item, max(_weather_gain(strength), sounds.get(item["id"], (None, 0))[1]))
+    return audio.weather(sounds) or changed
+
+
+def _forget_audio(conn, audio_id: int) -> None:
+    """A deleted file leaves the moods (scenes, places, fights) and the weather sounds."""
+    for table in ("scenes", "entries", "encounters"):
+        for row in conn.execute(f"SELECT id, audio FROM {table} WHERE audio != '{{}}'").fetchall():
+            mood = json.loads(row["audio"])
+            new = {**mood, "music": None if mood.get("music") == audio_id else mood.get("music"),
+                   "ambience": [i for i in mood.get("ambience") or [] if i != audio_id]}
+            if new != mood:
+                conn.execute(f"UPDATE {table} SET audio = ? WHERE id = ?", (json.dumps(new), row["id"]))
+    chosen = get_settings(conn)["audio_weather"]
+    if audio_id in chosen.values():
+        set_setting(conn, "audio_weather", {k: None if v == audio_id else v for k, v in chosen.items()})
+    monsters = get_settings(conn)["audio_monsters"]
+    if audio_id in monsters.values():
+        set_setting(conn, "audio_monsters", {k: v for k, v in monsters.items() if v != audio_id})
+    for row in conn.execute("SELECT id, areas FROM scenes WHERE areas LIKE '%\"sound\"%'").fetchall():
+        areas = json.loads(row["areas"])
+        if any(a.get("sound") == audio_id for a in areas):
+            areas = [{**a, "sound": None} if a.get("sound") == audio_id else a for a in areas]
+            conn.execute("UPDATE scenes SET areas = ? WHERE id = ?", (json.dumps(areas), row["id"]))
+
+
+async def _thunder() -> None:
+    with get_conn() as conn:
+        item = _audio_items(conn, [get_settings(conn)["audio_weather"].get("thunder")])
+    if item:
+        await live.push_audio(effect=audio.effect(next(iter(item.values()))))
+
+
+async def _play_mood(scene_id: int) -> dict:
+    with get_conn() as conn:
+        row = conn.execute("SELECT audio FROM scenes WHERE id = ?", (scene_id,)).fetchone()
+        music, ambience = _mood_items(conn, json.loads(row["audio"] or "{}") if row else {})
+    if not music and not ambience:
+        raise HTTPException(409, _t("Diese Szene hat keine Stimmung. Unter 🔊 Audio Musik oder Atmosphäre wählen."))
+    audio.mood(music, ambience)
+    await live.push_audio()
+    return {"ok": True, "music": music["name"] if music else None, "ambience": [a["name"] for a in ambience]}
+
+
+@app.patch("/api/scenes/{scene_id}/audio")
+async def patch_scene_audio(scene_id: int, body: SceneAudio):
+    """The scene's mood: music, ambience, and whether it starts when the scene comes up on the beamer."""
+    with get_conn() as conn:
+        _scene_or_404(conn, scene_id)
+        row = conn.execute("SELECT audio FROM scenes WHERE id = ?", (scene_id,)).fetchone()
+        mood = {"music": None, "ambience": [], "auto": False, **json.loads(row["audio"] or "{}")}
+        fields = body.model_dump(exclude_unset=True)
+        known = _audio_items(conn, [fields.get("music"), *(fields.get("ambience") or [])])
+        if fields.get("music") is not None and fields["music"] not in known:
+            raise HTTPException(404, "audio not found")
+        if "ambience" in fields:
+            fields["ambience"] = list(dict.fromkeys(i for i in (fields["ambience"] or []) if i in known))
+        mood.update(fields)
+        mood["auto"] = bool(mood.get("auto"))
+        conn.execute("UPDATE scenes SET audio = ? WHERE id = ?", (json.dumps(mood), scene_id))
+    await live.notify(scene_id=scene_id)
+    return mood
+
+
+class DuckPatch(BaseModel):
+    duck: float = Field(ge=0, le=1)
+
+
+class MonsterSound(BaseModel):
+    name: str = Field(min_length=1)
+    audio_id: Optional[int] = None
+
+
+@app.patch("/api/audio-duck")
+async def patch_audio_duck(body: DuckPatch):
+    """How far music and ambience go down while an effect plays (1: not at all)."""
+    with get_conn() as conn:
+        set_setting(conn, "audio_duck", round(body.duck, 2))
+    await live.notify(settings=True)
+    await live.push_audio()
+    return {"duck": round(body.duck, 2)}
+
+
+@app.patch("/api/audio-monsters")
+async def patch_audio_monsters(body: MonsterSound):
+    """A monster's sound when its turn comes, for every monster of that name (whatever its number)."""
+    key = audio.monster_key(body.name)
+    if not key:
+        raise HTTPException(422, "name")
+    with get_conn() as conn:
+        if body.audio_id is not None and not _audio_items(conn, [body.audio_id]):
+            raise HTTPException(404, "audio not found")
+        monsters = dict(get_settings(conn)["audio_monsters"])
+        if body.audio_id is None:
+            monsters.pop(key, None)
+        else:
+            monsters[key] = body.audio_id
+        set_setting(conn, "audio_monsters", monsters)
+    await live.notify(settings=True)
+    return monsters
+
+
+class MoodPatch(BaseModel):
+    # Left out: stays; null: none.
+    music: Optional[int] = None
+    ambience: Optional[list[int]] = None
+
+
+def _save_mood(conn, table: str, row_id: int, body: MoodPatch) -> dict:
+    """A place's or a fight's mood: {music, ambience}, only sounds that exist."""
+    row = conn.execute(f"SELECT audio FROM {table} WHERE id = ?", (row_id,)).fetchone()
+    mood = {"music": None, "ambience": [], **json.loads(row["audio"] or "{}")}
+    mood.pop("auto", None)
+    fields = body.model_dump(exclude_unset=True)
+    known = _audio_items(conn, [fields.get("music"), *(fields.get("ambience") or [])])
+    if fields.get("music") is not None and fields["music"] not in known:
+        raise HTTPException(404, "audio not found")
+    if "ambience" in fields:
+        fields["ambience"] = list(dict.fromkeys(i for i in (fields["ambience"] or []) if i in known))
+    mood.update(fields)
+    conn.execute(f"UPDATE {table} SET audio = ? WHERE id = ?", (json.dumps(mood), row_id))
+    return mood
+
+
+# Places and chapters of the open campaign: a mood each; one without takes that of the place it lies in.
+MOOD_TYPES = ("place", "location")
+
+
+def _place_row(conn, entry_id: int):
+    row = conn.execute(
+        f"SELECT id, name, parent_id, audio FROM entries WHERE id = ? AND campaign_id IS ? "
+        f"AND type IN ({','.join('?' * len(MOOD_TYPES))})", (entry_id, current_campaign(conn), *MOOD_TYPES)).fetchone()
+    if row is None:
+        raise HTTPException(404, "place not found")
+    return row
+
+
+def _has_mood(mood: dict) -> bool:
+    return bool(mood.get("music") or mood.get("ambience"))
+
+
+def place_mood(conn, entry_id: int) -> tuple[dict, dict | None]:
+    """(the place's own mood, the place it takes one from: {id, name, music, ambience} or None)."""
+    row = conn.execute("SELECT id, name, parent_id, audio FROM entries WHERE id = ?", (entry_id,)).fetchone()
+    own = {"music": None, "ambience": [], **json.loads(row["audio"] or "{}")} if row else {"music": None, "ambience": []}
+    own.pop("auto", None)
+    seen = {entry_id}
+    while row is not None:
+        mood = json.loads(row["audio"] or "{}")
+        if _has_mood(mood):
+            return own, {"id": row["id"], "name": row["name"], "music": mood.get("music"),
+                         "ambience": mood.get("ambience") or []}
+        if row["parent_id"] is None or row["parent_id"] in seen:
+            break
+        seen.add(row["parent_id"])
+        row = conn.execute("SELECT id, name, parent_id, audio FROM entries WHERE id = ?", (row["parent_id"],)).fetchone()
+    return own, None
+
+
+async def _play_place(entry_id: int) -> dict:
+    with get_conn() as conn:
+        _place_row(conn, entry_id)
+        _, source = place_mood(conn, entry_id)
+        music, ambience = _mood_items(conn, source or {})
+    if not music and not ambience:
+        raise HTTPException(409, _t("Dieser Ort hat keine Stimmung, auch nicht von dem Ort, in dem er liegt."))
+    audio.mood(music, ambience)
+    await live.push_audio()
+    return {"ok": True, "from": source["name"], "music": music["name"] if music else None,
+            "ambience": [a["name"] for a in ambience]}
+
+
+@app.patch("/api/lookup-story/{entry_id}/audio")
+def patch_place_audio(entry_id: int, body: MoodPatch):
+    with get_conn() as conn:
+        _place_row(conn, entry_id)
+        _save_mood(conn, "entries", entry_id, body)
+        own, source = place_mood(conn, entry_id)
+    return {"audio": own, "audio_from": source}
+
+
+@app.post("/api/lookup-story/{entry_id}/mood")
+async def play_place_mood(entry_id: int):
+    return await _play_place(entry_id)
+
+
+# The fight shown in the tracker: its music, started with the encounter (tracker_start), on top of the rest.
+
+def _fight_mood(conn, encounter_id: int) -> dict:
+    row = conn.execute("SELECT audio FROM encounters WHERE id = ?", (encounter_id,)).fetchone()
+    mood = {"music": None, "ambience": [], **json.loads(row["audio"] or "{}")} if row else {"music": None, "ambience": []}
+    mood.pop("auto", None)
+    return mood
+
+
+async def _start_fight(encounter_id: int, quiet: bool = False) -> dict:
+    """quiet: a fight without music is no error (Encounter starten)."""
+    with get_conn() as conn:
+        music, ambience = _mood_items(conn, _fight_mood(conn, encounter_id))
+    if not music and not ambience:
+        if quiet:
+            return {"ok": True, "music": None}
+        raise HTTPException(409, _t("Dieser Encounter hat keine Kampfmusik. Unter Tracker → Kampfmusik wählen."))
+    if audio.combat_start(encounter_id, music, ambience):
+        await live.push_audio()
+    return {"ok": True, "music": music["name"] if music else None, "ambience": [a["name"] for a in ambience]}
+
+
+async def _end_fight() -> dict:
+    if audio.combat_end():
+        await live.push_audio()
+    return {"ok": True}
+
+
+@app.get("/api/tracker/audio")
+def tracker_audio():
+    """The fight music of the encounter on the display."""
+    encounter_id = tracker.state.get("encounter_id")
+    if encounter_id is None:
+        return {"encounter_id": None, "audio": None}
+    with get_conn() as conn:
+        return {"encounter_id": encounter_id, "audio": _fight_mood(conn, encounter_id)}
+
+
+@app.patch("/api/tracker/audio")
+async def patch_tracker_audio(body: MoodPatch):
+    encounter_id = _tracker_encounter_id()
+    with get_conn() as conn:
+        mood = _save_mood(conn, "encounters", encounter_id, body)
+    await live.notify_tracker()
+    return {"encounter_id": encounter_id, "audio": mood}
+
+
+@app.post("/api/tracker/audio/start")
+async def tracker_audio_start():
+    return await _start_fight(_tracker_encounter_id())
+
+
+@app.post("/api/tracker/audio/end")
+async def tracker_audio_end():
+    return await _end_fight()
+
+
+@app.post("/api/scenes/{scene_id}/mood")
+async def play_scene_mood(scene_id: int):
+    """Put up the scene's mood now."""
+    with get_conn() as conn:
+        _scene_or_404(conn, scene_id)
+    return await _play_mood(scene_id)
+
+
+@app.patch("/api/audio-weather")
+async def patch_audio_weather(body: AudioWeather):
+    """Which sounds go with rain, wind and lightning."""
+    with get_conn() as conn:
+        fields = body.model_dump(exclude_unset=True)
+        known = _audio_items(conn, fields.values())
+        for value in fields.values():
+            if value is not None and value not in known:
+                raise HTTPException(404, "audio not found")
+        chosen = {**get_settings(conn)["audio_weather"], **fields}
+        set_setting(conn, "audio_weather", chosen)
+        sound = _scene_audio(conn)
+    await live.notify(settings=True)
+    if sound:
+        await live.push_audio()
+    return chosen
+
+
 # ---------- table setup ----------
 
 @app.get("/api/settings")
@@ -1252,7 +1797,10 @@ async def patch_settings(body: SettingsPatch):
                 followed = fields["active_scene_id"]
         for key, value in fields.items():
             set_setting(conn, key, value)
+        sound = _scene_audio(conn)
     await live.notify(scene_id=followed, settings=True)
+    if sound:
+        await live.push_audio()
     return {"ok": True}
 
 
@@ -1323,8 +1871,12 @@ async def tracker_reset():
 
 @app.post("/api/tracker/start")
 async def tracker_start():
-    """Start the shown encounter: monsters at full HP without conditions, the first in the order begins."""
-    return await tracker.act(_combat().start_encounter, _tracker_encounter_id())
+    """Start the shown encounter: monsters at full HP without conditions, the first in the order begins.
+    Its fight music (if it has some) starts too."""
+    encounter_id = _tracker_encounter_id()
+    result = await tracker.act(_combat().start_encounter, encounter_id)
+    await _start_fight(encounter_id, quiet=True)
+    return result
 
 
 @app.get("/api/tracker/combatants/{combatant_id}")
@@ -1381,6 +1933,7 @@ def _set_view(conn, scene: dict, x: float, y: float, zoom: Optional[float] = Non
 
 async def _remote_done(**extra) -> dict:
     with get_conn() as conn:
+        sound = _scene_audio(conn)
         settings = get_settings(conn)
         scene_id = settings["active_scene_id"]
         name = None
@@ -1388,13 +1941,16 @@ async def _remote_done(**extra) -> dict:
             row = conn.execute("SELECT name FROM scenes WHERE id = ?", (scene_id,)).fetchone()
             name = row["name"] if row else None
     await live.notify(scene_id=scene_id, settings=True)
+    if sound:
+        await live.push_audio()
     return {"ok": True, "scene": name, "blackout": settings["blackout"], **extra}
 
 
 @app.api_route("/api/remote/lightning", methods=["GET", "POST"])
 async def remote_lightning():
-    """A flash of lightning on the beamer."""
+    """A flash of lightning on the beamer, with thunder if one is set (🔊 Audio → Wetter)."""
     await live.flash()
+    await _thunder()
     return {"ok": True}
 
 
@@ -1452,7 +2008,9 @@ async def remote_reveal_area(number: int):
         area = scene["areas"][number - 1]
         _save_fog(conn, scene["id"], scene["fog_ops"] + [
             {"mode": "reveal", "shape": "poly", "points": area["points"], "radius": 0}])
-    return await _remote_done(area=area["name"])
+    done = await _remote_done(area=area["name"])
+    await _area_sound(scene["id"], area)
+    return done
 
 
 @app.api_route("/api/remote/fog/undo", methods=["GET", "POST"])
@@ -1564,6 +2122,68 @@ def restore_backup():
 
 # ---------- live updates ----------
 
+# Sound (audio.py): ids as listed in the Audio panel, where each sound has its addresses to copy.
+@app.api_route("/api/remote/audio/play/{audio_id}", methods=["GET", "POST"])
+async def remote_audio_play(audio_id: int):
+    return await _audio_play(audio_id)
+
+
+@app.api_route("/api/remote/audio/stop/{audio_id}", methods=["GET", "POST"])
+async def remote_audio_stop(audio_id: int):
+    return await _audio_stop(audio_id)
+
+
+@app.api_route("/api/remote/audio/toggle/{audio_id}", methods=["GET", "POST"])
+async def remote_audio_toggle(audio_id: int):
+    return await _audio_toggle(audio_id)
+
+
+@app.api_route("/api/remote/audio/mood/scene", methods=["GET", "POST"])
+async def remote_audio_mood():
+    """The mood of the scene on the beamer, now."""
+    with get_conn() as conn:
+        scene_id = _active_scene(conn)["id"]
+    return await _play_mood(scene_id)
+
+
+@app.api_route("/api/remote/audio/mood/place/{entry_id}", methods=["GET", "POST"])
+async def remote_audio_place(entry_id: int):
+    """The mood of a place (its number: Nachschlagen → Story → the place)."""
+    return await _play_place(entry_id)
+
+
+@app.api_route("/api/remote/audio/combat/start", methods=["GET", "POST"])
+async def remote_audio_combat_start():
+    """The fight music of the encounter on the display, without starting the encounter."""
+    return await _start_fight(_tracker_encounter_id())
+
+
+@app.api_route("/api/remote/audio/combat/end", methods=["GET", "POST"])
+async def remote_audio_combat_end():
+    """Fight over: what played before comes back."""
+    return await _end_fight()
+
+
+@app.api_route("/api/remote/audio/stop-all", methods=["GET", "POST"])
+async def remote_audio_stop_all():
+    return await _audio_stop_all()
+
+
+@app.api_route("/api/remote/audio/volume/{kind}/{direction}", methods=["GET", "POST"])
+async def remote_audio_volume(kind: str, direction: str, step: float = 0.1):
+    """One kind of sound louder or quieter, in steps of 10 % unless step says otherwise."""
+    if kind not in audio.KINDS:
+        raise HTTPException(404, "kind must be music, ambience or effect")
+    sign = {"up": 1, "down": -1}.get(direction)
+    if sign is None:
+        raise HTTPException(404, "direction must be up or down")
+    with get_conn() as conn:
+        current = get_settings(conn)["audio_levels"].get(kind, 1.0)
+        levels = _set_levels(conn, {kind: current + sign * abs(step)})
+    await live.push_audio()
+    return {"ok": True, kind: levels[kind]}
+
+
 @app.websocket("/ws")
 async def dm_socket(ws: WebSocket):
     await ws.accept()
@@ -1572,6 +2192,8 @@ async def dm_socket(ws: WebSocket):
         await ws.send_text(json.dumps({"type": "settings", "settings": get_settings(conn)}))
         await ws.send_text(json.dumps({"type": "scenes", "scenes": live.scene_list(conn)}))
         await ws.send_text(json.dumps({"type": "beamer-images", "images": live.beamer_image_list(conn)}))
+        await ws.send_text(json.dumps({"type": "audio-files", "files": audio.library(conn)}))
+        await ws.send_text(json.dumps({"type": "audio", "audio": audio.state(*_audio_mix(conn))}))
     await ws.send_text(json.dumps({"type": "tracker", "tracker": tracker.state}))
     try:
         while True:

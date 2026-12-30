@@ -229,18 +229,18 @@ function renderCustomMonsters() {
         change: (body) => ({ ...body, verified: true }),
       }));
     } else {
+      // With a picture a click shows it in full size, the small button uploads another; without one
+      // the placeholder itself uploads.
       const avatarEl = m.avatar_path
-        ? `<img class="avatar" src="${m.avatar_path}" />`
-        : `<div class="avatar-placeholder">${iconFor("monster", m.creature_type)}</div>`;
+        ? `<span class="avatar-wrap"><img class="avatar" src="${m.avatar_path}" data-full-image title="${t("In voller Grösse zeigen")}" />
+            <label class="avatar-upload" title="${t("Anderes Bild hochladen")}">📷<input type="file" accept="image/*" class="avatar-input" hidden /></label></span>`
+        : `<label class="avatar-placeholder avatar-add" title="${t("Bild hochladen")}">${iconFor("monster", m.creature_type)}<input type="file" accept="image/*" class="avatar-input" hidden /></label>`;
       row.innerHTML = `
         ${avatarEl}
         <div class="row-text"><strong>${escapeHtml(m.name)}</strong>
         ${!m.verified ? `<span class="warn-text">${t("⚠ Zu kontrollieren")}</span>` : ""}
         <span class="muted">HP ${m.max_hp} · AC ${m.ac} · Init ${signed(m.initiative_bonus)} · CR ${escapeHtml(m.challenge_rating || "-")}</span>
         <span class="muted">${escapeHtml(firstLine(originText(m.notes)))}</span></div>
-        <label class="avatar-upload-label">${t("Bild")}
-          <input type="file" accept="image/*" class="avatar-input" hidden />
-        </label>
         <button class="ghost sb-toggle">${t("📖 Stats")}</button>
         ${!m.verified ? `<button class="ghost verify-btn">${t("✓ Verifizieren")}</button>` : ""}
         <button class="ghost copy-btn" title="${t("Neues Monster mit denselben Werten anlegen")}">${t("Kopieren")}</button>
@@ -447,17 +447,17 @@ function renderCustomItems() {
       row.classList.add("editing");
       row.append(editorNode("items", it, { render: renderCustomItems, reload: loadCustomItems }));
     } else {
+      // With a picture a click shows it in full size, the small button uploads another; without one
+      // the placeholder itself uploads.
       const avatarEl = it.avatar_path
-        ? `<img class="avatar" src="${it.avatar_path}" />`
-        : `<div class="avatar-placeholder">${itemIcon(it.item_type)}</div>`;
+        ? `<span class="avatar-wrap"><img class="avatar" src="${it.avatar_path}" data-full-image title="${t("In voller Grösse zeigen")}" />
+            <label class="avatar-upload" title="${t("Anderes Bild hochladen")}">📷<input type="file" accept="image/*" class="avatar-input" hidden /></label></span>`
+        : `<label class="avatar-placeholder avatar-add" title="${t("Bild hochladen")}">${itemIcon(it.item_type)}<input type="file" accept="image/*" class="avatar-input" hidden /></label>`;
       row.innerHTML = `
         ${avatarEl}
         <strong>${escapeHtml(it.name)}</strong>
         <span class="muted">${escapeHtml(it.item_type || "-")} · ${escapeHtml(it.rarity || "-")}${it.requires_attunement ? t(" · Attunement") : ""}${itemSummary(it) ? ` · <b>${escapeHtml(itemSummary(it))}</b>` : ""}</span>
         <span class="spacer"></span>
-        <label class="avatar-upload-label">${t("Bild")}
-          <input type="file" accept="image/*" class="avatar-input" hidden />
-        </label>
         ${it.avatar_path ? `<button class="ghost avatar-del-btn" title="${t("Bild entfernen")}">${t("✕ Bild")}</button>` : ""}
         <button class="ghost sb-toggle">${t("📖 Stats")}</button>
         <button class="ghost beamer-btn" title="${t("Name und Werte auf dem Beamer zeigen")}">${t("📽 Beamer")}</button>

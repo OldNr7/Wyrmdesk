@@ -11,5 +11,6 @@ trap 'rm -rf "$ctx"' EXIT
 cp linux/Dockerfile requirements.txt requirements-build.txt "$ctx/"
 cp ../backend/requirements.txt "$ctx/requirements-backend.txt"
 docker build -t wyrmdesk-linux-build "$ctx"
-repo=$(cd ../.. && pwd)
+export MSYS_NO_PATHCONV=1   # Git Bash on Windows: leave the paths inside the container alone
+repo=$(cd ../.. && { pwd -W 2>/dev/null || pwd; })
 docker run --rm --user "$(id -u):$(id -g)" -v "$repo:/src" wyrmdesk-linux-build sh /src/dmtool/desktop/linux/build-packages.sh

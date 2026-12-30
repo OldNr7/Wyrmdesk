@@ -33,9 +33,58 @@
       <button data-panel="areas" class="needs-scene-btn"><span class="icon">⬠</span>Bereiche</button>
       <button data-panel="tokens" class="needs-scene-btn"><span class="icon">●</span>Tokens</button>
       <button data-panel="tracker"><span class="icon">⚔</span>Tracker</button>
+      <button data-panel="audio"><span class="icon">🔊</span>Audio</button>
     </nav>
 
     <aside id="panel" hidden>
+      <!-- Sound on the beamer (audio.py): goes on whatever the map shows. -->
+      <section data-panel="audio">
+        <h2>Audio <span class="info" title="Spielt auf dem Beamer und läuft weiter, egal was die Karte zeigt. Klick auf ▶ startet, ■ stoppt. Musik: immer ein Stück, ein neues löst das alte ab. Atmosphäre: mehrere Schleifen zugleich. Effekte: einmal.">ⓘ</span></h2>
+        <button id="btn-audio-stop-all" class="wide" title="Alle Sounds auf dem Beamer ausblenden">■ Alles stoppen</button>
+        <label class="row audio-level" title="Lautstärke aller Musik">🎵 <span>Musik</span> <input type="range" id="audio-level-music" data-kind="music" min="0" max="100" step="1" /></label>
+        <label class="row audio-level" title="Lautstärke aller Atmosphäre">🌲 <span>Atmosphäre</span> <input type="range" id="audio-level-ambience" data-kind="ambience" min="0" max="100" step="1" /></label>
+        <label class="row audio-level" title="Lautstärke aller Effekte">💥 <span>Effekte</span> <input type="range" id="audio-level-effect" data-kind="effect" min="0" max="100" step="1" /></label>
+        <label class="row audio-level" title="Musik und Atmosphäre werden leiser, solange ein Effekt spielt, damit er zu hören ist.">🔉 <span>Unter Effekten</span>
+          <select id="audio-duck">
+            <option value="1">gleich laut</option>
+            <option value="0.7">etwas leiser</option>
+            <option value="0.5">halb so laut</option>
+            <option value="0.25">leise</option>
+          </select>
+        </label>
+        <!-- The mood of the scene open here (scenes.audio): starts with the scene or by hand. -->
+        <div id="audio-mood" class="audio-box">
+          <h3>Stimmung <span id="audio-mood-scene" class="muted"></span> <span class="info" title="Musik und Atmosphäre dieser Szene. Ihre Atmosphäre löst die laufende ab, ohne eigene Musik läuft die bisherige weiter.">ⓘ</span></h3>
+          <div id="audio-mood-none" class="muted small">Eine Szene öffnen, um ihr eine Stimmung zu geben.</div>
+          <div id="audio-mood-edit">
+            <div id="audio-mood-fields"></div>
+            <label class="row"><input type="checkbox" id="audio-mood-auto" /> Startet, wenn die Szene auf den Beamer kommt</label>
+            <button id="btn-audio-mood" class="wide">▶ Stimmung abspielen</button>
+          </div>
+        </div>
+        <!-- Sounds that go with the weather of the scene on the beamer (settings.audio_weather). -->
+        <details id="audio-weather" class="audio-box">
+          <summary>Wetter-Klänge <span class="info" title="Regen und Wind laufen von selbst, solange die Szene auf dem Beamer dieses Wetter hat, so laut wie es stark ist. Donner spielt mit jedem Blitz.">ⓘ</span></summary>
+          <label class="row">🌧 <span>Regen</span> <select id="audio-weather-rain" data-key="rain" aria-label="Klang für Regen"></select></label>
+          <label class="row">💨 <span>Wind</span> <select id="audio-weather-wind" data-key="wind" aria-label="Klang für Wind"></select></label>
+          <label class="row">⚡ <span>Donner</span> <select id="audio-weather-thunder" data-key="thunder" aria-label="Klang für Donner"></select></label>
+        </details>
+        <div id="audio-lists"></div>
+        <div class="row">
+          <select id="audio-import-kind" aria-label="Art der neuen Sounds">
+            <option value="music">als Musik</option>
+            <option value="ambience">als Atmosphäre</option>
+            <option value="effect">als Effekt</option>
+          </select>
+          <label class="button file-button">
+            + Sounds importieren
+            <input type="file" id="new-audio" accept="audio/*,.mp3,.ogg,.oga,.opus,.wav,.flac,.m4a,.webm" multiple hidden />
+          </label>
+        </div>
+        <div class="muted small">MP3, OGG, Opus, WAV, FLAC, M4A. Bei MP3 fallen Titel und Cover beim Import weg, der Ton bleibt gleich.</div>
+        <div class="muted small">Im Browser spielt der Beamer erst nach einem Klick auf seine Seite. Ein zweites Beamer-Fenster bleibt stumm, wenn seine Adresse mit ?audio=0 endet.</div>
+      </section>
+
       <section data-panel="scenes">
         <h2>Szenen</h2>
         <ul id="scene-list" class="list"></ul>
@@ -188,6 +237,12 @@
             <button id="btn-roll-init" title="Initiative aller Monster würfeln">🎲 Monster-Initiative</button>
             <button id="btn-tracker-start" class="primary" title="Monster mit vollen Trefferpunkten und ohne Zustände, Runde 1, der Erste in der Reihenfolge beginnt. Die Initiative bleibt.">▶ Encounter starten</button>
             <button id="btn-tracker-reset" title="Runde 1, erster Kämpfer">↺ Runde zurücksetzen</button>
+          </div>
+          <!-- Fight music of the encounter on the display (encounters.audio): starts with "Encounter starten". -->
+          <div id="fight-audio" class="audio-box">
+            <h3>Kampfmusik <span class="info" title="Startet mit „Encounter starten“. Was vorher lief, wird beiseitegelegt und kommt an derselben Stelle zurück, sobald der Encounter die Anzeige verlässt. Ohne eigene Atmosphäre läuft die bisherige weiter.">ⓘ</span></h3>
+            <div id="fight-audio-fields"></div>
+            <button id="btn-fight-music" class="wide"></button>
           </div>
         </div>
         <ul id="tracker-list" class="combatants"></ul>

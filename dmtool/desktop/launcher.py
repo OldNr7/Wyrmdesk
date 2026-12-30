@@ -32,6 +32,12 @@ if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
     os.environ["XDG_DATA_DIRS"] = os.pathsep.join(
         p for p in os.environ.get("XDG_DATA_DIRS", "").split(os.pathsep) if p and p.rstrip("/") != _bundled
     ) or "/usr/local/share:/usr/share"
+    # PyInstaller puts the bundle first in LD_LIBRARY_PATH. This process has read it already; the programs it
+    # starts (WebKitGTK's page process with GStreamer, the browser) are the system's and need the system's libraries.
+    if "LD_LIBRARY_PATH_ORIG" in os.environ:
+        os.environ["LD_LIBRARY_PATH"] = os.environ.pop("LD_LIBRARY_PATH_ORIG")
+    else:
+        os.environ.pop("LD_LIBRARY_PATH", None)
 
 from appdata import GM_PORT, PUBLIC_PORT, configure_env, data_dir  # noqa: E402 - before any `app.*` import
 
@@ -237,6 +243,34 @@ def _linux_downloads() -> None:
     BrowserView.on_download_decide_destination = decide
 
 
+def _autoplay() -> None:
+    """Sound on the beamer without a click: at the table nobody clicks the beamer window (battlemap/audio.js).
+
+    Linux: WebKitGTK holds sound back per page unless the page is loaded with a policy that allows it; the
+    setting media_playback_requires_user_gesture does not cover that. A click would free only the piece that
+    waits at that moment, every later one stays silent. So each navigation gets the policy.
+    Windows: WebView2's switch, read when pywebview creates its environment. pywebview passes its own switch
+    (ElasticOverscroll) as an option; it is repeated here in case the variable takes the option's place.
+    Browsers keep asking for one click on the beamer page."""
+    if sys.platform.startswith("linux"):
+        from webview.platforms.gtk import BrowserView, webkit  # after pywebview, see _linux_downloads
+
+        policies = webkit.WebsitePolicies(autoplay=webkit.AutoplayPolicy.ALLOW)
+        on_navigation = BrowserView.on_navigation
+
+        def with_sound(self, webview, decision, decision_type):
+            if (decision_type == webkit.PolicyDecisionType.NAVIGATION_ACTION
+                    and decision.get_navigation_action().get_frame_name() != "_blank"):
+                decision.use_with_policies(policies)
+                return True
+            return on_navigation(self, webview, decision, decision_type)
+
+        BrowserView.on_navigation = with_sound
+    elif sys.platform == "win32":
+        os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                              "--disable-features=ElasticOverscroll --autoplay-policy=no-user-gesture-required")
+
+
 def _show_error(message: str, details: str = "") -> None:
     title = _t("Wyrmdesk konnte nicht starten.")
     body = f"<h2>{html.escape(title)}</h2><p>{html.escape(message)}</p>"
@@ -273,6 +307,7 @@ def main() -> None:
     # pywebview cancels every download by default; the app has some (Sicherung, Bibliothek-Export): they get a "Speichern unter" dialog now.
     webview.settings["ALLOW_DOWNLOADS"] = True
     _linux_downloads()
+    _autoplay()
     # WYRMDESK_DEBUG=1: right-click -> "Untersuchen"/"Inspect" opens the web inspector in each window.
     # private_mode=False: start()'s default (private browsing) makes WebKitGTK drop localStorage
     # entirely (not just its persistence) - the app relies on it (e.g. the selected campaign).

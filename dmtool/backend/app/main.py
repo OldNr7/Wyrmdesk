@@ -1023,9 +1023,9 @@ app.add_api_route("/api/characters/{char_id}/rest", player_api.player_rest, meth
 # ---------- backup ----------
 
 BACKUP_DB_NAME = "dmtool.db"
-# One database for Kampagnenbuch, tracker and battlemap: their pictures go along.
+# One database for Kampagnenbuch, tracker and battlemap: their pictures and the beamer's sounds go along.
 BACKUP_FOLDERS = {"uploads": UPLOAD_DIR, "avatars": combat_db.AVATAR_DIR, "maps": map_db.MAP_DIR,
-                  "tokens": map_db.TOKEN_DIR, "beamer_images": map_db.BEAMER_IMG_DIR}
+                  "tokens": map_db.TOKEN_DIR, "beamer_images": map_db.BEAMER_IMG_DIR, "audio": map_db.AUDIO_DIR}
 
 
 @app.get("/api/backup")

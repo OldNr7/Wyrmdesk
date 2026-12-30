@@ -12,9 +12,12 @@ SCHEMA_PATH = Path(__file__).parent / "schema.sql"
 MAP_DIR = DB_PATH.parent / "maps"
 TOKEN_DIR = DB_PATH.parent / "tokens"
 BEAMER_IMG_DIR = DB_PATH.parent / "beamer_images"
+# Sounds the beamer plays (audio.py).
+AUDIO_DIR = DB_PATH.parent / "audio"
 MAP_DIR.mkdir(parents=True, exist_ok=True)
 TOKEN_DIR.mkdir(parents=True, exist_ok=True)
 BEAMER_IMG_DIR.mkdir(parents=True, exist_ok=True)
+AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 IMAGE_EXTS = {"png", "jpg", "jpeg", "webp", "gif"}
 
 # Table setup, shared by all scenes. Values are stored JSON-encoded in app_settings.
@@ -50,6 +53,15 @@ DEFAULT_SETTINGS = {
     # Font size of that card on the beamer, relative to the size set by the beamer calibration
     # (A−/A+ in the lookup panel).
     "lookup_scale": 1.0,
+    # Volume of the three kinds of sound on the beamer (audio.py), 0..1, on top of each file's own volume.
+    "audio_levels": {"music": 0.8, "ambience": 0.8, "effect": 1.0},
+    # Sounds that go with the weather of the scene on the beamer (audio_files.id or None): rain and wind loop
+    # while the scene has them, as loud as they are strong; thunder plays with each flash of lightning.
+    "audio_weather": {"rain": None, "wind": None, "thunder": None},
+    # Music and ambience go down to this while an effect plays (1: they stay as they are).
+    "audio_duck": 1.0,
+    # A monster's sound when its turn comes (audio_files.id), by its name without the number ("Goblin 2": "goblin").
+    "audio_monsters": {},
 }
 
 # Putting one of these up ends the title screen.
@@ -86,6 +98,7 @@ MIGRATIONS = {
         ("grid_locked", "INTEGER NOT NULL DEFAULT 0"),
         ("compass", "INTEGER NOT NULL DEFAULT 0"),
         ("north", "INTEGER NOT NULL DEFAULT 0"),
+        ("audio", "TEXT NOT NULL DEFAULT '{}'"),
     ],
     "tokens": [
         ("vision", "INTEGER NOT NULL DEFAULT 0"),

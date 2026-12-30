@@ -1,3 +1,6 @@
 # Windows tools need CRLF (cmd, Inno Setup); checked out like that on every system.
 *.bat text eol=crlf
 *.iss text eol=crlf
+# Shell scripts run in Linux containers, also when the repository is checked out on Windows.
+*.sh text eol=lf
+dmtool/desktop/linux/AppRun text eol=lf

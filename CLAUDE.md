@@ -137,8 +137,9 @@ Pfad). Was dort anders ist und bei Umbauten beachtet werden muss:
 - Neue Python-Abhängigkeiten in `backend/requirements.txt` müssen PyInstaller-tauglich sein; die
   `.exe` bekommt Updates nur durch neuen Build (DB-Migrationen laufen wie gewohnt beim Start).
 
-- **Änderungen an `launcher.py` unter Linux** mit dem fertigen `.deb` prüfen, auf einem System mit neuem WebKitGTK und
-  installiertem GTK 4 (`gir1.2-gtk-4.0`): `Gtk` nie vor `webview.platforms.gtk` importieren, sonst startet die App nicht.
+- **Änderungen an `launcher.py` oder am Paketbau unter Linux** mit den fertigen Paketen prüfen:
+  `sh dmtool/desktop/test-linux-packages.sh` (Docker, mehrere Distributionen mit GTK 4, echte Klicks auf Downloads).
+  `Gtk` nie vor `webview.platforms.gtk` importieren, sonst startet die App nicht.
 - **Pakete bauen:** Linux (`.deb`, AppImage) per `sh dmtool/desktop/build-linux-packages.sh` (Docker);
   Windows-Installer nur auf Windows: **an einem Windows-Rechner zuerst `dmtool/desktop/WINDOWS.md`
   lesen** und dort den Abschnitt „Stand“ nachführen.
@@ -158,6 +159,10 @@ python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements-dev.txt   # Linux: .venv/bin/python
 .venv/Scripts/python -m pytest
 ```
+
+`test_upgrade.py` (in beiden Backends) startet den aktuellen Code auf den Datenbanken früherer Versionen
+(`tests/upgrade/<version>.sql`, nach jedem Release mit `tools/upgrade-data.py` ergänzt) und meldet eine fehlende
+Migration. Diese Dateien nie von Hand ändern.
 
 Ein gefundener Fehler bekommt zuerst einen Test, der ihn zeigt. Hilfen in `tests/conftest.py`
 (`client`, `public`, `campaign`, `make_character`, `make_monster`).
@@ -181,8 +186,10 @@ Branch `main`. Vor dem Start einer Änderung `git status`/`git pull` prüfen. Pr
 
 Das Repo ist öffentlich. In eingecheckte Dateien kommen **keine persönlichen Daten**: keine Namen,
 E-Mail-Adressen, eigenen Server, IP-Adressen, Hostnamen oder Pfade aus dem eigenen Benutzerordner,
-auch nicht als Beispiel (dafür `example.org`, `localhost`). Vor jeder Veröffentlichung den Ablauf in
-`privat/SERVER.md` befolgen (falls vorhanden), inklusive der Prüfung dort.
+auch nicht als Beispiel (dafür `example.org`, `localhost`). Veröffentlicht wird auf GitHub nur mit
+`tools/release.py` (Ablauf in `LIESMICH.md` → „Versionen und Releases“); es baut den öffentlichen Commit und
+sucht darin nach privaten Angaben. `push` erst, wenn der Nutzer es ausdrücklich will. Ergänzende eigene
+Notizen, falls vorhanden, in `privat/SERVER.md`.
 
 ## Geräteübergreifender Kontext (claude-kontext)
 

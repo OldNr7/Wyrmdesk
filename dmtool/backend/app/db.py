@@ -51,7 +51,7 @@ MIGRATIONS: dict[str, list[tuple[str, str]]] = {
                    ("sync_off", "INTEGER NOT NULL DEFAULT 0"), ("sync_missing", "INTEGER NOT NULL DEFAULT 0")],
     # Quests: in focus in the battlemap, and the DM's notes from the table (quests.py).
     "entries": [("focus", "INTEGER NOT NULL DEFAULT 0"), ("dm_log", "TEXT NOT NULL DEFAULT '[]'"),
-                ("play", "TEXT NOT NULL DEFAULT '{}'")],
+                ("play", "TEXT NOT NULL DEFAULT '{}'"), ("audio", "TEXT NOT NULL DEFAULT '{}'")],
     # This campaign's Charaktererstellung, for the character sync (char_sync_flow.py): its address, the
     # campaign's token and key there (the key in plain text - it is needed as is, see LIESMICH.md), and
     # the outcome of the last attempt. sync_last_conflicts: names of characters currently awaiting the DM's

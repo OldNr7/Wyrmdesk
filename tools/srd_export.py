@@ -2,6 +2,7 @@
 
     python tools/srd_export.py --out ../wyrmdesk-webseite/inhalte/srd             # export
     python tools/srd_export.py --out … --dry-run                                  # only count
+    python tools/srd_export.py --out … --reuse                                    # Open5e parts from --out
     python tools/srd_export.py --out … --memory ~/.local/share/Wyrmdesk/dmtool.db  # reuse translations
     DEEPL_API_KEY=… python tools/srd_export.py --out … --max-chars 400000          # translate the rest
 
@@ -15,6 +16,12 @@ line's German comes from, in this order, the export's own translation file (uebe
 occur in the SRD are taken, nothing else of it leaves), and DeepL for the rest (up to --max-chars per
 run, so the free plan's 500 000 characters a month are not overrun; run again next month).
 The translation file is written after every DeepL batch, so a stop (quota) loses nothing.
+
+The mundane gear (adventuring gear, packs with their contents, tools, mounts and vehicles, with weight
+and cost) comes from 5e-bits (dnd5eapi.co, SRD 5.1 and 5.2), as Open5e only has the weapons and armor
+of it. It goes into equipment.json beside those, so every Kampagnenbuch version imports it as items.
+Its German names are written by hand (srd_gear_de.py), its cost and contents lines are put into German
+here; the descriptions are translated like everything else.
 
 Also written: charaktererstellung.json, the content pack for the Charaktererstellung's open mode (classes,
 peoples, backgrounds, feats, items and spells with their German texts, in the shape the Kampagnenbuch's
@@ -42,21 +49,169 @@ import httpx  # noqa: E402
 
 from app import char_options, content_translate, i18n, open5e, translate  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "tools"))
+from srd_gear_de import GEAR_DE  # noqa: E402
+
 FORMAT = 1
 OPTION_KINDS = ("classes", "subclasses", "races", "backgrounds", "feats")
 TRANSLATIONS_FILE = "uebersetzungen-de.json"
 CONTENT_PACK_FILE = "charaktererstellung.json"
 ATTRIBUTION = {
     "de": "Enthält Material aus dem System Reference Document 5.1 und 5.2 von Wizards of the Coast LLC, "
-          "lizenziert unter CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Abgerufen über Open5e. "
+          "lizenziert unter CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Abgerufen über Open5e und 5e-bits. "
           "Deutsche Texte: eigene Übersetzung (maschinell mit DeepL, teils von Hand).",
     "en": "Includes material from the System Reference Document 5.1 and 5.2 by Wizards of the Coast LLC, "
-          "licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Retrieved via Open5e. "
+          "licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Retrieved via Open5e and 5e-bits. "
           "German texts: own translation (machine translated with DeepL, partly by hand).",
 }
 
 
 # ---------- entries ----------
+
+BITS_BASE = "https://www.dnd5eapi.co"
+GEAR_NOTE = "Importiert von 5e-bits (SRD-Ausrüstung)"
+COIN_DE = {"cp": ("Kupferstück", "Kupferstücke"), "sp": ("Silberstück", "Silberstücke"),
+           "ep": ("Elektrumstück", "Elektrumstücke"), "gp": ("Goldstück", "Goldstücke"), "pp": ("Platinstück", "Platinstücke")}
+
+
+async def _bits(client: httpx.AsyncClient, path: str):
+    for attempt in range(4):
+        try:
+            resp = await client.get(BITS_BASE + path)
+            resp.raise_for_status()
+            return resp.json()
+        except httpx.HTTPError:
+            if attempt == 3:
+                raise
+            await asyncio.sleep(2 * (attempt + 1))
+
+
+async def _bits_all(client: httpx.AsyncClient, ruleset: str) -> list[dict]:
+    index = (await _bits(client, f"/api/{ruleset}/equipment"))["results"]
+    sem = asyncio.Semaphore(8)
+
+    async def one(r):
+        async with sem:
+            return await _bits(client, r["url"])
+    return list(await asyncio.gather(*(one(r) for r in index)))
+
+
+def _cats(e: dict) -> set[str]:
+    out = {c["index"] for c in e.get("equipment_categories") or []}
+    for key in ("equipment_category", "gear_category"):
+        if e.get(key):
+            out.add(e[key]["index"])
+    return out
+
+
+def _cost(c: dict | None) -> str | None:
+    return f"{c['quantity']} {c['unit']}" if c and c.get("quantity") is not None else None
+
+
+def _gear_type(e: dict) -> str:
+    cats = _cats(e)
+    for cat, label in (("equipment-packs", "Equipment Pack"), ("ammunition", "Ammunition"), ("arcane-foci", "Arcane Focus"),
+                       ("druidic-foci", "Druidic Focus"), ("holy-symbols", "Holy Symbol"), ("kits", "Kit"),
+                       ("artisans-tools", "Tools (Artisan's Tools)"), ("musical-instruments", "Tools (Musical Instrument)"),
+                       ("gaming-sets", "Tools (Gaming Set)"), ("other-tools", "Tools")):
+        if cat in cats:
+            return label
+    if e.get("tool_category"):
+        return "Tools" if e["tool_category"] == "Other Tools" else f"Tools ({e['tool_category']})"
+    if e.get("vehicle_category"):
+        return "Mount" if "Mounts" in e["vehicle_category"] else f"Vehicle ({e['vehicle_category']})"
+    return "Tools" if "tools" in cats else "Adventuring Gear"
+
+
+def _contents(e: dict) -> list[dict]:
+    return [{"name": c["item"]["name"], "qty": c.get("quantity") or 1} for c in e.get("contents") or []]
+
+
+async def fetch_gear() -> list[dict]:
+    """The SRD's mundane gear from 5e-bits: all of SRD 5.1 that is no weapon or armor, and of SRD 5.2
+    what has a name 5.1 doesn't have ("Rope" beside "Rope, hempen (50 feet)"); a pack of 5.1 also
+    carries its contents by the 5.2 rules. Weight in pounds per piece (ammunition: per piece of the
+    bundle the SRD prices), a pack's from its contents."""
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers={"User-Agent": "Wyrmdesk-SRD-Export"}) as client:
+        old, new = await asyncio.gather(_bits_all(client, "2014"), _bits_all(client, "2024"))
+    skip = {"weapon", "weapons", "armor"}
+    old = [e for e in old if not _cats(e) & skip]
+    new = [e for e in new if not _cats(e) & skip]
+    known = {e["name"].lower() for e in old}
+    new_by_name = {e["name"].lower(): e for e in new}
+    picked = [(e, "2014") for e in old] + [(e, "2024") for e in new if e["name"].lower() not in known]
+    weight = {e["name"].lower(): e["weight"] / (e.get("quantity") or 1) for e, _ in picked if e.get("weight") is not None}
+    out = []
+    for e, ruleset in picked:
+        name = e["name"]
+        sb: dict = {"ruleset": ruleset}
+        if GEAR_DE.get(name.lower()):
+            sb["name_de"] = GEAR_DE[name.lower()]
+        if _cost(e.get("cost")):
+            sb["cost"] = _cost(e["cost"])
+        if (e.get("quantity") or 1) > 1:
+            sb["bundle"] = e["quantity"]
+        contents = _contents(e)
+        if contents:
+            sb["contents"] = contents
+            later = new_by_name.get(name.lower())
+            if ruleset == "2014" and later and _contents(later):
+                sb["contents_2024"] = _contents(later)
+        if e.get("weight") is not None:
+            sb["weight"] = round(e["weight"] / (e.get("quantity") or 1), 3)
+        elif contents and all(c["name"].lower() in weight for c in contents):
+            sb["weight"] = round(sum(weight[c["name"].lower()] * c["qty"] for c in contents), 3)
+        if e.get("speed"):
+            sb["speed"] = f"{e['speed']['quantity']} {e['speed']['unit']}"
+        if e.get("capacity"):
+            sb["capacity"] = e["capacity"]
+        text = [p.strip() for p in (e.get("desc") or e.get("description") or []) if p and p.strip()]
+        out.append({"name": name, "item_type": _gear_type(e), "desc": "\n\n".join(text + _facts(sb)),
+                    "stat_block": sb, "notes": GEAR_NOTE})
+    missing = sorted({e["name"] for e in out if not e["stat_block"].get("name_de")}
+                     | {c["name"] for e in out for c in e["stat_block"].get("contents", []) + e["stat_block"].get("contents_2024", [])
+                        if not GEAR_DE.get(c["name"].lower())})
+    if missing:
+        print(f"  ohne deutschen Namen (srd_gear_de.py): {', '.join(missing)}")
+    return sorted(out, key=lambda i: i["name"].lower())
+
+
+def _facts(sb: dict) -> list[str]:
+    """The lines on cost and contents at the end of a gear item's description (English)."""
+    out = []
+    if sb.get("cost"):
+        out.append(f"**Cost:** {sb['cost']}" + (f" (for {sb['bundle']})" if sb.get("bundle") else ""))
+    if sb.get("contents"):
+        out.append("**Contents:** " + ", ".join(f"{c['qty']} {c['name']}" for c in sb["contents"]))
+    return out
+
+
+def _coins_de(cost: str) -> str:
+    n, unit = cost.split(" ", 1)
+    one, many = COIN_DE.get(unit, (unit, unit))
+    return f"{n} {one if n == '1' else many}"
+
+
+def gear_lines(gear: list[dict]) -> dict[str, str]:
+    """German for the lines _facts adds: made here, not translated."""
+    out = {}
+    for e in gear:
+        sb = e["stat_block"]
+        en = _facts(sb)
+        if sb.get("cost"):
+            out[en.pop(0)] = f"**Kosten:** {_coins_de(sb['cost'])}" + (f" (für {sb['bundle']})" if sb.get("bundle") else "")
+        if sb.get("contents"):
+            out[en.pop(0)] = "**Inhalt:** " + ", ".join(f"{c['qty']} {GEAR_DE.get(c['name'].lower(), c['name'])}" for c in sb["contents"])
+    return out
+
+
+def reuse_entries(out: Path) -> dict[str, list[dict]]:
+    """The Open5e parts of an earlier export in --out (its equipment without the gear of 5e-bits)."""
+    entries = {kind: json.loads((out / f"{kind}.json").read_text(encoding="utf-8"))
+               for kind in ("monsters", "spells", "items", "equipment", *OPTION_KINDS)}
+    entries["equipment"] = [e for e in entries["equipment"] if e.get("notes") != GEAR_NOTE]
+    return entries
+
 
 async def fetch_entries() -> dict[str, list[dict]]:
     """English entries (UI language en: SRD options keep their English names; the Kampagnenbuch gives
@@ -246,13 +401,23 @@ async def main() -> None:
     ap.add_argument("--memory", type=Path, help="Datenbank eines Kampagnenbuchs mit Übersetzungen (nur lesend)")
     ap.add_argument("--max-chars", type=int, default=0, help="höchstens so viele Zeichen über DeepL (0 = keine)")
     ap.add_argument("--dry-run", action="store_true", help="nur zählen, nichts schreiben")
+    ap.add_argument("--reuse", action="store_true", help="Einträge von Open5e aus --out nehmen, nur die Ausrüstung neu holen")
     args = ap.parse_args()
 
-    print("Hole Einträge von Open5e (SRD 5.1 + 5.2) …")
-    entries = await fetch_entries()
+    if args.reuse:
+        print(f"Nehme die Open5e-Einträge aus {args.out} …")
+        entries = reuse_entries(args.out)
+    else:
+        print("Hole Einträge von Open5e (SRD 5.1 + 5.2) …")
+        entries = await fetch_entries()
+    print("Hole die Ausrüstung von 5e-bits (SRD 5.1 + 5.2) …")
+    taken = {(e.get("name") or "").lower() for e in entries["equipment"]}
+    gear = [g for g in await fetch_gear() if g["name"].lower() not in taken]  # "Net": a weapon of Open5e already
+    entries["equipment"] = sorted(entries["equipment"] + gear, key=lambda e: ((e.get("name") or "").lower(), e.get("slug") or ""))
     needed = lines_needed(entries)
     lines = load_own(args.out)
     own = len(lines)
+    lines.update(gear_lines(gear))
     if args.memory:
         for en, de in load_memory(args.memory, set(needed) - set(lines)).items():
             lines.setdefault(en, de)

@@ -23,7 +23,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import merge, run  # noqa: E402
-from app.battlemap import db as map_db, spells as map_spells, tracker as map_tracker  # noqa: E402
+from app.battlemap import audio as map_audio, db as map_db, spells as map_spells, tracker as map_tracker  # noqa: E402
 from app.combat import db as combat_db  # noqa: E402
 from app.db import DB_PATH, init_db  # noqa: E402
 
@@ -40,6 +40,7 @@ def _reset_db() -> None:
     merge.run(list(map_db.DEFAULT_SETTINGS))
     # What the battlemap keeps between requests: its spell list and the tracker's shown encounter.
     map_spells._cache.update(at=0.0, spells=[])
+    map_audio.reset()  # what plays on the beamer is kept in memory
     map_tracker.state.update(encounter_id=None, encounter=None, round=None, current_combatant_id=None,
                              combatants=[])
 

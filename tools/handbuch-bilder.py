@@ -9,7 +9,7 @@ pictures (sync-handbuch.sh in the website repo), so after a change of style: run
 pictures, commit them, sync the website.
 
 Needs the Python environment of the native app (websockets, uvicorn, the Kampagnenbuch's packages),
-Edge, and the internet: the library and the content of the Charaktererstellung come from the
+Edge (or Chromium: EDGE=/usr/bin/chromium, in a container also EDGE_ARGS=--no-sandbox), and the internet: the library and the content of the Charaktererstellung come from the
 Wyrmdesk-Inhalte on wyrmdesk.ch (WYRMDESK_CONTENT_URL for another address).
 
     dmtool/desktop/.venv/Scripts/python.exe tools/handbuch-bilder.py            # both languages
@@ -28,6 +28,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -89,6 +90,11 @@ DEMO = {
         "encounters": ("Wachraum im alten Turm", "Krypta"),
         "scene": "Alter Wachturm – Keller",
         "areas": ("Speisesaal", "Wachraum", "Krypta"),
+        "sounds": {  # key: (name, kind); generated tones, the pictures only need the names
+            "tavern": ("Ruhige Taverne", "music"), "fight": ("Kampf im Keller", "music"),
+            "drip": ("Tropfender Keller", "ambience"), "fire": ("Kaminfeuer", "ambience"),
+            "rain": ("Regen", "ambience"), "wind": ("Wind", "ambience"),
+            "door": ("Tür knarrt", "effect"), "thunder": ("Donner", "effect"), "shriek": ("Goblin-Kreischen", "effect")},
         "note": "Unter dem Kamin: lose Steinplatte, darunter Grisks Beute (Wahrnehmung SG 13)",
         "place_text": {
             "village": "Rauch aus den Meilern liegt über den Dächern. Die Leute sind freundlich, aber seit dem Verschwinden der Fuhrwerke misstrauisch gegenüber Fremden.",
@@ -167,6 +173,11 @@ DEMO = {
         "encounters": ("Guard Room in the Old Tower", "Crypt"),
         "scene": "Old Watchtower – Cellar",
         "areas": ("Dining Hall", "Guard Room", "Crypt"),
+        "sounds": {
+            "tavern": ("Quiet tavern", "music"), "fight": ("Cellar fight", "music"),
+            "drip": ("Dripping cellar", "ambience"), "fire": ("Fireplace", "ambience"),
+            "rain": ("Rain", "ambience"), "wind": ("Wind", "ambience"),
+            "door": ("Creaking door", "effect"), "thunder": ("Thunder", "effect"), "shriek": ("Goblin shriek", "effect")},
         "note": "Under the hearth: a loose flagstone hides Grisk's loot (Perception DC 13)",
         "place_text": {
             "village": "Smoke from the kilns hangs over the roofs. The people are friendly, but since the wagons vanished they distrust strangers.",
@@ -410,6 +421,8 @@ class Edge:
         self.proc = subprocess.Popen([str(EDGE), "--headless=new", f"--remote-debugging-port={port}",
                                       f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
                                       "--disable-extensions", "--hide-scrollbars", f"--lang={lang}", "--force-color-profile=srgb",
+                                      "--autoplay-policy=no-user-gesture-required", "--mute-audio",
+                                      *os.environ.get("EDGE_ARGS", "").split(),
                                       f"--window-size={W},{H}", "about:blank"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(f"http://127.0.0.1:{port}/json/version", 30)
@@ -688,7 +701,44 @@ def seed(lang: str, data: Path, map_png: bytes, picture: bytes) -> dict:
     nx, ny = cell(1, 14)
     m("POST", f"/api/scenes/{sid}/notes", {"x": nx, "y": ny, "text": d["note"], "open": True})
     m("PATCH", "/api/settings", {"active_scene_id": sid, "title_screen": False, "tracker_strip": True})
+    seed_audio(m, d, ids, scene)
     return ids
+
+
+def tone(seconds: float, freq: float) -> bytes:
+    """A short WAV (a soft tone), standing in for the sounds of the demo."""
+    import io
+    import math
+    import struct
+    import wave
+    rate = 8000
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        n = int(seconds * rate)
+        w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(2 * math.pi * freq * i / rate)
+                                                     * min(1, i / 400, (n - i) / 400))) for i in range(n)))
+    return buf.getvalue()
+
+
+def seed_audio(m: "Api", d: dict, ids: dict, scene: dict) -> None:
+    """Sounds, a mood for the cellar and the tavern, fight music, a door and a monster's turn (Audio pictures)."""
+    print("  Audio …", flush=True)
+    a = {}
+    for i, (key, (name, kind)) in enumerate(d["sounds"].items()):
+        seconds = {"music": 90, "ambience": 30, "effect": 2}[kind]
+        a[key] = m("POST", f"/api/audio?filename={key}.wav&kind={kind}&name={urllib.parse.quote(name)}",
+                   raw=tone(seconds, 220 + 40 * i), ctype="audio/wav")["id"]
+    sid = ids["scene"]
+    m("PATCH", f"/api/scenes/{sid}/audio", {"music": a["tavern"], "ambience": [a["drip"]], "auto": False})
+    m("PATCH", "/api/audio-weather", {"rain": a["rain"], "wind": a["wind"], "thunder": a["thunder"]})
+    m("PATCH", "/api/audio-duck", {"duck": 0.5})
+    m("PATCH", f"/api/lookup-story/{ids['tavern']}/audio", {"music": a["tavern"], "ambience": [a["fire"]]})
+    m("PATCH", "/api/tracker/audio", {"music": a["fight"]})
+    m("PATCH", "/api/audio-monsters", {"name": "Grisk", "audio_id": a["shriek"]})
+    m("PATCH", f"/api/scenes/{sid}/areas/{scene['areas'][1]['id']}", {"sound": a["door"]})
 
 
 # ---------- the pictures ----------
@@ -758,6 +808,13 @@ def shots(lang: str, ids: dict) -> list[tuple]:
                           + WAIT * 2),
                          ("map-riddle", click('#lookup [data-tab="riddles"]') + typed("#lookup-search", "")
                           + pick("#lookup-results li", d["riddle"][0]) + WAIT)]),
+        ("kb", "/map/", [("map-audio", f"await fetch('api/scenes/{ids['scene']}/mood', {{method: 'POST'}});" + map_panel("audio")
+                          + "document.getElementById('audio-weather').open = true;" + WAIT * 2),
+                         ("map-areas", "await fetch('api/audio-stop-all', {method: 'POST'});" + map_panel("areas")),
+                         ("map-fight-music", map_panel("tracker") + pick("#tracker-list li .c-head", "Grisk")),
+                         ("map-place-mood", click("#btn-lookup") + click('#lookup [data-tab="story"]') + typed("#lookup-search", "")
+                          + pick("#lookup-results li", d["places"][1][1]) + WAIT
+                          + "document.querySelector('.lookup-mood')?.scrollIntoView({block: 'end'});" + WAIT)]),
         ("pub", "/beamer/", [("beamer", WAIT + WAIT)]),
         ("pub", "/beamer/", [("beamer-riddle", WAIT * 6)]),  # until the hint has appeared
         ("cc-admin", "/admin/", [("cc-admin", WAIT)]),

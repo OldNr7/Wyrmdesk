@@ -60,20 +60,20 @@ const AMMO_DE = [
 ];
 const MAGIC_RARITY = /uncommon|rare|legendary|artifact/i;
 
-// What the equipment packs hold (SRD), shown under the pack's name.
-const PACK_CONTENTS = {
-  burglar: t("Rucksack, Beutel mit 1000 Kugellagerkugeln, 3 m Schnur, Glocke, 5 Kerzen, Brecheisen, Hammer, 10 Kletterhaken, Blendlaterne, 2 Flaschen Öl, Rationen für 5 Tage, Zunderkästchen, Wasserschlauch, 15 m Hanfseil"),
-  diplomat: t("Truhe, 2 Karten- und Schriftrollenbehälter, feine Kleidung, Tintenfass, Schreibfeder, Lampe, 2 Flaschen Öl, 5 Blatt Papier, Fläschchen Parfüm, Siegelwachs, Seife"),
-  dungeoneer: t("Rucksack, Brecheisen, Hammer, 10 Kletterhaken, 10 Fackeln, Zunderkästchen, Rationen für 10 Tage, Wasserschlauch, 15 m Hanfseil"),
-  entertainer: t("Rucksack, Schlafsack, 2 Kostüme, 5 Kerzen, Rationen für 5 Tage, Wasserschlauch, Verkleidungsset"),
-  explorer: t("Rucksack, Schlafsack, Essgeschirr, Zunderkästchen, 10 Fackeln, Rationen für 10 Tage, Wasserschlauch, 15 m Hanfseil"),
-  priest: t("Rucksack, Decke, 10 Kerzen, Zunderkästchen, Almosenkästchen, 2 Blöcke Weihrauch, Weihrauchfass, Gewänder, Rationen für 2 Tage, Wasserschlauch"),
-  scholar: t("Rucksack, Buch mit Wissen, Tintenfass, Schreibfeder, 10 Blatt Pergament, Beutelchen Sand, kleines Messer"),
+// What an equipment pack of the item list holds (the Wyrmdesk-Inhalte bring it along), by the rules of
+// 2024 where they differ: [{qty, name, item}], item when the item list has it; null for no pack.
+const packContents = (pack, is2024) => {
+  const sb = (pack && pack.stat_block) || {};
+  const list = (is2024 && sb.contents_2024) || sb.contents;
+  if (!Array.isArray(list) || !list.length) return null;
+  const idx = gearIndex();
+  return list.map((c) => {
+    const item = gearMatch(idx, c.name);
+    return { qty: Number(c.qty) || 1, name: item ? item.name : c.name, item };
+  });
 };
-const packContents = (name) => {
-  const m = /\b(burglar|diplomat|dungeoneer|entertainer|explorer|priest|scholar)'?s?\s+pack\b/i.exec(String(name || ""));
-  return m ? PACK_CONTENTS[m[1].toLowerCase()] : null;
-};
+const packLine = (contents) =>
+  contents.map((c) => `${c.qty > 1 ? `${c.qty}× ` : ""}${c.item ? itemShownName(c.item) : c.name}`).join(", ");
 
 // Lookup key of a library item: "Crossbow, light" is also found as "light crossbow".
 const gearKey = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9' ,]/g, "").replace(/\s+/g, " ").trim();
@@ -438,6 +438,9 @@ function openCreationWizard(character, actions) {
     };
   };
 
+  // Whether the class follows the rules of 2024 (its packs hold other things).
+  const rules2024 = () => !!(classOption({ class_key: c.class_key, class_ref: c.class_ref }) || {}).is_2024;
+
   // Equipment suggestions of class and background, re-parsed when either changes.
   let gearCache = { key: null, groups: [] };
   const gearGroupsNow = () => {
@@ -488,6 +491,9 @@ function openCreationWizard(character, actions) {
             const it = libItem(c.equip_any[`${gi}:${oi}:${pi}:${n}`]);
             add(it ? it.name : p.name, 1, it);
           }
+        } else if (packContents(p.item, rules2024())) {
+          // A pack goes into the inventory as what it holds.
+          for (const x of packContents(p.item, rules2024())) add(x.name, x.qty * p.qty, x.item);
         } else add(p.name, p.qty, p.item);
       });
     });
@@ -764,14 +770,14 @@ function openCreationWizard(character, actions) {
     const n = p.qty > 1 ? `${p.qty}× ` : "";
     if (p.coin) return `${p.qty} ${COIN_DE[p.coin] || p.coin.toUpperCase()}`;
     if (p.ammo) return `${p.qty} ${esc(p.ammo)}`;
-    if (p.item) return `${n}<span class="cs-info-link" ${infoAttr(`item:${p.item.id}`)}>${esc(p.item.name)}</span>${gearStatsHtml(p.item)}`;
+    if (p.item) return `${n}<span class="cs-info-link" ${infoAttr(`item:${p.item.id}`)}>${esc(itemShownName(p.item))}</span>${gearStatsHtml(p.item)}`;
     return `${n}${esc(p.name)}`;
   };
   // Under an option's line: what its packs hold, one small line per pack.
   const packsHtml = (pieces) =>
     pieces
-      .filter((p) => !p.coin && !p.ammo && !p.item && packContents(p.name))
-      .map((p) => `<span class="wz-pack">${esc(p.name)}: (${esc(packContents(p.name))})</span>`)
+      .filter((p) => !p.coin && !p.ammo && packContents(p.item, rules2024()))
+      .map((p) => `<span class="wz-pack">${esc(itemShownName(p.item))}: (${esc(packLine(packContents(p.item, rules2024())))})</span>`)
       .join("");
 
   const steps = [
@@ -1162,7 +1168,7 @@ function openCreationWizard(character, actions) {
           })
           .join("");
         const gear = draftGear();
-        const inv = gear.inv.map((e) => `${e.qty > 1 ? `${e.qty}× ` : ""}${esc(e.name)}${e.equipped ? " ✓" : ""}`);
+        const inv = gear.inv.map((e) => `${e.qty > 1 ? `${e.qty}× ` : ""}${esc(libItem(e.item_id) ? itemShownName(libItem(e.item_id)) : e.name)}${e.equipped ? " ✓" : ""}`);
         const ammo = gear.ammo.map((a) => `${a.count} ${esc(a.name)}`);
         const coins = COINS.filter(([k]) => gear.coins[k]).map(([k, l]) => `${gear.coins[k]} ${l}`);
         const summary = [...inv, ...ammo, ...coins];

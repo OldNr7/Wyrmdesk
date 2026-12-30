@@ -22,6 +22,7 @@ MIGRATIONS = {
     "encounters": [
         ("campaign_id", "INTEGER"),
         ("current_combatant_id", "INTEGER"),
+        ("audio", "TEXT NOT NULL DEFAULT '{}'"),
     ],
     "combatants": [
         ("initiative_bonus", "INTEGER NOT NULL DEFAULT 0"),

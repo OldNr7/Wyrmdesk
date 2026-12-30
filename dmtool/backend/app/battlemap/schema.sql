@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS scenes (
     sort_order INTEGER NOT NULL DEFAULT 0,
     -- The campaign the scene belongs to (campaigns.id); NULL: not assigned yet, shown in every one.
     campaign_id INTEGER,
+    -- Sound of the scene (audio.py), its "mood": {music: audio_files.id or null, ambience: [ids], auto: start it
+    -- when the scene comes up on the beamer}.
+    audio TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -86,6 +89,21 @@ CREATE TABLE IF NOT EXISTS beamer_images (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     file TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Sounds the beamer plays (audio.py), shared by all campaigns like the beamer images. kind: music (one piece
+-- at a time), ambience (several loops together) or effect (once, may overlap). volume 0..1 of the file itself;
+-- duration in seconds as the browser measured it on import, NULL if it couldn't.
+CREATE TABLE IF NOT EXISTS audio_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    file TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'music',
+    volume REAL NOT NULL DEFAULT 1.0,
+    loop INTEGER NOT NULL DEFAULT 0,
+    duration REAL,
     sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
